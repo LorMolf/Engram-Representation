@@ -25,7 +25,17 @@ def fetch_repository(name: str, url: str, commit: str, target_dir: Path) -> None
         target_dir: Parent directory holding cloned upstream repositories.
     """
     dest = target_dir / name
-    if not dest.exists():
+    if dest.exists():
+        head = subprocess.run(
+            ["git", "-C", str(dest), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        if head.startswith(commit):
+            print(f"[ok] {name} @ {commit} (cached) -> {dest}")
+            return
+    else:
         subprocess.run(["git", "clone", "--filter=blob:none", url, str(dest)], check=True)
     subprocess.run(["git", "-C", str(dest), "fetch", "origin"], check=True)
     subprocess.run(["git", "-C", str(dest), "checkout", "--detach", commit], check=True)

@@ -16,7 +16,7 @@ Official baseline implementations and configs are **never rewritten** — all 19
 | [src/memory/](src/memory/README.md) | Thin H-Net / ConceptMoE boundary-gating bridge over verbatim upstream Engram (`hnet_engram_bridge.py`). |
 | [src/evaluation/](src/evaluation/README.md) | Standardized RAM and lookup-bandwidth profiler (`profile_efficiency.py`). |
 | [scripts/](scripts/README.md) | Thin bash launchers mirroring `src/` (`scripts/setup/`, `scripts/data/`, `scripts/evaluation/`). |
-| [notebooks/](notebooks/README.md) | Four focused single-A100 Colab notebooks (`01_setup_and_data` through `04_efficiency_profiling`) with `%%writefile` cells syncing straight into `src/`. |
+| [notebooks/](notebooks/README.md) | Five focused single-GPU Colab notebooks (`01_setup_and_data` through `05_representation_metrics_and_plots`) with `%%writefile` cells syncing straight into `src/`. |
 | [tests/](tests/README.md) | Unit tests verifying upstream bridge imports, rate-matched controls, and efficiency math. |
 
 ## Quickstart (Single Colab A100 or Local GPU)
@@ -26,7 +26,7 @@ Official baseline implementations and configs are **never rewritten** — all 19
 uv pip install --system -e ".[dev,eval]"
 
 # 2. Clone pinned upstream baseline repos & configs verbatim (groups: core, compression, eval, or all)
-GROUPS=core bash scripts/setup/fetch_baselines.sh
+BASELINE_GROUPS=core bash scripts/setup/fetch_baselines.sh
 
 # 3. Run unit tests
 pytest -q

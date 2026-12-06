@@ -6,5 +6,5 @@
 
 Example:
 ```bash
-GROUPS=core bash scripts/setup/fetch_baselines.sh
+BASELINE_GROUPS=core bash scripts/setup/fetch_baselines.sh
 ```

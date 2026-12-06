@@ -150,35 +150,49 @@ def mutual_knn_alignment(
     return float(np.mean([len(set(nbrs_a[idx]).intersection(nbrs_b[idx])) / k for idx in range(num_samples)]))
 
 
+def cross_val_logistic_metrics(
+    features: np.ndarray,
+    labels: np.ndarray,
+    splits: list[tuple[np.ndarray, np.ndarray]],
+) -> tuple[float, list[float]]:
+    """
+    Evaluate 5-fold L2-normalized linear probe accuracy and per-fold binary cross-entropy (bits).
+    """
+    unit_features = center_and_normalize(features)
+    accs, ces = [], []
+    for train_idx, val_idx in splits:
+        clf = LogisticRegression(max_iter=200, C=1.0, solver="liblinear").fit(
+            unit_features[train_idx], labels[train_idx]
+        )
+        probs = clf.predict_proba(unit_features[val_idx])
+        accs.append(float(accuracy_score(labels[val_idx], probs.argmax(axis=1))))
+        ces.append(float(log_loss(labels[val_idx], probs) / np.log(2.0)))
+    return float(np.mean(accs)), ces
+
+
 def linear_probe_with_baseline_gain(
     layer_features: np.ndarray,
     baseline_features: np.ndarray,
     labels: np.ndarray,
     num_folds: int = 5,
     seed: int = 42,
+    baseline_cache: tuple[float, list[float]] | None = None,
 ) -> dict[str, float]:
     """
     Evaluate linear probe accuracy and conditional V-info gain (bits) strictly over Layer 0.
     """
     splitter = StratifiedKFold(n_splits=num_folds, shuffle=True, random_state=seed)
-    layer_accs, base_accs, v_gains = [], [], []
-
-    for train_idx, val_idx in splitter.split(layer_features, labels):
-        clf_layer = LogisticRegression(max_iter=500, C=1.0).fit(layer_features[train_idx], labels[train_idx])
-        clf_base = LogisticRegression(max_iter=500, C=1.0).fit(baseline_features[train_idx], labels[train_idx])
-        probs_layer = clf_layer.predict_proba(layer_features[val_idx])
-        probs_base = clf_base.predict_proba(baseline_features[val_idx])
-
-        layer_accs.append(accuracy_score(labels[val_idx], probs_layer.argmax(axis=1)))
-        base_accs.append(accuracy_score(labels[val_idx], probs_base.argmax(axis=1)))
-        ce_base = log_loss(labels[val_idx], probs_base) / np.log(2.0)
-        ce_layer = log_loss(labels[val_idx], probs_layer) / np.log(2.0)
-        v_gains.append(ce_base - ce_layer)
+    splits = list(splitter.split(layer_features, labels))
+    base_acc, base_ces = (
+        baseline_cache if baseline_cache is not None else cross_val_logistic_metrics(baseline_features, labels, splits)
+    )
+    layer_acc, layer_ces = cross_val_logistic_metrics(layer_features, labels, splits)
+    v_gains = [b - l for b, l in zip(base_ces, layer_ces)]
 
     return {
-        "layer_acc": float(np.mean(layer_accs)),
-        "baseline_acc": float(np.mean(base_accs)),
-        "acc_gain": float(np.mean(layer_accs) - np.mean(base_accs)),
+        "layer_acc": layer_acc,
+        "baseline_acc": base_acc,
+        "acc_gain": float(layer_acc - base_acc),
         "v_info_gain_bits": float(np.mean(v_gains)),
     }
 
@@ -207,9 +221,9 @@ class LayerwiseModelAuditor:
     depth-geometry, semantic-probing, and perturbation-invariance audits.
     """
 
-    def __init__(self, model_id: str, batch_size: int = 8, max_length: int = 256) -> None:
+    def __init__(self, model_id: str, batch_size: int = 8, max_length: int = 512) -> None:
         """
-        Load tokenizer and causal/encoder backbone onto GPU in bfloat16.
+        Load tokenizer and backbone onto GPU in bfloat16 (using encoder for seq2seq byte models).
         """
         self.model_id = model_id
         self.batch_size = batch_size
@@ -218,12 +232,13 @@ class LayerwiseModelAuditor:
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
         load_dtype = torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float16
-        self.model = AutoModel.from_pretrained(
+        loaded = AutoModel.from_pretrained(
             model_id,
-            torch_dtype=load_dtype,
+            dtype=load_dtype,
             device_map="auto",
             trust_remote_code=True,
         )
+        self.model = loaded.get_encoder() if getattr(loaded.config, "is_encoder_decoder", False) else loaded
         self.model.eval()
 
     def encode_layers(self, texts: list[str]) -> list[np.ndarray]:
@@ -282,10 +297,12 @@ class LayerwiseModelAuditor:
         pair_mats = [np.concatenate([np.abs(u - v), u * v], axis=1) for u, v in zip(s1_layers, s2_layers)]
 
         baseline = pair_mats[0]
+        splits = list(StratifiedKFold(n_splits=5, shuffle=True, random_state=42).split(baseline, labels))
+        baseline_cache = cross_val_logistic_metrics(baseline, labels, splits)
         num_layers = len(pair_mats) - 1
         records = []
         for idx, mat in enumerate(pair_mats):
-            scores = linear_probe_with_baseline_gain(mat, baseline, labels)
+            scores = linear_probe_with_baseline_gain(mat, baseline, labels, baseline_cache=baseline_cache)
             scores["layer"] = idx
             scores["norm_depth"] = idx / max(num_layers, 1)
             records.append(scores)
@@ -366,11 +383,15 @@ def main() -> None:
     saved_geom_layers: dict[str, list[np.ndarray]] = {}
 
     for model_id in args.models:
+        print(f"[audit] Loading {model_id}...", flush=True)
         auditor = LayerwiseModelAuditor(model_id, batch_size=args.batch_size)
         depth_geom, real_layers = auditor.audit_depth_geometry(geom_texts)
+        print(f"[audit] {model_id}: depth_geometry done ({len(depth_geom)} layers)", flush=True)
         paws_probe = auditor.audit_pair_probe(paws_rows)
         wic_probe = auditor.audit_pair_probe(wic_rows)
+        print(f"[audit] {model_id}: PAWS + WiC probes done", flush=True)
         pert_inv = auditor.audit_perturbation_invariance(noisy_rows)
+        print(f"[audit] {model_id}: perturbation invariance done", flush=True)
         auditor.unload()
 
         saved_geom_layers[model_id] = real_layers

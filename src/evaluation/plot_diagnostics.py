@@ -160,15 +160,20 @@ def plot_ram_bandwidth_pareto(eff_rows: list[dict], out_path: Path) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
     colors = {"token": "#1f77b4", "byte": "#d62728"}
 
-    for row in eff_rows:
+    label_offsets = [(-110, 6), (6, 6), (6, -12), (-95, -14), (6, 4), (6, 6)]
+    for idx, row in enumerate(eff_rows):
         gran = row["granularity"]
         axes[0].scatter(row["table_ram_gb"], row["kb_per_utf8_byte"], s=90, color=colors[gran], alpha=0.85)
-        axes[0].annotate(row["name"], (row["table_ram_gb"], row["kb_per_utf8_byte"]), fontsize=7.5, xytext=(4, 4), textcoords="offset points")
+        dx, dy = label_offsets[idx % len(label_offsets)]
+        axes[0].annotate(row["name"], (row["table_ram_gb"], row["kb_per_utf8_byte"]), fontsize=7.5, xytext=(dx, dy), textcoords="offset points")
 
-    axes[0].set_title("RAM vs. Lookup Bandwidth Pareto")
-    axes[0].set_xlabel("Table RAM Footprint (GB)")
-    axes[0].set_ylabel("Lookup I/O (KB / UTF-8 byte)")
-    axes[0].grid(alpha=0.3)
+    axes[0].set_xscale("log")
+    axes[0].set_yscale("log")
+    axes[0].margins(x=0.28, y=0.22)
+    axes[0].set_title("RAM vs. Lookup Bandwidth Pareto (Log-Log)")
+    axes[0].set_xlabel("Table RAM Footprint (GB, log)")
+    axes[0].set_ylabel("Lookup I/O (KB / UTF-8 byte, log)")
+    axes[0].grid(True, which="both", alpha=0.25)
 
     names = [r["name"] for r in eff_rows]
     bw = [r["kb_per_utf8_byte"] for r in eff_rows]

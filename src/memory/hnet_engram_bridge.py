@@ -100,6 +100,29 @@ def forward_fill_sparse(values: torch.Tensor, active_mask: torch.Tensor) -> torc
     return torch.stack(outputs, dim=1)
 
 
+def dechunk_ema_autograd(
+    concept: torch.Tensor,
+    selected_probs: torch.Tensor,
+    boundary_mask: torch.Tensor,
+) -> torch.Tensor:
+    """
+    Out-of-place equivalent of upstream ConceptMoE DechunkModule EMA when mamba_ssm is absent.
+    """
+    concept_prob = selected_probs[boundary_mask].unsqueeze(0)
+    steps = [concept[:, 0]]
+    for idx in range(1, concept.shape[1]):
+        prob = concept_prob[:, idx]
+        steps.append(steps[-1] * (1.0 - prob) + concept[:, idx] * prob)
+    concept_merge = torch.stack(steps, dim=1).squeeze(0)
+    plug_back_idx = boundary_mask.squeeze(0).cumsum(dim=0) - 1
+    expanded = torch.gather(
+        concept_merge,
+        dim=0,
+        index=plug_back_idx.unsqueeze(-1).expand(-1, concept.shape[-1]),
+    )
+    return expanded.unsqueeze(0)
+
+
 def compute_rolling_byte_hashes(
     byte_ids: np.ndarray,
     orders: tuple[int, ...] = (3, 4, 5, 6),
@@ -219,7 +242,10 @@ class HNetGatedEngram(nn.Module):
                 active_ids = hash_input_ids[row_idx][row_mask[0]]
                 active_embs = self.multi_head_embedding(active_ids).flatten(start_dim=-2).unsqueeze(0)
                 row_probs = selected_probs[row_idx : row_idx + 1]
-                merged = self.dechunk_module(active_embs, row_probs, row_mask)
+                if ConceptMoE_demo.mamba_chunk_scan_combined is not None:
+                    merged = self.dechunk_module(active_embs, row_probs, row_mask)
+                else:
+                    merged = dechunk_ema_autograd(active_embs, row_probs, row_mask)
                 reconstructed.append(merged * ConceptMoE_demo.ste_func(row_probs))
             return torch.cat(reconstructed, dim=0)
 
