@@ -22,8 +22,8 @@ Official baseline implementations and configs are **never rewritten** — all 19
 ## Quickstart (Single Colab A100 or Local GPU)
 
 ```bash
-# 1. Install package and dependencies
-pip install -e ".[dev,eval]"
+# 1. Install package and dependencies with uv
+uv pip install --system -e ".[dev,eval]"
 
 # 2. Clone pinned upstream baseline repos & configs verbatim (groups: core, compression, eval, or all)
 GROUPS=core bash scripts/setup/fetch_baselines.sh

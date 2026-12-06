@@ -217,9 +217,10 @@ class LayerwiseModelAuditor:
         self.tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
+        load_dtype = torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float16
         self.model = AutoModel.from_pretrained(
             model_id,
-            torch_dtype=torch.bfloat16,
+            torch_dtype=load_dtype,
             device_map="auto",
             trust_remote_code=True,
         )

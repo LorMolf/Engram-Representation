@@ -104,7 +104,10 @@ def benchmark_bridge_variant(
     Measure lookup sparsity, step latency, and UTF-8 throughput using upstream Engram + ConceptMoE.
     """
     torch_device = torch.device(device)
-    dtype = torch.bfloat16 if torch_device.type == "cuda" else torch.float32
+    if torch_device.type == "cuda":
+        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    else:
+        dtype = torch.float32
 
     module = HNetGatedEngram(
         hidden_size=hidden_size,
