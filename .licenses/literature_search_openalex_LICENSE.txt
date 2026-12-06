@@ -1,0 +1,5 @@
+OpenAlex API Terms of Use Notification
+Timestamp: 2026-12-06T18:58:00+01:00
+Skill: literature-search-openalex
+
+User notification: Please review the OpenAlex documentation and terms at https://help.openalex.org/ and always verify the license of each retrieved paper for any usage or redistribution restrictions.

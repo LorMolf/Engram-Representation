@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "engram-representation"
+version = "0.1.0"
+description = "Representation analysis and H-Net-guided n-gram table optimization across token-level and byte-level language models."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.3.0",
+    "transformers>=4.46.0",
+    "datasets>=3.0.0",
+    "accelerate>=1.0.0",
+    "numpy>=1.26.0",
+    "scipy>=1.13.0",
+    "scikit-learn>=1.5.0",
+    "pyyaml>=6.0",
+    "einops>=0.8.0",
+    "sympy>=1.13.0",
+]
+
+[project.optional-dependencies]
+eval = [
+    "lm-eval>=0.4.5",
+    "mteb>=1.20.0",
+]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

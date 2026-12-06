@@ -1,0 +1,103 @@
+{
+  "core": {
+    "hnet": {
+      "url": "https://github.com/goombalab/hnet.git",
+      "commit": "3673fe1217eb",
+      "role": "Official H-Net dynamic chunking modules (RoutingModule, ChunkLayer, DeChunkLayer), configs, and Noisy HellaSwag."
+    },
+    "blt": {
+      "url": "https://github.com/facebookresearch/blt.git",
+      "commit": "9774ed4fcc78",
+      "role": "Official Meta BLT byte-level patching, byte hash n-gram tables, configs, and perturbation evals."
+    },
+    "bolmo-core": {
+      "url": "https://github.com/allenai/bolmo-core.git",
+      "commit": "2d8178b16ce7",
+      "role": "Official Bolmo byteification training/eval code and configs (paired with OLMo-2/OLMo-3)."
+    },
+    "ConceptMoE": {
+      "url": "https://github.com/ZihaoHuang-notabot/ConceptMoE.git",
+      "commit": "357b73a795c8",
+      "role": "Official token-level adaptive chunking and MoE continual-training conversion code/configs."
+    },
+    "Engram": {
+      "url": "https://github.com/deepseek-ai/Engram.git",
+      "commit": "fb7f84a21f91",
+      "role": "Official DeepSeek Engram reference implementation (CompressedTokenizer, NgramHashMapping, MultiHeadEmbedding, Engram)."
+    }
+  },
+  "compression": {
+    "chorus": {
+      "url": "https://github.com/dualverse-ai/chorus.git",
+      "commit": "a7d227cc04d3",
+      "role": "Official Chorus (cross-layer shared n-gram table) and FactorEngram implementations and configs."
+    },
+    "lowbit-ngram": {
+      "url": "https://github.com/dualverse-ai/lowbit-ngram.git",
+      "commit": "a1d5f4d5ecc7",
+      "role": "Official 4-bit N-gram Embeddings quantization code and configs."
+    },
+    "X-gram": {
+      "url": "https://github.com/Longyichen/X-gram.git",
+      "commit": "070b5f461e24",
+      "role": "Official X-GRAM frequency-aware hybrid hashing and SwiGLU ShortConv OLMo-core fork."
+    },
+    "Lngram": {
+      "url": "https://github.com/zyaaa-ux/Lngram.git",
+      "commit": "0aa00c1318ff",
+      "role": "Official Lngram latent binary conditional memory implementation and configs."
+    },
+    "MoME": {
+      "url": "https://github.com/jojo23333/Mixutre-Of-Memory-Embedding.git",
+      "commit": "4f1e20d7d2e1",
+      "role": "Official Mixture-of-Memory Embeddings context-routed polysemy baseline."
+    },
+    "scone": {
+      "url": "https://github.com/llmsresearch/scone.git",
+      "commit": "fa2608421558",
+      "role": "Official SCONE frequent f-gram off-accelerator embedding baseline."
+    },
+    "STEM": {
+      "url": "https://github.com/Infini-AI-Lab/STEM.git",
+      "commit": "690a31de4bbf",
+      "role": "Official STEM layer-local token-indexed FFN embedding module (Meta Lingua)."
+    }
+  },
+  "eval": {
+    "information_flow": {
+      "url": "https://github.com/OFSkean/information_flow.git",
+      "commit": "dde387a70254",
+      "role": "Official Skean et al. (ICML 2025) layer-by-layer MTEB harness and geometric diagnostics."
+    },
+    "Tokens2Words": {
+      "url": "https://github.com/schwartz-lab-NLP/Tokens2Words.git",
+      "commit": "5a750f413fb5",
+      "role": "Official Kaplan et al. (ICLR 2025) intrinsic detokenization and inner-lexicon evaluation."
+    },
+    "footprints": {
+      "url": "https://github.com/sfeucht/footprints.git",
+      "commit": "957f668c5eea",
+      "role": "Official Feucht et al. (EMNLP 2024) token-erasure probing scripts and datasets."
+    },
+    "id-llm-abstraction": {
+      "url": "https://github.com/chengemily1/id-llm-abstraction.git",
+      "commit": "4a170a2d8195",
+      "role": "Official Cheng et al. (ICLR 2025) GRIDE intrinsic dimension abstraction-phase suite."
+    },
+    "TokSuite": {
+      "url": "https://github.com/r-three/TokSuite.git",
+      "commit": "f97ac853f8e6",
+      "role": "Official TokSuite (ICML 2026) multilingual surface-perturbation evaluation harness."
+    },
+    "CUTE": {
+      "url": "https://github.com/Leukas/CUTE.git",
+      "commit": "4238eaa301ab",
+      "role": "Official Edman et al. (EMNLP 2024) character-level understanding evaluation."
+    },
+    "sentence-smith": {
+      "url": "https://github.com/impresso/sentence-smith.git",
+      "commit": "b497c3a90f68",
+      "role": "Official Li et al. (EMNLP 2025) controllable semantic minimal-pair evaluation."
+    }
+  }
+}

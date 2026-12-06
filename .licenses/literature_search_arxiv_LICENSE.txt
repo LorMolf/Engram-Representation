@@ -1,0 +1,5 @@
+arXiv API Terms of Use Notification
+Timestamp: 2026-12-06T18:58:00+01:00
+Skill: literature-search-arxiv
+
+User notification: Please review the arXiv API Terms of Use at https://info.arxiv.org/help/api/index.html and always verify the license of each retrieved paper for any usage or redistribution restrictions.
