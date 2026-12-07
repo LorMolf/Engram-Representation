@@ -4,9 +4,9 @@ Reviewer-grounding evaluation suite for official Qwen/Qwen4-35B-A3B-FP8.
 Executes four reviewer-driven experiments in one GPU pass:
 1. Five-domain Layer-2 gate & 4-stream anatomy (`fineweb_en`, `chinese`, `python_code`,
    `math_gsm8k`, and `popqa` subject-entity vs. boilerplate across four `s_pop` quartiles).
-2. Disjoint calibration and distillation of a strictly causal 131K-param H-Net RoutingModule,
-   comparing hard zeroing vs. forward-fill vs. H-Net EMA dechunking on held-out BPB and
-   40-layer Noisy HellaSwag representation stability.
+2. Evaluation of unsupervised official `goombalab/hnet` `RoutingModule` checkpoints (native
+   `p_t > 0.5`) comparing hard zeroing vs. forward-fill vs. verbatim H-Net `DeChunkLayer` EMA
+   on held-out BPB and 40-layer Noisy HellaSwag representation stability.
 3. Compression baselines (`int4_all`, `int2_all`, `gaterq_mixed_25`) stacked with trained
    H-Net boundary routing (`hnet_learned_{50,25}_int4`) plus live CPU-to-GPU sparse gather
    wall-clock bandwidth profiling on the real 20.48 GB FP8 table.
@@ -51,8 +51,8 @@ from evaluation.qwen4_router_ops import (
     ModeSpec,
     Qwen4ExtendedEngramController,
     benchmark_sparse_cpu_lookup,
-    train_hnet_router,
 )
+from memory.official_hnet import RoutingModule
 
 
 def _load_downstream_benchmarks(data_dir: Path, max_mc: int) -> dict:
@@ -173,18 +173,21 @@ def eval_bpb_stream(
     return res
 
 
-def summarize_hnet_clustering(records: list[dict], tau: float, tokenizer) -> dict:
+def summarize_hnet_clustering(records: list[dict], tau_zero: float, tokenizer) -> dict:
     """
-    Compare H-Net learned boundary concept clustering against a fixed-stride-4 control.
+    Compare official H-Net boundary concept clustering against a fixed-stride-4 control.
     """
-    h_recs = [r for r in records if "h0_mean" in r and r["p_learned"] is not None]
+    h_recs = [r for r in records if "h0_mean" in r]
     ids_l = [r["input_ids"] for r in h_recs]
     hid_l = [r["h0_mean"] for r in h_recs]
     val_l = [r["valid_mask"] for r in h_recs]
-    hnet_m = [r["p_learned"] >= tau for r in h_recs]
+    hnet_m = [
+        r["mask_official"] if r["mask_official"] is not None else (r["p_zero"] >= tau_zero)
+        for r in h_recs
+    ]
     stride_m = [((np.arange(r["input_ids"].shape[1])[None, :] % 4) == 0).repeat(r["input_ids"].shape[0], axis=0) for r in h_recs]
     return {
-        "hnet_learned_25": analyze_hnet_concept_clustering(ids_l, hid_l, hnet_m, val_l, tokenizer, max_examples=6),
+        "hnet_official_25": analyze_hnet_concept_clustering(ids_l, hid_l, hnet_m, val_l, tokenizer, max_examples=6),
         "fixed_stride_25": analyze_hnet_concept_clustering(ids_l, hid_l, stride_m, val_l, tokenizer, max_examples=3),
     }
 
@@ -215,8 +218,8 @@ def summarize_domain_gates(records: list[dict]) -> dict:
             s_list.append(rec["alpha_streams"][b][m])
             pz_list.append(rec["p_zero"][b][m])
             nr_list.append(rec["norm_ratio"][b][m])
-            if rec["p_learned"] is not None:
-                pl_list.append(rec["p_learned"][b][m])
+            if rec["p_official"] is not None:
+                pl_list.append(rec["p_official"][b][m])
 
     all_a, all_s = np.concatenate(a_list), np.concatenate(s_list, axis=0)
     all_pz, all_nr = np.concatenate(pz_list), np.concatenate(nr_list)
@@ -234,9 +237,9 @@ def summarize_domain_gates(records: list[dict]) -> dict:
         "spearman_zero_hnet": rho_zero,
     }
     if pl_list:
-        r_lrn, rho_lrn = _pearson_and_spearman(all_a, np.concatenate(pl_list))
-        out["pearson_learned_hnet"] = r_lrn
-        out["spearman_learned_hnet"] = rho_lrn
+        r_off, rho_off = _pearson_and_spearman(all_a, np.concatenate(pl_list))
+        out["pearson_official_hnet"] = r_off
+        out["spearman_official_hnet"] = rho_off
     return out
 
 
@@ -533,27 +536,40 @@ def eval_downstream_suite(
     }
 
 
-def _build_mode_specs(tau_l50: float, tau_l25: float, tau_z25: float, tau_o25: float) -> list[ModeSpec]:
+def _build_mode_specs(
+    tau_z25: float,
+    tau_o25: float,
+    has_router_n2: bool,
+    has_router_n4: bool,
+) -> list[ModeSpec]:
     """
-    Construct the 22 strictly causal routing, dechunking, and quantization mode specifications
-    including apples-to-apples forward-fill controls and stacked H-Net EMA + INT4 variants.
+    Construct the strictly causal routing, dechunking, and quantization mode specifications
+    using official `goombalab/hnet` `RoutingModule` (`p_t > 0.5`) and rate-matched controls.
     """
-    return [
+    specs = [
         ModeSpec("on", "all", "zero", 8, 0.0, 1.0),
         ModeSpec("int4_all", "all", "zero", 4, 0.0, 1.0),
         ModeSpec("int2_all", "all", "zero", 2, 0.0, 1.0),
         ModeSpec("gaterq_mixed_25", "gaterq_mixed", "zero", 8, tau_o25, 1.0),
-        ModeSpec("hnet_learned_50", "hnet_learned", "zero", 8, tau_l50, 0.50),
-        ModeSpec("hnet_learned_50_int4", "hnet_learned", "zero", 4, tau_l50, 0.50),
-        ModeSpec("hnet_learned_ffill_50", "hnet_learned", "ffill", 8, tau_l50, 0.50),
-        ModeSpec("hnet_learned_ema_50", "hnet_learned", "ema", 8, tau_l50, 0.50),
-        ModeSpec("hnet_learned_ema_50_int4", "hnet_learned", "ema", 4, tau_l50, 0.50),
-        ModeSpec("gate_oracle_causal_25", "gate_oracle", "zero", 8, tau_o25, 0.25),
-        ModeSpec("hnet_learned_25", "hnet_learned", "zero", 8, tau_l25, 0.25),
-        ModeSpec("hnet_learned_25_int4", "hnet_learned", "zero", 4, tau_l25, 0.25),
-        ModeSpec("hnet_learned_ffill_25", "hnet_learned", "ffill", 8, tau_l25, 0.25),
-        ModeSpec("hnet_learned_ema_25", "hnet_learned", "ema", 8, tau_l25, 0.25),
-        ModeSpec("hnet_learned_ema_25_int4", "hnet_learned", "ema", 4, tau_l25, 0.25),
+    ]
+    if has_router_n2:
+        specs.extend([
+            ModeSpec("hnet_official_50", "hnet_official", "zero", 8, 0.5, 0.50),
+            ModeSpec("hnet_official_50_int4", "hnet_official", "zero", 4, 0.5, 0.50),
+            ModeSpec("hnet_official_ffill_50", "hnet_official", "ffill", 8, 0.5, 0.50),
+            ModeSpec("hnet_official_ema_50", "hnet_official", "ema", 8, 0.5, 0.50),
+            ModeSpec("hnet_official_ema_50_int4", "hnet_official", "ema", 4, 0.5, 0.50),
+        ])
+    specs.append(ModeSpec("gate_oracle_causal_25", "gate_oracle", "zero", 8, tau_o25, 0.25))
+    if has_router_n4:
+        specs.extend([
+            ModeSpec("hnet_official_25", "hnet_official", "zero", 8, 0.5, 0.25),
+            ModeSpec("hnet_official_25_int4", "hnet_official", "zero", 4, 0.5, 0.25),
+            ModeSpec("hnet_official_ffill_25", "hnet_official", "ffill", 8, 0.5, 0.25),
+            ModeSpec("hnet_official_ema_25", "hnet_official", "ema", 8, 0.5, 0.25),
+            ModeSpec("hnet_official_ema_25_int4", "hnet_official", "ema", 4, 0.5, 0.25),
+        ])
+    specs.extend([
         ModeSpec("hnet_zero_25", "hnet_zero", "zero", 8, tau_z25, 0.25),
         ModeSpec("hnet_zero_ffill_25", "hnet_zero", "ffill", 8, tau_z25, 0.25),
         ModeSpec("fixed_stride_25", "fixed_stride", "zero", 8, 0.0, 0.25),
@@ -561,7 +577,35 @@ def _build_mode_specs(tau_l50: float, tau_l25: float, tau_z25: float, tau_o25: f
         ModeSpec("random_causal_25", "random_causal", "zero", 8, 0.0, 0.25),
         ModeSpec("random_causal_ffill_25", "random_causal", "ffill", 8, 0.0, 0.25),
         ModeSpec("off", "off", "zero", 8, 0.0, 0.0),
-    ]
+    ])
+    return specs
+
+
+def _load_official_router_ckpt(ckpt_path: str, hidden_size: int, device: torch.device) -> RoutingModule | None:
+    """
+    Load a trained verbatim `goombalab/hnet` `RoutingModule` state dict if a path is given.
+    """
+    if not ckpt_path:
+        return None
+    path = Path(ckpt_path)
+    assert path.is_file(), f"official H-Net router checkpoint not found: {path}"
+    router = RoutingModule(d_model=hidden_size).to(device)
+    router.load_state_dict(torch.load(path, map_location=device, weights_only=True))
+    return router.eval()
+
+
+def _attach_router_for_spec(
+    controller: Qwen4ExtendedEngramController,
+    spec: ModeSpec,
+    routers: dict[str, RoutingModule | None],
+) -> None:
+    """
+    Bind the matching `N=2` or `N=4` official `RoutingModule` onto `controller` before running `spec`.
+    """
+    if spec.router != "hnet_official":
+        return
+    key = "n2" if spec.target_rate >= 0.4 else "n4"
+    controller.official_router = routers[key]
 
 
 def calibrate_and_build_specs(
@@ -570,26 +614,29 @@ def calibrate_and_build_specs(
     controller: Qwen4ExtendedEngramController,
     fw_cal: list[str],
     batch_size: int,
-) -> tuple[list[ModeSpec], dict]:
+    hnet_ckpt_n4: str = "",
+    hnet_ckpt_n2: str = "",
+) -> tuple[list[ModeSpec], dict[str, RoutingModule | None], dict]:
     """
-    Collect Layer-0 states and Layer-2 gates on disjoint FineWeb-Edu calibration docs,
-    train the 131K-param H-Net RoutingModule, and calibrate strictly causal scalar thresholds.
+    Calibrate zero-shot and gate-oracle scalar thresholds on disjoint FineWeb-Edu docs and
+    load optional unsupervised official `goombalab/hnet` `RoutingModule` checkpoints.
     """
     controller.spec = ModeSpec(name="on")
     controller.reset_stats()
-    controller.cal_h.clear()
-    controller.cal_a.clear()
-    controller.cal_m.clear()
-    controller.record_cal, controller.record_gate = True, True
+    controller.record_gate = True
 
     in_dev = input_device(model)
     for start in range(0, len(fw_cal), batch_size):
         chunk = fw_cal[start : start + batch_size]
         batch = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=160)
         with torch.no_grad():
-            model.model.language_model(input_ids=batch["input_ids"].to(in_dev), attention_mask=batch["attention_mask"].to(in_dev), use_cache=False)
+            model.model.language_model(
+                input_ids=batch["input_ids"].to(in_dev),
+                attention_mask=batch["attention_mask"].to(in_dev),
+                use_cache=False,
+            )
 
-    controller.record_cal, controller.record_gate = False, False
+    controller.record_gate = False
     pz_all, a_all = [], []
     for rec in controller.gate_records:
         v = rec["valid_mask"].astype(bool)
@@ -604,14 +651,23 @@ def calibrate_and_build_specs(
     tau_o25 = float(np.quantile(a_cat, 0.75))
 
     ple_dev = next(controller.ple.norm_conv.parameters()).device
-    router, r_stats = train_hnet_router(controller.cal_h, controller.cal_a, controller.cal_m, device=ple_dev)
-    controller.learned_router = router
-    controller.cal_h.clear()
-    controller.cal_a.clear()
-    controller.cal_m.clear()
+    d_hid = int(controller.ple.hidden_size)
+    routers = {
+        "n4": _load_official_router_ckpt(hnet_ckpt_n4, d_hid, ple_dev),
+        "n2": _load_official_router_ckpt(hnet_ckpt_n2, d_hid, ple_dev),
+    }
+    controller.official_router = routers["n4"]
 
-    cal_meta = {**r_stats, "tau_zero_50": tau_z50, "tau_zero_25": tau_z25, "tau_oracle_25": tau_o25}
-    return _build_mode_specs(r_stats["tau_50"], r_stats["tau_25"], tau_z25, tau_o25), cal_meta
+    cal_meta = {
+        "hnet_ckpt_n4": hnet_ckpt_n4,
+        "hnet_ckpt_n2": hnet_ckpt_n2,
+        "router_params": sum(p.numel() for p in routers["n4"].parameters()) if routers["n4"] is not None else 0,
+        "tau_zero_50": tau_z50,
+        "tau_zero_25": tau_z25,
+        "tau_oracle_25": tau_o25,
+    }
+    specs = _build_mode_specs(tau_z25, tau_o25, routers["n2"] is not None, routers["n4"] is not None)
+    return specs, routers, cal_meta
 
 
 def eval_dechunk_stability(
@@ -621,30 +677,37 @@ def eval_dechunk_stability(
     tap: LayerTapCollector,
     noisy_rows: list[dict],
     specs_by_name: dict[str, ModeSpec],
+    routers: dict[str, RoutingModule | None],
     batch_size: int,
 ) -> dict[str, list[dict]]:
     """
     Compare 40-layer Noisy HellaSwag clean-vs-corrupted stability across hard zeroing,
-    forward-fill, H-Net EMA dechunking, INT4, and GateRQ mixed precision.
+    forward-fill, official H-Net EMA dechunking, INT4, and GateRQ mixed precision.
     """
-    target_modes = (
-        "on",
-        "int4_all",
-        "gaterq_mixed_25",
-        "hnet_learned_50",
-        "hnet_learned_ffill_50",
-        "hnet_learned_ema_50_int4",
-        "hnet_learned_25",
-        "hnet_learned_ffill_25",
-        "hnet_learned_ema_25_int4",
-        "fixed_stride_ffill_25",
-        "off",
-    )
+    target_modes = [
+        m
+        for m in (
+            "on",
+            "int4_all",
+            "gaterq_mixed_25",
+            "hnet_official_50",
+            "hnet_official_ffill_50",
+            "hnet_official_ema_50_int4",
+            "hnet_official_25",
+            "hnet_official_ffill_25",
+            "hnet_official_ema_25_int4",
+            "fixed_stride_ffill_25",
+            "off",
+        )
+        if m in specs_by_name
+    ]
     clean_texts = [r["ctx_clean"] for r in noisy_rows[:64]]
     out = {}
     for m_name in target_modes:
         t0 = time.time()
-        controller.spec = specs_by_name[m_name]
+        spec = specs_by_name[m_name]
+        _attach_router_for_spec(controller, spec, routers)
+        controller.spec = spec
         controller.reset_stats()
         clean_layers, _ = run_forward_collect_layers(model, tokenizer, tap, clean_texts, batch_size, 128)
         pert_layers = {}
@@ -655,7 +718,7 @@ def eval_dechunk_stability(
         out[m_name] = curves
         mid = len(curves) // 2
         print(
-            f"[rev] Noisy stab  mode={m_name:22s} | L{mid}={curves[mid]['cos_mean']:.3f} | "
+            f"[rev] Noisy stab  mode={m_name:24s} | L{mid}={curves[mid]['cos_mean']:.3f} | "
             f"L{len(curves)-1}={curves[-1]['cos_mean']:.3f} | {time.time()-t0:.1f}s",
             flush=True,
         )
@@ -674,6 +737,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--gpu-layers", type=int, default=40)
     parser.add_argument("--cpu-layers", type=int, default=0)
     parser.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
+    parser.add_argument("--hnet-ckpt-n4", default="")
+    parser.add_argument("--hnet-ckpt-n2", default="")
     parser.add_argument("--max-mc", type=int, default=160)
     parser.add_argument("--max-popqa", type=int, default=240)
     parser.add_argument("--batch-size", type=int, default=16)
@@ -686,25 +751,27 @@ def run_domain_and_bpb_experiments(
     controller: Qwen4ExtendedEngramController,
     data: dict,
     specs: list[ModeSpec],
+    routers: dict[str, RoutingModule | None],
     batch_size: int,
-    tau_l25: float,
+    tau_zero_25: float,
 ) -> tuple[dict, dict, dict, dict]:
     """
-    Run 5-domain gate anatomy, H-Net concept clustering, plus all 22 strictly causal modes.
+    Run 5-domain gate anatomy, official H-Net concept clustering, plus all strictly causal modes.
     """
     specs_by_name = {s.name: s for s in specs}
+    controller.official_router = routers["n4"]
     domain_anatomy = {}
     for d_name, d_texts in data["domains"].items():
         res = eval_bpb_stream(
-            model, tokenizer, controller, d_texts, specs_by_name["on"], batch_size, record_gate=True, cluster_tau=tau_l25
+            model, tokenizer, controller, d_texts, specs_by_name["on"], batch_size, record_gate=True, cluster_tau=tau_zero_25
         )
         domain_anatomy[d_name] = res
         gs = res["gate_summary"]
-        cc = res["concept_clustering"]["hnet_learned_25"]
+        cc = res["concept_clustering"]["hnet_official_25"]
         sc = res["concept_clustering"]["fixed_stride_25"]
         print(
             f"[rev] Domain {d_name:12s} | BPB={res['bpb']:.4f} | gate={gs['gate_mean']:.4f} | "
-            f"r_zero={gs['pearson_zero_hnet']:+.3f} | r_lrn={gs.get('pearson_learned_hnet', 0.0):+.3f} | "
+            f"r_zero={gs['pearson_zero_hnet']:+.3f} | r_off={gs.get('pearson_official_hnet', 0.0):+.3f} | "
             f"cluster_gap={cc['semantic_clustering_gap']:+.3f} (stride={sc['semantic_clustering_gap']:+.3f}) | "
             f"streams={[round(x, 4) for x in gs['stream_gate_means']]}",
             flush=True,
@@ -720,13 +787,14 @@ def run_domain_and_bpb_experiments(
     domain_bpb = {d: {} for d in data["domains"]}
     popqa_bpb = {}
     for spec in specs:
+        _attach_router_for_spec(controller, spec, routers)
         for d_name, d_texts in data["domains"].items():
             cap = 64 if d_name == "fineweb_en" else 32
             domain_bpb[d_name][spec.name] = eval_bpb_stream(model, tokenizer, controller, d_texts[:cap], spec, batch_size)
         popqa_bpb[spec.name] = eval_popqa_causal_bpb(model, tokenizer, controller, data["popqa"][:128], spec, batch_size)
         fw_r, zh_r, cd_r = domain_bpb["fineweb_en"][spec.name], domain_bpb["chinese_zh"][spec.name], domain_bpb["python_code"][spec.name]
         print(
-            f"[rev] Mode {spec.name:22s} | rate={fw_r['realized_lookup_rate']:.3f} | "
+            f"[rev] Mode {spec.name:24s} | rate={fw_r['realized_lookup_rate']:.3f} | "
             f"EN={fw_r['bpb']:.4f} | ZH={zh_r['bpb']:.4f} | CODE={cd_r['bpb']:.4f} | PopQA={popqa_bpb[spec.name]['all_bpb']:.4f}",
             flush=True,
         )
@@ -739,25 +807,39 @@ def run_downstream_experiments(
     controller: Qwen4ExtendedEngramController,
     data: dict,
     specs_by_name: dict[str, ModeSpec],
+    routers: dict[str, RoutingModule | None],
     batch_size: int,
 ) -> dict[str, dict[str, float]]:
     """
-    Evaluate real downstream accuracy across 12 key modes on all 6 standard benchmarks.
+    Evaluate real downstream accuracy across key modes on all 6 standard benchmarks.
     """
-    ds_modes = (
-        "on", "int4_all", "gaterq_mixed_25",
-        "hnet_learned_50", "hnet_learned_ema_50_int4",
-        "hnet_learned_25", "hnet_learned_ema_25", "hnet_learned_ema_25_int4",
-        "hnet_zero_ffill_25", "fixed_stride_ffill_25", "random_causal_ffill_25",
-        "off",
-    )
+    ds_modes = [
+        m
+        for m in (
+            "on",
+            "int4_all",
+            "gaterq_mixed_25",
+            "hnet_official_50",
+            "hnet_official_ema_50_int4",
+            "hnet_official_25",
+            "hnet_official_ema_25",
+            "hnet_official_ema_25_int4",
+            "hnet_zero_ffill_25",
+            "fixed_stride_ffill_25",
+            "random_causal_ffill_25",
+            "off",
+        )
+        if m in specs_by_name
+    ]
     out = {}
     for m_name in ds_modes:
         t0 = time.time()
-        res = eval_downstream_suite(model, tokenizer, controller, data, specs_by_name[m_name], batch_size)
+        spec = specs_by_name[m_name]
+        _attach_router_for_spec(controller, spec, routers)
+        res = eval_downstream_suite(model, tokenizer, controller, data, spec, batch_size)
         out[m_name] = res
         print(
-            f"[rev] Downstream {m_name:22s} | mean={res['mean_6task_acc']:.3f} | HS={res['hellaswag_clean']:.3f} | "
+            f"[rev] Downstream {m_name:24s} | mean={res['mean_6task_acc']:.3f} | HS={res['hellaswag_clean']:.3f} | "
             f"Drop={res['noisy_hs_drop']:.3f} | Ant={res['noisy_hs_antspeak']:.3f} | "
             f"ARC={res['arc_challenge']:.3f} | ZH={res['xwinograd_zh']:.3f} | NevIR={res['nevir_pairwise']:.3f} | {time.time()-t0:.1f}s",
             flush=True,
@@ -780,11 +862,19 @@ def main() -> None:
     print(f"[rev] Loaded in {time.time()-t_start:.1f}s | GPU VRAM={torch.cuda.memory_allocated()/1e9:.2f} GB", flush=True)
 
     data = load_multidomain_and_downstream(args.data_dir, args.max_mc, args.max_popqa)
-    specs, cal_meta = calibrate_and_build_specs(model, tokenizer, controller, data["fw_cal"], args.batch_size)
+    specs, routers, cal_meta = calibrate_and_build_specs(
+        model,
+        tokenizer,
+        controller,
+        data["fw_cal"],
+        args.batch_size,
+        hnet_ckpt_n4=args.hnet_ckpt_n4,
+        hnet_ckpt_n2=args.hnet_ckpt_n2,
+    )
     specs_by_name = {s.name: s for s in specs}
     print(
-        f"[rev] Trained H-Net router ({cal_meta['router_params']} params) | "
-        f"cal_r={cal_meta['cal_pearson_r']:.3f} | tau50={cal_meta['tau_50']:.4f} | tau25={cal_meta['tau_25']:.4f}",
+        f"[rev] Official H-Net routers loaded: n4={routers['n4'] is not None}, n2={routers['n2'] is not None} "
+        f"({cal_meta['router_params']} params) | tau_zero_25={cal_meta['tau_zero_25']:.4f}",
         flush=True,
     )
 
@@ -793,7 +883,7 @@ def main() -> None:
     payload = {"model_id": args.model_id, "calibration_router": cal_meta}
 
     domain_anatomy, popqa_entity, domain_bpb, popqa_bpb = run_domain_and_bpb_experiments(
-        model, tokenizer, controller, data, specs, args.batch_size, cal_meta["tau_25"]
+        model, tokenizer, controller, data, specs, routers, args.batch_size, cal_meta["tau_zero_25"]
     )
     bench_batch = tokenizer(data["domains"]["fineweb_en"][:16], return_tensors="pt", padding=True, truncation=True, max_length=160)
     payload.update({
@@ -806,12 +896,12 @@ def main() -> None:
     out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     payload["dechunk_noisy_stability"] = eval_dechunk_stability(
-        model, tokenizer, controller, tap, data["noisy_hellaswag"], specs_by_name, args.batch_size
+        model, tokenizer, controller, tap, data["noisy_hellaswag"], specs_by_name, routers, args.batch_size
     )
     out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     payload["downstream_by_mode"] = run_downstream_experiments(
-        model, tokenizer, controller, data, specs_by_name, args.batch_size
+        model, tokenizer, controller, data, specs_by_name, routers, args.batch_size
     )
     payload["elapsed_seconds"] = time.time() - t_start
     out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")

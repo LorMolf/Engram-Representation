@@ -29,7 +29,7 @@ Every folder contains a plain `README.md`. Plans, decisions, and live walkthroug
 | [results/](results/README.md) | Verified raw JSON outputs, 11 diagnostic PNG/SVG figures, and plain-English findings reports. |
 | [src/evaluation/](src/evaluation/README.md) | Multi-model Engram adapters, causal H-Net routing/dechunking/quantization, frozen-backbone adapter distillation, representation audits, and plotting modules. |
 | [scripts/evaluation/](scripts/evaluation/README.md) | Thin bash launchers mirroring `src/evaluation/` (one command per script, configured via environment variables) plus topic `TODO.md` and `WALKTHROUGH.md`. |
-| [src/memory/](src/memory/README.md) | Thin H-Net / ConceptMoE boundary-gating bridge over verbatim upstream Engram (`hnet_engram_bridge.py`). |
+| [src/memory/](src/memory/README.md) | Verbatim `goombalab/hnet` dynamic chunking loader (`official_hnet.py`) and thin boundary-gating bridge (`hnet_engram_bridge.py`). |
 | [src/data/](src/data/README.md) | Byte-matched FineWeb-Edu UTF-8 stream builder and off-the-shelf diagnostic split exporter (`prepare_streams.py`). |
 | [src/setup/](src/setup/README.md) | Pinned upstream baseline repository fetcher (`fetch_baselines.py`). |
 | [third_party/](third_party/README.md) | Pinned manifest (`baselines.json`) of 19 verified upstream repositories cloned verbatim (never rewritten). |
@@ -60,13 +60,13 @@ BASELINE_GROUPS=core bash scripts/setup/fetch_baselines.sh
 STREAM_BYTES=5000000 MAX_EVAL_ROWS=500 bash scripts/data/prepare_streams.sh
 
 # 5. Run official Engram model audits (each launcher auto-activates its own .venvs/<model>)
-# 5a. Official Qwen4-35B-A3B-FP8 (.venvs/qwen4): 22-mode suite + concept clustering + 6-task downstream
-GPU_LAYERS=40 CPU_LAYERS=0 BATCH_SIZE=16 bash scripts/evaluation/audit_qwen4_reviewer_suite.sh
-bash scripts/evaluation/plot_qwen4_reviewer_suite.sh
-
-# 5b. Frozen-backbone Layer-2 Engram + H-Net adapter distillation (.venvs/qwen4, 0 backbone weights modified)
-GPU_LAYERS=40 CPU_LAYERS=0 BATCH_SIZE=16 bash scripts/evaluation/train_engram_hnet_adapter.sh
+# 5a. Unsupervised official H-Net dynamic chunking on frozen Qwen4-35B-A3B-FP8 (.venvs/qwen4, L_LM + 0.03 * L_ratio, 0 backbone weights modified)
+GPU_LAYERS=40 CPU_LAYERS=0 OBJECTIVE=lm TRAIN_SCOPE=router+engram bash scripts/evaluation/train_hnet_engram.sh
 bash scripts/evaluation/plot_engram_adapter_and_clustering.sh
+
+# 5b. Official Qwen4-35B-A3B-FP8 (.venvs/qwen4): 5-domain gate check + quantization/dechunking suite + 6-task downstream
+GPU_LAYERS=40 CPU_LAYERS=0 BATCH_SIZE=16 HNET_CKPT_N4=.cache/runs/qwen4_hnet/hnet_router_n4.pt HNET_CKPT_N2=.cache/runs/qwen4_hnet/hnet_router_n2.pt bash scripts/evaluation/audit_qwen4_reviewer_suite.sh
+bash scripts/evaluation/plot_qwen4_reviewer_suite.sh
 
 # 5c. Official Meta BLT-1B / BLT-7B (.venvs/blt): 6-order byte hash Engram, n=3..8
 MODEL_ID=facebook/blt-1b BATCH_SIZE=4 bash scripts/evaluation/audit_blt_engram.sh

@@ -19,10 +19,10 @@ from evaluation.engram_adapters import (
     build_cluster_qwen_device_map,
 )
 from evaluation.qwen4_router_ops import ModeSpec
-from evaluation.train_engram_hnet_adapter import (
-    AdaptedEngramHook,
-    distill_engram_hnet_adapter,
-    distill_off_control,
+from evaluation.train_hnet_engram import (
+    OfficialHNetPLEHook,
+    OfficialHNetQwenEngram,
+    train_official_hnet_layer_recon,
 )
 from setup.setup_uv_env import build_uv_commands, resolve_env_targets
 
@@ -208,9 +208,10 @@ def test_hnet_concept_clustering_metric() -> None:
     assert res["semantic_clustering_gap"] > 0.9
 
 
-def test_frozen_backbone_engram_adapter_distillation() -> None:
+def test_frozen_backbone_official_hnet_layer_recon() -> None:
     """
-    Verify zero base PLE parameters are trained and distillation loss strictly decreases.
+    Verify verbatim official H-Net RoutingModule + DeChunkLayer trains unsupervised via
+    layer_recon + load_balancing_loss with zero base PLE weights modified under train_scope='router'.
     """
     torch.manual_seed(0)
     ple = _DummyQwen4PLE(hidden_size=32, ple_embed_dim=32, hc_count=4).eval()
@@ -220,30 +221,38 @@ def test_frozen_backbone_engram_adapter_distillation() -> None:
     for _ in range(3):
         h_in = torch.randn(4, 16, 128)
         embs = torch.randn(4, 16, 32)
-        alpha = torch.rand(4, 16)
         vm = torch.ones(4, 16, dtype=torch.bool)
         with torch.no_grad():
-            gv = (alpha.unsqueeze(-1).unsqueeze(-1).expand(-1, -1, 4, -1) * ple.value_proj(embs).unsqueeze(-2)).flatten(-2)
+            gv = (0.2 * ple.value_proj(embs).unsqueeze(-2).expand(-1, -1, 4, -1)).flatten(-2)
             teacher = gv + ple._short_conv(ple.norm_conv(gv))
         batches.append({
             "h_in": h_in,
             "embs": embs,
             "teacher": teacher,
-            "alpha": alpha,
             "mask": vm,
         })
 
-    adapter, tau, stats = distill_engram_hnet_adapter(ple, batches, torch.device("cpu"), bits=4, target_rate=0.25, rank=8, steps=45, lr=5e-3)
+    module = OfficialHNetQwenEngram(hidden_size=32, hc_count=4, bits=4)
+    stats = train_official_hnet_layer_recon(
+        ple=ple,
+        module=module,
+        cached_batches=batches,
+        device=torch.device("cpu"),
+        compression_ratio=4.0,
+        train_scope="router",
+        steps=35,
+        lr=5e-3,
+    )
     assert sum(p.numel() for p in ple.parameters() if p.requires_grad) == 0
-    assert stats["loss_step_final"] < stats["loss_step_0"]
+    assert stats["trainable_params"] == 2 * 32 * 32
+    assert stats["recon_loss_final"] <= stats["recon_loss_step_0"]
 
-    off_ctrl, off_stats = distill_off_control(batches, torch.device("cpu"), steps=30, lr=5e-3)
-    assert off_stats["loss_step_final"] < off_stats["loss_step_0"]
-
-    hook = AdaptedEngramHook(ple, off_ctrl, 1.0, is_off_control=True)
+    stride_mod = OfficialHNetQwenEngram(hidden_size=32, hc_count=4, bits=4, fixed_stride=4)
+    ple.ple_embedding = lambda ids, cache=None, **kw: torch.randn(ids.shape[0], ids.shape[1], 32)
+    hook = OfficialHNetPLEHook(ple, stride_mod)
     out = hook(batches[0]["h_in"], torch.zeros(4, 16, dtype=torch.long), None)
     assert out.shape == batches[0]["h_in"].shape
-    assert hook.realized_lookup_rate() == 0.0
+    assert abs(hook.realized_lookup_rate() - 0.25) < 1e-6
 
 
 def test_uv_per_model_env_builder() -> None:

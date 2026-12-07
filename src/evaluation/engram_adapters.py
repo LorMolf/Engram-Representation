@@ -26,12 +26,12 @@ from evaluation.audit_qwen4_engram import (
     pin_engram_lut_on_cpu,
 )
 from evaluation.qwen4_router_ops import (
-    LearnedHNetRouter,
     ModeSpec,
     forward_fill_chunk,
     hnet_ema_dechunk,
     quantize_engram_rows,
 )
+from memory.official_hnet import RoutingModule
 
 
 # UTF-8 byte values treated as SpaceByte chunk boundaries (whitespace and ASCII punctuation).
@@ -155,7 +155,7 @@ class DeepSeekV41MultiLayerEngramController:
         assert len(self.layer_ids) > 0, f"no engram modules found at {layer_ids}"
 
         self.specs: dict[int, ModeSpec] = {lid: ModeSpec("on") for lid in self.layer_ids}
-        self.routers: dict[int, LearnedHNetRouter] = {}
+        self.routers: dict[int, RoutingModule] = {}
         self.records: dict[int, list[dict]] = {lid: [] for lid in self.layer_ids}
         self.hits: dict[int, int] = {lid: 0 for lid in self.layer_ids}
         self.totals: dict[int, int] = {lid: 0 for lid in self.layer_ids}
@@ -218,11 +218,15 @@ class DeepSeekV41MultiLayerEngramController:
             return m & valid, p_zero
         if spec.router == "random_causal":
             gen = torch.Generator(device="cpu").manual_seed(42 + lid * 997 + self.totals[lid])
-            return (torch.rand((bsz, seq_len), generator=gen).to(dev) < spec.target_rate) & valid, p_zero
-        if spec.router == "hnet_learned":
-            assert lid in self.routers, f"missing learned router for DeepSeek layer {lid}"
-            return (p_zero >= spec.threshold) & valid, p_zero
-        return (p_zero >= spec.threshold) & valid, p_zero
+            mask = (torch.rand((bsz, seq_len), generator=gen).to(dev) < spec.target_rate) & valid
+            mask[:, 0] = valid[:, 0]
+            return mask, p_zero
+        if spec.router == "hnet_official":
+            assert lid in self.routers, f"missing official H-Net router for DeepSeek layer {lid}"
+            return (p_zero > 0.5) & valid, p_zero
+        mask = (p_zero >= spec.threshold) & valid
+        mask[:, 0] = valid[:, 0]
+        return mask, p_zero
 
     def run_layer(self, lid: int, orig_fn, *args, **kwargs) -> torch.Tensor:
         """
@@ -231,7 +235,11 @@ class DeepSeekV41MultiLayerEngramController:
         h = args[0] if args else kwargs["hidden_states"]
         h_mean = h.mean(dim=-2) if h.ndim == 4 else h
         spec = self.specs[lid]
-        p_score = self.routers[lid](h_mean) if lid in self.routers and spec.router == "hnet_learned" else compute_hnet_cosine_boundary_score(h_mean)
+        if lid in self.routers and spec.router == "hnet_official":
+            bpred = self.routers[lid](h_mean.float(), mask=torch.ones(h_mean.shape[:2], device=h.device, dtype=torch.bool))
+            p_score = bpred.boundary_prob[..., -1]
+        else:
+            p_score = compute_hnet_cosine_boundary_score(h_mean)
         valid = torch.ones(h_mean.shape[:2], device=h.device, dtype=torch.bool)
 
         if spec.router == "off":
@@ -344,10 +352,14 @@ class BLTByteHashEngramController:
             return ((torch.arange(seq_len, device=device) % stride) == 0).unsqueeze(0).expand(bsz, -1), p_def
         if spec.router == "random_causal":
             gen = torch.Generator(device="cpu").manual_seed(42 + self.total)
-            return torch.rand((bsz, seq_len), generator=gen).to(device) < spec.target_rate, p_def
+            mask = torch.rand((bsz, seq_len), generator=gen).to(device) < spec.target_rate
+            mask[:, 0] = True
+            return mask, p_def
         assert self.current_boundary_scores is not None, "current_boundary_scores required for H-Net BLT mode"
         p_b = self.current_boundary_scores[:, :seq_len].to(device)
-        return p_b >= spec.threshold, p_b
+        mask = p_b >= spec.threshold
+        mask[:, 0] = True
+        return mask, p_b
 
     def run_table(self, idx: int, orig_fn, hash_ids: torch.Tensor) -> torch.Tensor:
         """

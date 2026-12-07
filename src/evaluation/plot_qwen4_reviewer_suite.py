@@ -37,17 +37,17 @@ MODE_RAM_BITS = {
     "int4_all": (10.24, 4.125),
     "int2_all": (5.12, 2.125),
     "gaterq_mixed_25": (20.48, 3.625),
-    "hnet_learned_50": (20.48, 8.0),
-    "hnet_learned_50_int4": (10.24, 4.125),
-    "hnet_learned_ffill_50": (20.48, 8.0),
-    "hnet_learned_ema_50": (20.48, 8.0),
-    "hnet_learned_ema_50_int4": (10.24, 4.125),
+    "hnet_official_50": (20.48, 8.0),
+    "hnet_official_50_int4": (10.24, 4.125),
+    "hnet_official_ffill_50": (20.48, 8.0),
+    "hnet_official_ema_50": (20.48, 8.0),
+    "hnet_official_ema_50_int4": (10.24, 4.125),
     "gate_oracle_causal_25": (20.48, 8.0),
-    "hnet_learned_25": (20.48, 8.0),
-    "hnet_learned_25_int4": (10.24, 4.125),
-    "hnet_learned_ffill_25": (20.48, 8.0),
-    "hnet_learned_ema_25": (20.48, 8.0),
-    "hnet_learned_ema_25_int4": (10.24, 4.125),
+    "hnet_official_25": (20.48, 8.0),
+    "hnet_official_25_int4": (10.24, 4.125),
+    "hnet_official_ffill_25": (20.48, 8.0),
+    "hnet_official_ema_25": (20.48, 8.0),
+    "hnet_official_ema_25_int4": (10.24, 4.125),
     "hnet_zero_25": (20.48, 8.0),
     "hnet_zero_ffill_25": (20.48, 8.0),
     "fixed_stride_25": (20.48, 8.0),
@@ -63,17 +63,17 @@ MODE_META = {
     "int4_all": ("INT4 All (100%)", "#17becf", "--"),
     "int2_all": ("INT2 All (100%)", "#bcbd22", ":"),
     "gaterq_mixed_25": ("GateRQ Mixed", "#e377c2", "--"),
-    "hnet_learned_50": ("Trained H-Net 50%", "#9467bd", "-"),
-    "hnet_learned_50_int4": ("H-Net 50% + INT4", "#6b21a8", "-."),
-    "hnet_learned_ffill_50": ("H-Net 50% FFill", "#7c3aed", "--"),
-    "hnet_learned_ema_50": ("H-Net 50% EMA", "#a855f7", ":"),
-    "hnet_learned_ema_50_int4": ("H-Net 50% EMA+INT4", "#581c87", "-"),
+    "hnet_official_50": ("Official H-Net N=2", "#9467bd", "-"),
+    "hnet_official_50_int4": ("Official H-Net N=2 + INT4", "#6b21a8", "-."),
+    "hnet_official_ffill_50": ("Official H-Net N=2 FFill", "#7c3aed", "--"),
+    "hnet_official_ema_50": ("Official H-Net N=2 EMA", "#a855f7", ":"),
+    "hnet_official_ema_50_int4": ("Official H-Net N=2 EMA+INT4", "#581c87", "-"),
     "gate_oracle_causal_25": ("Gate Oracle 25%", "#2ca02c", "--"),
-    "hnet_learned_25": ("Trained H-Net 25%", "#ff7f0e", "-"),
-    "hnet_learned_25_int4": ("H-Net 25% + INT4", "#c2410c", "-."),
-    "hnet_learned_ffill_25": ("H-Net 25% FFill", "#f59e0b", "--"),
-    "hnet_learned_ema_25": ("H-Net 25% EMA", "#ea580c", "-"),
-    "hnet_learned_ema_25_int4": ("H-Net 25% EMA+INT4", "#9a3412", "-."),
+    "hnet_official_25": ("Official H-Net N=4", "#ff7f0e", "-"),
+    "hnet_official_25_int4": ("Official H-Net N=4 + INT4", "#c2410c", "-."),
+    "hnet_official_ffill_25": ("Official H-Net N=4 FFill", "#f59e0b", "--"),
+    "hnet_official_ema_25": ("Official H-Net N=4 EMA", "#ea580c", "-"),
+    "hnet_official_ema_25_int4": ("Official H-Net N=4 EMA+INT4", "#9a3412", "-."),
     "hnet_zero_25": ("Zero-Shot H-Net 25%", "#8c564b", ":"),
     "hnet_zero_ffill_25": ("Zero-Shot H-Net FFill", "#a16207", "--"),
     "fixed_stride_25": ("Fixed Stride 25%", "#7f7f7f", ":"),
@@ -132,9 +132,9 @@ def plot_5domain_anatomy(audit: dict, out_path: Path) -> None:
 
     x4 = np.arange(len(d_keys))
     r_z = [dom[k]["gate_summary"]["pearson_zero_hnet"] for k in d_keys]
-    r_l = [dom[k]["gate_summary"].get("pearson_learned_hnet", 0.0) for k in d_keys]
+    r_l = [dom[k]["gate_summary"].get("pearson_official_hnet", 0.0) for k in d_keys]
     axes[0, 1].bar(x4 - 0.18, r_z, width=0.34, color="#94a3b8", label="Zero-Shot H-Net (W=I)")
-    axes[0, 1].bar(x4 + 0.18, r_l, width=0.34, color="#ea580c", label="Trained H-Net Router (131K)")
+    axes[0, 1].bar(x4 + 0.18, r_l, width=0.34, color="#ea580c", label="Official H-Net (Unsupervised)")
     axes[0, 1].set_xticks(x4)
     axes[0, 1].set_xticklabels(d_labels[:4], fontsize=9)
     axes[0, 1].set_title("Out-of-Sample Gate Prediction: Zero-Shot vs. Trained H-Net")
@@ -160,10 +160,26 @@ def plot_causal_dechunk_and_router(audit: dict, out_path: Path) -> None:
 
     # Panel 1: FineWeb EN delta-BPB across causal 25% & 50% routing/dechunking modes
     modes_p1 = [
-        "on", "int4_all", "gaterq_mixed_25", "hnet_learned_ema_50_int4", "hnet_learned_ffill_50",
-        "hnet_learned_50", "hnet_learned_ema_25_int4", "hnet_learned_ema_25", "hnet_learned_ffill_25",
-        "hnet_zero_ffill_25", "fixed_stride_ffill_25", "random_causal_ffill_25",
-        "gate_oracle_causal_25", "hnet_learned_25", "fixed_stride_25", "off",
+        m
+        for m in (
+            "on",
+            "int4_all",
+            "gaterq_mixed_25",
+            "hnet_official_ema_50_int4",
+            "hnet_official_ffill_50",
+            "hnet_official_50",
+            "hnet_official_ema_25_int4",
+            "hnet_official_ema_25",
+            "hnet_official_ffill_25",
+            "hnet_zero_ffill_25",
+            "fixed_stride_ffill_25",
+            "random_causal_ffill_25",
+            "gate_oracle_causal_25",
+            "hnet_official_25",
+            "fixed_stride_25",
+            "off",
+        )
+        if m in dbpb["fineweb_en"]
     ]
     base_en = dbpb["fineweb_en"]["on"]["bpb"]
     y = np.arange(len(modes_p1))
@@ -177,8 +193,17 @@ def plot_causal_dechunk_and_router(audit: dict, out_path: Path) -> None:
 
     # Panel 2: Out-of-domain generalization (Chinese ZH & Python Code delta BPB)
     modes_p2 = [
-        "hnet_learned_ema_50_int4", "hnet_learned_ema_25_int4", "hnet_zero_ffill_25",
-        "fixed_stride_ffill_25", "random_causal_ffill_25", "hnet_learned_25", "off",
+        m
+        for m in (
+            "hnet_official_ema_50_int4",
+            "hnet_official_ema_25_int4",
+            "hnet_zero_ffill_25",
+            "fixed_stride_ffill_25",
+            "random_causal_ffill_25",
+            "hnet_official_25",
+            "off",
+        )
+        if m in dbpb["chinese_zh"]
     ]
     y2 = np.arange(len(modes_p2))
     zh_d = [dbpb["chinese_zh"][m]["bpb"] - dbpb["chinese_zh"]["on"]["bpb"] for m in modes_p2]
@@ -227,9 +252,21 @@ def plot_pareto_ram_bandwidth(audit: dict, out_path: Path) -> None:
 
     fig, axes = plt.subplots(1, 3, figsize=(16.0, 4.7))
     p1_modes = [
-        "on", "int4_all", "int2_all", "gaterq_mixed_25", "hnet_learned_ema_50_int4",
-        "hnet_learned_ema_25_int4", "hnet_learned_50", "hnet_learned_25",
-        "fixed_stride_ffill_25", "random_causal_ffill_25", "off",
+        m
+        for m in (
+            "on",
+            "int4_all",
+            "int2_all",
+            "gaterq_mixed_25",
+            "hnet_official_ema_50_int4",
+            "hnet_official_ema_25_int4",
+            "hnet_official_50",
+            "hnet_official_25",
+            "fixed_stride_ffill_25",
+            "random_causal_ffill_25",
+            "off",
+        )
+        if m in fw
     ]
     for m in p1_modes:
         ram_gb, _ = MODE_RAM_BITS[m]

@@ -6,8 +6,8 @@
 
 ### scripts/evaluation
 
-- ground-qwen4-reviewer-ablations: Run 5-domain gate check, strictly causal trained H-Net router, EMA/ffill dechunking, INT4/GateRQ stacking, and 6-benchmark downstream transfer on official Qwen4-35B-A3B-FP8 (active)
-- cluster-engram-and-adapter: Build frozen-backbone Engram+H-Net adaptation, concept-clustering analysis, and cluster-ready multi-model Engram scripts (Qwen3.8-Flash-Next, DeepSeek-V4.1-Flash, BLT-1B/7B) (active)
+- ground-qwen4-reviewer-ablations: Run 5-domain gate check, verbatim official H-Net dynamic chunking, EMA/ffill dechunking, INT4/GateRQ stacking, and 6-benchmark downstream transfer on official Qwen4-35B-A3B-FP8 (active)
+- cluster-engram-and-adapter: Build frozen-backbone official H-Net + Engram training, concept-clustering analysis, and cluster-ready multi-model Engram scripts (Qwen3.8-Flash-Next, DeepSeek-V4.1-Flash, BLT-1B/7B) (active)
 
 ## Decisions in force
 
@@ -18,6 +18,7 @@
 - colab-split-a100-notebooks: Drive iterative single-A100 execution through separate stage notebooks with writefile cells (scripts)
 - freeze-backbone-adapt-engram-hnet: Keep base LLM weights frozen and train only H-Net routing and Engram modules (scripts)
 - uv-per-model-envs: Always use uv with isolated per-model virtual environments (scripts)
+- official-hnet-unsupervised-training: Use verbatim goombalab/hnet modules trained unsupervised with LM and ratio loss (scripts)
 
 ## Recently done
 

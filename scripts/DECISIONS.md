@@ -69,3 +69,15 @@
 - rejected: bare `pip` or one shared monolithic environment across incompatible model stacks (`transformers` main vs. `xformers`/BLT vs. `transformers<5` Bolmo)
 - evidence: `pyproject.toml`; `src/setup/setup_uv_env.py`; `scripts/environment.sh`
 - keywords: uv, venv, environment, pip, install, dependencies, cluster, isolation
+
+## official-hnet-unsupervised-training: Use verbatim goombalab/hnet modules trained unsupervised with LM and ratio loss
+- status: active
+- decided by: user ("let's used the one the most aligns with the original hnet functioning nad idea. So that we can resue the original official code almost completely", 2026-12-07)
+- applies to: every H-Net dynamic chunking router, dechunker, and frozen-backbone Engram training experiment
+- not to: zero-shot cosine boundary baselines (`W = I`) or non-learned rate-matched controls (`fixed_stride`, `random_causal`, `spacebyte`)
+- chosen: import `RoutingModule`, `ChunkLayer`, `DeChunkLayer`, `STE` (`ste_func`), and `load_balancing_loss` verbatim from `third_party/hnet` (`goombalab/hnet`, `arXiv:2507.07955`) via `src/memory/official_hnet.py`; train strictly unsupervised on unlabeled text using `L_LM + 0.03 * load_balancing_loss(bpred, N)` (native `p_t > 0.5`, zero gate labels, zero invented custom adapter layers, frozen LLM backbone, optional training of the model's existing GPU-resident Engram projections, plus `--objective layer_recon` as a low-VRAM single-layer ablation still using zero gate labels)
+- rejected: supervised BCE/Pearson distillation of a custom rank-32 router against Qwen4's Layer-2 gate `alpha_t` with manual quantile thresholds `tau_25`/`tau_50`, because it abandons H-Net's unsupervised dynamic chunking objective and requires a model-specific gate label
+- rejected: custom 2.2M-parameter Stage-2 `EngramHNetResidualAdapter` with invented low-rank/EMA/MLP/conv submodules and a frozen router, because it adds ungrounded custom machinery instead of reusing official H-Net end-to-end
+- evidence: `third_party/hnet/hnet/modules/dc.py`; `third_party/hnet/hnet/utils/train.py`; `src/memory/official_hnet.py`; `src/evaluation/train_hnet_engram.py`
+- keywords: hnet, routingmodule, dechunklayer, ste, load_balancing_loss, unsupervised, ratio loss, stage 2, gate distillation
+- guard: forbid `train_hnet_router|EngramHNetResidualAdapter` in src/**/*.py

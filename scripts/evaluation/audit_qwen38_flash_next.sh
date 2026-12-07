@@ -9,6 +9,8 @@ DATA_DIR=${DATA_DIR:-.cache/data}
 OUT_DIR=${OUT_DIR:-.cache/runs/qwen38_flash_next}
 OFFLOAD_DIR=${OFFLOAD_DIR:-/tmp/qwen38_offload}
 CLUSTER_AUTO=${CLUSTER_AUTO:-yes}
+HNET_CKPT_N4=${HNET_CKPT_N4:-""}
+HNET_CKPT_N2=${HNET_CKPT_N2:-""}
 MAX_MC=${MAX_MC:-160}
 MAX_POPQA=${MAX_POPQA:-240}
 BATCH_SIZE=${BATCH_SIZE:-16}
@@ -19,6 +21,8 @@ exec "$PYTHON" -m evaluation.audit_qwen4_reviewer_suite \
   --out-dir "$OUT_DIR" \
   --offload-dir "$OFFLOAD_DIR" \
   --cluster-auto "$CLUSTER_AUTO" \
+  --hnet-ckpt-n4 "$HNET_CKPT_N4" \
+  --hnet-ckpt-n2 "$HNET_CKPT_N2" \
   --max-mc "$MAX_MC" \
   --max-popqa "$MAX_POPQA" \
   --batch-size "$BATCH_SIZE"
