@@ -1,0 +1,827 @@
+"""
+Reviewer-grounding evaluation suite for official Qwen/Qwen4-35B-A3B-FP8.
+
+Executes four reviewer-driven experiments in one GPU pass:
+1. Five-domain Layer-2 gate & 4-stream anatomy (`fineweb_en`, `chinese`, `python_code`,
+   `math_gsm8k`, and `popqa` subject-entity vs. boilerplate across four `s_pop` quartiles).
+2. Disjoint calibration and distillation of a strictly causal 131K-param H-Net RoutingModule,
+   comparing hard zeroing vs. forward-fill vs. H-Net EMA dechunking on held-out BPB and
+   40-layer Noisy HellaSwag representation stability.
+3. Compression baselines (`int4_all`, `int2_all`, `gaterq_mixed_25`) stacked with trained
+   H-Net boundary routing (`hnet_learned_{50,25}_int4`) plus live CPU-to-GPU sparse gather
+   wall-clock bandwidth profiling on the real 20.48 GB FP8 table.
+4. Real downstream task accuracy (`acc_norm` / pairwise accuracy) across six off-the-shelf
+   benchmarks (`HellaSwag`, `Noisy HellaSwag drop & antspeak`, `ARC-Challenge`, `NevIR`,
+   and `XWinograd-zh`).
+
+Usage:
+    python -m evaluation.audit_qwen4_reviewer_suite \
+        --model-id Qwen/Qwen4-35B-A3B-FP8 \
+        --data-dir .cache/data \
+        --out-dir .cache/runs/qwen4_reviewer
+"""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import json
+import math
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from datasets import load_dataset
+
+from evaluation.analyze_representations import PERTURBATION_MODES, read_jsonl
+from evaluation.audit_qwen4_engram import (
+    LayerTapCollector,
+    accumulate_batch_bpb,
+    run_forward_collect_layers,
+    score_perturbation_curves,
+)
+from evaluation.engram_adapters import (
+    analyze_hnet_concept_clustering,
+    input_device,
+    load_qwen_engram_model,
+)
+from evaluation.qwen4_router_ops import (
+    ModeSpec,
+    Qwen4ExtendedEngramController,
+    benchmark_sparse_cpu_lookup,
+    train_hnet_router,
+)
+
+
+def _load_downstream_benchmarks(data_dir: Path, max_mc: int) -> dict:
+    """
+    Load the six off-the-shelf downstream splits (Noisy HellaSwag, NevIR, ARC-Challenge, XWinograd-zh).
+    """
+    noisy_rows = read_jsonl(data_dir / "noisy_hellaswag_val.jsonl", max_mc)
+    nevir_rows = read_jsonl(data_dir / "nevir_test.jsonl", max_mc)
+
+    arc_ds = load_dataset("allenai/ai2_arc", "ARC-Challenge", split="test")
+    arc_rows = [
+        {
+            "ctx": f"Question: {r['question']}\nAnswer:",
+            "endings": r["choices"]["text"],
+            "label": r["choices"]["label"].index(r["answerKey"]),
+        }
+        for r in arc_ds.select(range(min(max_mc, len(arc_ds))))
+    ]
+
+    xw_ds = load_dataset("Muennighoff/xwinograd", "zh", split="test")
+    xw_rows = [
+        {
+            "sentences": [r["sentence"].replace("_", r["option1"]), r["sentence"].replace("_", r["option2"])],
+            "label": int(r["answer"]) - 1,
+        }
+        for r in xw_ds.select(range(min(max_mc, len(xw_ds))))
+    ]
+    return {
+        "noisy_hellaswag": noisy_rows,
+        "nevir": nevir_rows,
+        "arc_challenge": arc_rows,
+        "xwinograd_zh": xw_rows,
+    }
+
+
+def load_multidomain_and_downstream(data_dir: Path, max_mc: int, max_popqa: int) -> dict:
+    """
+    Load disjoint FineWeb-Edu calibration/eval splits, 5-domain prose/code/math/zh texts,
+    and 6 off-the-shelf downstream benchmark splits.
+    """
+    fw_all = [row["text"][:1000] for row in read_jsonl(data_dir / "fineweb_edu_stream.jsonl", 300)]
+    assert len(fw_all) >= 220, f"need >=220 FineWeb-Edu docs for disjoint cal+eval, got {len(fw_all)}"
+    fw_eval, fw_cal = fw_all[:96], fw_all[100:240]
+
+    zh_stream = load_dataset("HuggingFaceFW/fineweb-2", name="cmn_Hani", split="train", streaming=True)
+    zh_texts = [ex["text"][:450] for _, ex in zip(range(80), zh_stream)]
+
+    mbpp = load_dataset("google-research-datasets/mbpp", "full", split="test")
+    code_texts = [f"# {r['text']}\n{r['code']}"[:900] for r in mbpp.select(range(min(96, len(mbpp))))]
+
+    gsm = load_dataset("openai/gsm8k", "main", split="test")
+    math_texts = [f"Question: {r['question']}\nSolution: {r['answer']}"[:900] for r in gsm.select(range(min(96, len(gsm))))]
+
+    popqa_ds = load_dataset("akariasai/PopQA", split="test")
+    popqa_rows = [
+        {"question": r["question"], "subj": r["subj"], "possible_answers": r["possible_answers"], "s_pop": int(r["s_pop"])}
+        for r in popqa_ds.select(range(min(max_popqa, len(popqa_ds))))
+    ]
+
+    data = _load_downstream_benchmarks(data_dir, max_mc)
+    data["fw_cal"] = fw_cal
+    data["popqa"] = popqa_rows
+    data["domains"] = {
+        "fineweb_en": fw_eval,
+        "chinese_zh": zh_texts,
+        "python_code": code_texts,
+        "math_gsm8k": math_texts,
+    }
+    return data
+
+
+def eval_bpb_stream(
+    model,
+    tokenizer,
+    controller: Qwen4ExtendedEngramController,
+    texts: list[str],
+    spec: ModeSpec,
+    batch_size: int,
+    max_length: int = 160,
+    record_gate: bool = False,
+    cluster_tau: float | None = None,
+) -> dict:
+    """
+    Evaluate exact UTF-8 Bits-Per-Byte, realized lookup rate, gate stats, and H-Net concept clustering.
+    """
+    controller.spec = spec
+    controller.reset_stats()
+    controller.record_gate = record_gate
+    controller.record_hidden = record_gate and (cluster_tau is not None)
+    tot_nats, tot_toks, tot_bytes = 0.0, 0, 0
+
+    dev = input_device(model)
+    for start in range(0, len(texts), batch_size):
+        chunk = texts[start : start + batch_size]
+        batch = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=max_length)
+        input_ids = batch["input_ids"].to(dev)
+        attn_mask = batch["attention_mask"].to(dev)
+        with torch.no_grad():
+            out = model(input_ids=input_ids, attention_mask=attn_mask, use_cache=False)
+            bn, bt, bb = accumulate_batch_bpb(out.logits, input_ids, attn_mask, tokenizer)
+            tot_nats += bn
+            tot_toks += bt
+            tot_bytes += bb
+
+    controller.record_gate = False
+    controller.record_hidden = False
+    res = {
+        "bpb": (tot_nats / math.log(2.0)) / max(tot_bytes, 1),
+        "nll_nats_per_tok": tot_nats / max(tot_toks, 1),
+        "pred_tokens": tot_toks,
+        "utf8_bytes": tot_bytes,
+        "realized_lookup_rate": controller.realized_lookup_rate(),
+    }
+    if record_gate:
+        res["gate_summary"] = summarize_domain_gates(controller.gate_records)
+        if cluster_tau is not None:
+            res["concept_clustering"] = summarize_hnet_clustering(controller.gate_records, cluster_tau, tokenizer)
+    return res
+
+
+def summarize_hnet_clustering(records: list[dict], tau: float, tokenizer) -> dict:
+    """
+    Compare H-Net learned boundary concept clustering against a fixed-stride-4 control.
+    """
+    h_recs = [r for r in records if "h0_mean" in r and r["p_learned"] is not None]
+    ids_l = [r["input_ids"] for r in h_recs]
+    hid_l = [r["h0_mean"] for r in h_recs]
+    val_l = [r["valid_mask"] for r in h_recs]
+    hnet_m = [r["p_learned"] >= tau for r in h_recs]
+    stride_m = [((np.arange(r["input_ids"].shape[1])[None, :] % 4) == 0).repeat(r["input_ids"].shape[0], axis=0) for r in h_recs]
+    return {
+        "hnet_learned_25": analyze_hnet_concept_clustering(ids_l, hid_l, hnet_m, val_l, tokenizer, max_examples=6),
+        "fixed_stride_25": analyze_hnet_concept_clustering(ids_l, hid_l, stride_m, val_l, tokenizer, max_examples=3),
+    }
+
+
+def _pearson_and_spearman(x: np.ndarray, y: np.ndarray) -> tuple[float, float]:
+    """
+    Compute Pearson r and Spearman rank correlation between two 1-D arrays.
+    """
+    pr = float(np.corrcoef(x, y)[0, 1])
+    rx = np.argsort(np.argsort(x)).astype(np.float64)
+    ry = np.argsort(np.argsort(y)).astype(np.float64)
+    return pr, float(np.corrcoef(rx, ry)[0, 1])
+
+
+def summarize_domain_gates(records: list[dict]) -> dict:
+    """
+    Compute mean/std/quantiles, 4-stream HC averages, and zero-shot/learned H-Net correlations.
+    """
+    a_list, s_list, pz_list, pl_list, nr_list = [], [], [], [], []
+    for rec in records:
+        valid = rec["valid_mask"].astype(bool)
+        for b in range(valid.shape[0]):
+            m = valid[b].copy()
+            m[0] = False
+            if not m.any():
+                continue
+            a_list.append(rec["alpha_mean"][b][m])
+            s_list.append(rec["alpha_streams"][b][m])
+            pz_list.append(rec["p_zero"][b][m])
+            nr_list.append(rec["norm_ratio"][b][m])
+            if rec["p_learned"] is not None:
+                pl_list.append(rec["p_learned"][b][m])
+
+    all_a, all_s = np.concatenate(a_list), np.concatenate(s_list, axis=0)
+    all_pz, all_nr = np.concatenate(pz_list), np.concatenate(nr_list)
+    r_zero, rho_zero = _pearson_and_spearman(all_a, all_pz)
+    out = {
+        "num_tokens": int(len(all_a)),
+        "gate_mean": float(all_a.mean()),
+        "gate_std": float(all_a.std()),
+        "gate_q10": float(np.quantile(all_a, 0.10)),
+        "gate_q50": float(np.quantile(all_a, 0.50)),
+        "gate_q90": float(np.quantile(all_a, 0.90)),
+        "stream_gate_means": [float(x) for x in all_s.mean(axis=0)],
+        "norm_ratio_mean": float(all_nr.mean()),
+        "pearson_zero_hnet": r_zero,
+        "spearman_zero_hnet": rho_zero,
+    }
+    if pl_list:
+        r_lrn, rho_lrn = _pearson_and_spearman(all_a, np.concatenate(pl_list))
+        out["pearson_learned_hnet"] = r_lrn
+        out["spearman_learned_hnet"] = rho_lrn
+    return out
+
+
+def _split_popqa_row_spans(
+    valid: np.ndarray,
+    alpha: np.ndarray,
+    streams: np.ndarray,
+    offsets: np.ndarray,
+    p_char_end: int,
+    s_start: int,
+    s_end: int,
+) -> tuple[float, float, float, np.ndarray]:
+    """
+    Partition one PopQA sequence's Layer-2 gates into subject entity, boilerplate, and answer spans.
+    """
+    e_vals, b_vals, a_vals, e_str = [], [], [], []
+    for t in range(1, len(valid)):
+        if not valid[t]:
+            continue
+        c0, c1 = int(offsets[t][0]), int(offsets[t][1])
+        if c1 <= c0:
+            continue
+        if c0 >= p_char_end:
+            a_vals.append(float(alpha[t]))
+        elif s_start >= 0 and c1 > s_start and c0 < s_end:
+            e_vals.append(float(alpha[t]))
+            e_str.append(streams[t])
+        else:
+            b_vals.append(float(alpha[t]))
+    return (
+        float(np.mean(e_vals)) if e_vals else float("nan"),
+        float(np.mean(b_vals)) if b_vals else float("nan"),
+        float(np.mean(a_vals)) if a_vals else float("nan"),
+        np.mean(e_str, axis=0) if e_str else np.full(4, np.nan),
+    )
+
+
+def eval_popqa_entity_anatomy(
+    model,
+    tokenizer,
+    controller: Qwen4ExtendedEngramController,
+    popqa_rows: list[dict],
+    batch_size: int,
+) -> dict:
+    """
+    Dissect Layer-2 Engram gates on exact PopQA subject-entity tokens vs. question boilerplate
+    vs. answer tokens, stratified across four Wikipedia `s_pop` quartiles.
+    """
+    controller.spec = ModeSpec(name="on")
+    controller.reset_stats()
+    controller.record_gate = True
+
+    texts, meta = [], []
+    for row in popqa_rows:
+        answers = json.loads(row["possible_answers"]) if isinstance(row["possible_answers"], str) else row["possible_answers"]
+        prompt = f"Question: {row['question']}\nAnswer:"
+        s_start = prompt.lower().find(row["subj"].lower())
+        s_end = s_start + len(row["subj"]) if s_start >= 0 else -1
+        texts.append(f"{prompt} {answers[0]}")
+        meta.append((len(prompt), s_start, s_end, int(row["s_pop"])))
+
+    ent_g, boil_g, ans_g, ent_streams, spops = [], [], [], [], []
+    dev = input_device(model)
+    for start in range(0, len(texts), batch_size):
+        chunk, m_chunk = texts[start : start + batch_size], meta[start : start + batch_size]
+        enc = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=128, return_offsets_mapping=True)
+        offsets = enc.pop("offset_mapping").numpy()
+        with torch.no_grad():
+            model(input_ids=enc["input_ids"].to(dev), attention_mask=enc["attention_mask"].to(dev), use_cache=False)
+
+        rec = controller.gate_records[-1]
+        for idx, (p_char_end, s_start, s_end, spop) in enumerate(m_chunk):
+            eg, bg, ag, es = _split_popqa_row_spans(
+                rec["valid_mask"][idx].astype(bool), rec["alpha_mean"][idx], rec["alpha_streams"][idx],
+                offsets[idx], p_char_end, s_start, s_end,
+            )
+            ent_g.append(eg)
+            boil_g.append(bg)
+            ans_g.append(ag)
+            ent_streams.append(es)
+            spops.append(spop)
+
+    controller.record_gate = False
+    return summarize_popqa_quartiles(ent_g, boil_g, ans_g, ent_streams, spops)
+
+
+def summarize_popqa_quartiles(
+    ent_g: list[float],
+    boil_g: list[float],
+    ans_g: list[float],
+    ent_streams: list[np.ndarray],
+    spops: list[int],
+) -> dict:
+    """
+    Aggregate PopQA entity-only, boilerplate, and answer gates across 4 `s_pop` quartiles.
+    """
+    eg = np.array(ent_g, dtype=np.float64)
+    bg = np.array(boil_g, dtype=np.float64)
+    ag = np.array(ans_g, dtype=np.float64)
+    es = np.array(ent_streams, dtype=np.float64)
+    sp = np.array(spops, dtype=np.float64)
+
+    edges = np.quantile(sp, [0.0, 0.25, 0.50, 0.75, 1.0])
+    quartiles = []
+    for qi in range(4):
+        sel = (sp >= edges[qi]) & (sp <= edges[qi + 1] if qi == 3 else sp < edges[qi + 1])
+        quartiles.append({
+            "quartile": f"Q{qi + 1}",
+            "s_pop_min": float(edges[qi]),
+            "s_pop_max": float(edges[qi + 1]),
+            "count": int(sel.sum()),
+            "entity_gate": float(np.nanmean(eg[sel])),
+            "boilerplate_gate": float(np.nanmean(bg[sel])),
+            "answer_gate": float(np.nanmean(ag[sel])),
+            "entity_stream_means": [float(x) for x in np.nanmean(es[sel], axis=0)],
+        })
+
+    valid = np.isfinite(eg) & (sp > 0)
+    r_log_pop = float(np.corrcoef(np.log10(sp[valid]), eg[valid])[0, 1])
+    return {
+        "overall_entity_gate": float(np.nanmean(eg)),
+        "overall_boilerplate_gate": float(np.nanmean(bg)),
+        "overall_answer_gate": float(np.nanmean(ag)),
+        "entity_stream_means": [float(x) for x in np.nanmean(es, axis=0)],
+        "pearson_entity_gate_vs_log_spop": r_log_pop,
+        "quartiles": quartiles,
+    }
+
+
+def eval_popqa_causal_bpb(
+    model,
+    tokenizer,
+    controller: Qwen4ExtendedEngramController,
+    popqa_rows: list[dict],
+    spec: ModeSpec,
+    batch_size: int,
+) -> dict:
+    """
+    Score gold-answer BPB on PopQA stratified into rare vs. popular halves for one causal mode.
+    """
+    controller.spec = spec
+    controller.reset_stats()
+    full_texts, prompt_lens, spops = [], [], []
+    for row in popqa_rows:
+        answers = json.loads(row["possible_answers"]) if isinstance(row["possible_answers"], str) else row["possible_answers"]
+        prompt = f"Question: {row['question']}\nAnswer:"
+        full_texts.append(f"{prompt} {answers[0]}")
+        prompt_lens.append(len(tokenizer(prompt, add_special_tokens=True)["input_ids"]))
+        spops.append(int(row["s_pop"]))
+
+    per_bpb = []
+    dev = input_device(model)
+    for start in range(0, len(full_texts), batch_size):
+        chunk = full_texts[start : start + batch_size]
+        p_lens = prompt_lens[start : start + batch_size]
+        batch = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=128)
+        ids, mask = batch["input_ids"].to(dev), batch["attention_mask"].to(dev)
+        with torch.no_grad():
+            logits = model(input_ids=ids, attention_mask=mask, use_cache=False).logits
+        for i in range(len(chunk)):
+            am = mask[i, 1:].to(logits.device).bool().clone()
+            am[: max(p_lens[i] - 1, 0)] = False
+            if am.any():
+                row_t = ids[i, 1:].to(logits.device)[am]
+                row_l = logits[i, :-1, :][am].float()
+                loss_sum = float(F.cross_entropy(row_l, row_t, reduction="sum").item())
+                n_bytes = max(len(tokenizer.decode(row_t.cpu().tolist()).encode("utf-8")), 1)
+                per_bpb.append((loss_sum / math.log(2.0)) / n_bytes)
+            else:
+                per_bpb.append(float("nan"))
+
+    arr = np.array(per_bpb, dtype=np.float64)
+    sp = np.array(spops, dtype=np.float64)
+    med = float(np.median(sp))
+    return {
+        "all_bpb": float(np.nanmean(arr)),
+        "rare_bpb": float(np.nanmean(arr[sp <= med])),
+        "popular_bpb": float(np.nanmean(arr[sp > med])),
+        "realized_lookup_rate": controller.realized_lookup_rate(),
+    }
+
+
+def score_continuations_bpb(
+    model,
+    tokenizer,
+    prompts: list[str],
+    continuations: list[str],
+    batch_size: int,
+    max_length: int = 192,
+) -> list[float]:
+    """
+    Compute byte-normalized continuation NLL (BPB) for a list of (prompt, continuation) pairs.
+    """
+    full_texts = [f"{p} {c}" if p else c for p, c in zip(prompts, continuations)]
+    p_lens = [len(tokenizer(p, add_special_tokens=True)["input_ids"]) if p else 1 for p in prompts]
+    out_bpb = []
+
+    dev = input_device(model)
+    for start in range(0, len(full_texts), batch_size):
+        chunk = full_texts[start : start + batch_size]
+        pl = p_lens[start : start + batch_size]
+        batch = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=max_length)
+        ids, mask = batch["input_ids"].to(dev), batch["attention_mask"].to(dev)
+        with torch.no_grad():
+            logits = model(input_ids=ids, attention_mask=mask, use_cache=False).logits
+        for i in range(len(chunk)):
+            vm = mask[i, 1:].to(logits.device).bool()
+            cm = vm.clone()
+            cm[: max(pl[i] - 1, 0)] = False
+            if not cm.any():
+                cm = vm
+            row_t = ids[i, 1:].to(logits.device)[cm]
+            row_l = logits[i, :-1, :][cm].float()
+            loss_sum = float(F.cross_entropy(row_l, row_t, reduction="sum").item())
+            n_bytes = max(len(tokenizer.decode(row_t.cpu().tolist()).encode("utf-8")), 1)
+            out_bpb.append((loss_sum / math.log(2.0)) / n_bytes)
+    return out_bpb
+
+
+def _eval_mc_acc_norm(
+    model,
+    tokenizer,
+    rows: list[dict],
+    ctx_key: str,
+    batch_size: int,
+    pert_key: str | None = None,
+) -> float:
+    """
+    Evaluate multiple-choice `acc_norm` accuracy using byte-normalized continuation BPB.
+    """
+    prompts, conts, counts, labels = [], [], [], []
+    for r in rows:
+        ctx = r["perturbations"][pert_key] if pert_key is not None else r[ctx_key]
+        for end in r["endings"]:
+            prompts.append(ctx)
+            conts.append(end)
+        counts.append(len(r["endings"]))
+        labels.append(int(r["label"]))
+    scores = score_continuations_bpb(model, tokenizer, prompts, conts, batch_size)
+    correct, pos = 0, 0
+    for cnt, gold in zip(counts, labels):
+        correct += int(int(np.argmin(scores[pos : pos + cnt])) == gold)
+        pos += cnt
+    return correct / max(len(labels), 1)
+
+
+def eval_downstream_suite(
+    model,
+    tokenizer,
+    controller: Qwen4ExtendedEngramController,
+    data: dict,
+    spec: ModeSpec,
+    batch_size: int,
+) -> dict[str, float]:
+    """
+    Evaluate real downstream accuracy (`acc_norm` / pairwise accuracy) on 6 standard benchmarks.
+    """
+    controller.spec = spec
+    controller.reset_stats()
+
+    hs_clean = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size)
+    hs_drop = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size, pert_key="drop")
+    hs_ant = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size, pert_key="antspeak")
+    arc_acc = _eval_mc_acc_norm(model, tokenizer, data["arc_challenge"], "ctx", batch_size)
+
+    xw_prompts = ["" for r in data["xwinograd_zh"] for _ in r["sentences"]]
+    xw_conts = [s for r in data["xwinograd_zh"] for s in r["sentences"]]
+    xw_scores = score_continuations_bpb(model, tokenizer, xw_prompts, xw_conts, batch_size)
+    xw_acc = sum(
+        int(int(np.argmin(xw_scores[2 * i : 2 * i + 2])) == r["label"]) for i, r in enumerate(data["xwinograd_zh"])
+    ) / max(len(data["xwinograd_zh"]), 1)
+
+    nev_p, nev_c = [], []
+    for r in data["nevir"]:
+        nev_p.extend([f"Document: {r['doc1'][:400]}\nQuery:", f"Document: {r['doc2'][:400]}\nQuery:"])
+        nev_c.extend([r["q1"], r["q1"]])
+        nev_p.extend([f"Document: {r['doc2'][:400]}\nQuery:", f"Document: {r['doc1'][:400]}\nQuery:"])
+        nev_c.extend([r["q2"], r["q2"]])
+    nev_s = score_continuations_bpb(model, tokenizer, nev_p, nev_c, batch_size)
+    nev_acc = sum(
+        int((nev_s[4 * i] < nev_s[4 * i + 1]) and (nev_s[4 * i + 2] < nev_s[4 * i + 3]))
+        for i in range(len(data["nevir"]))
+    ) / max(len(data["nevir"]), 1)
+
+    return {
+        "hellaswag_clean": hs_clean,
+        "noisy_hs_drop": hs_drop,
+        "noisy_hs_antspeak": hs_ant,
+        "arc_challenge": arc_acc,
+        "xwinograd_zh": xw_acc,
+        "nevir_pairwise": nev_acc,
+        "mean_6task_acc": float(np.mean([hs_clean, hs_drop, hs_ant, arc_acc, xw_acc, nev_acc])),
+        "realized_lookup_rate": controller.realized_lookup_rate(),
+    }
+
+
+def _build_mode_specs(tau_l50: float, tau_l25: float, tau_z25: float, tau_o25: float) -> list[ModeSpec]:
+    """
+    Construct the 22 strictly causal routing, dechunking, and quantization mode specifications
+    including apples-to-apples forward-fill controls and stacked H-Net EMA + INT4 variants.
+    """
+    return [
+        ModeSpec("on", "all", "zero", 8, 0.0, 1.0),
+        ModeSpec("int4_all", "all", "zero", 4, 0.0, 1.0),
+        ModeSpec("int2_all", "all", "zero", 2, 0.0, 1.0),
+        ModeSpec("gaterq_mixed_25", "gaterq_mixed", "zero", 8, tau_o25, 1.0),
+        ModeSpec("hnet_learned_50", "hnet_learned", "zero", 8, tau_l50, 0.50),
+        ModeSpec("hnet_learned_50_int4", "hnet_learned", "zero", 4, tau_l50, 0.50),
+        ModeSpec("hnet_learned_ffill_50", "hnet_learned", "ffill", 8, tau_l50, 0.50),
+        ModeSpec("hnet_learned_ema_50", "hnet_learned", "ema", 8, tau_l50, 0.50),
+        ModeSpec("hnet_learned_ema_50_int4", "hnet_learned", "ema", 4, tau_l50, 0.50),
+        ModeSpec("gate_oracle_causal_25", "gate_oracle", "zero", 8, tau_o25, 0.25),
+        ModeSpec("hnet_learned_25", "hnet_learned", "zero", 8, tau_l25, 0.25),
+        ModeSpec("hnet_learned_25_int4", "hnet_learned", "zero", 4, tau_l25, 0.25),
+        ModeSpec("hnet_learned_ffill_25", "hnet_learned", "ffill", 8, tau_l25, 0.25),
+        ModeSpec("hnet_learned_ema_25", "hnet_learned", "ema", 8, tau_l25, 0.25),
+        ModeSpec("hnet_learned_ema_25_int4", "hnet_learned", "ema", 4, tau_l25, 0.25),
+        ModeSpec("hnet_zero_25", "hnet_zero", "zero", 8, tau_z25, 0.25),
+        ModeSpec("hnet_zero_ffill_25", "hnet_zero", "ffill", 8, tau_z25, 0.25),
+        ModeSpec("fixed_stride_25", "fixed_stride", "zero", 8, 0.0, 0.25),
+        ModeSpec("fixed_stride_ffill_25", "fixed_stride", "ffill", 8, 0.0, 0.25),
+        ModeSpec("random_causal_25", "random_causal", "zero", 8, 0.0, 0.25),
+        ModeSpec("random_causal_ffill_25", "random_causal", "ffill", 8, 0.0, 0.25),
+        ModeSpec("off", "off", "zero", 8, 0.0, 0.0),
+    ]
+
+
+def calibrate_and_build_specs(
+    model,
+    tokenizer,
+    controller: Qwen4ExtendedEngramController,
+    fw_cal: list[str],
+    batch_size: int,
+) -> tuple[list[ModeSpec], dict]:
+    """
+    Collect Layer-0 states and Layer-2 gates on disjoint FineWeb-Edu calibration docs,
+    train the 131K-param H-Net RoutingModule, and calibrate strictly causal scalar thresholds.
+    """
+    controller.spec = ModeSpec(name="on")
+    controller.reset_stats()
+    controller.cal_h.clear()
+    controller.cal_a.clear()
+    controller.cal_m.clear()
+    controller.record_cal, controller.record_gate = True, True
+
+    in_dev = input_device(model)
+    for start in range(0, len(fw_cal), batch_size):
+        chunk = fw_cal[start : start + batch_size]
+        batch = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=160)
+        with torch.no_grad():
+            model.model.language_model(input_ids=batch["input_ids"].to(in_dev), attention_mask=batch["attention_mask"].to(in_dev), use_cache=False)
+
+    controller.record_cal, controller.record_gate = False, False
+    pz_all, a_all = [], []
+    for rec in controller.gate_records:
+        v = rec["valid_mask"].astype(bool)
+        for b in range(v.shape[0]):
+            m = v[b].copy()
+            m[0] = False
+            if m.any():
+                pz_all.append(rec["p_zero"][b][m])
+                a_all.append(rec["alpha_mean"][b][m])
+    pz_cat, a_cat = np.concatenate(pz_all), np.concatenate(a_all)
+    tau_z50, tau_z25 = float(np.quantile(pz_cat, 0.50)), float(np.quantile(pz_cat, 0.75))
+    tau_o25 = float(np.quantile(a_cat, 0.75))
+
+    ple_dev = next(controller.ple.norm_conv.parameters()).device
+    router, r_stats = train_hnet_router(controller.cal_h, controller.cal_a, controller.cal_m, device=ple_dev)
+    controller.learned_router = router
+    controller.cal_h.clear()
+    controller.cal_a.clear()
+    controller.cal_m.clear()
+
+    cal_meta = {**r_stats, "tau_zero_50": tau_z50, "tau_zero_25": tau_z25, "tau_oracle_25": tau_o25}
+    return _build_mode_specs(r_stats["tau_50"], r_stats["tau_25"], tau_z25, tau_o25), cal_meta
+
+
+def eval_dechunk_stability(
+    model,
+    tokenizer,
+    controller: Qwen4ExtendedEngramController,
+    tap: LayerTapCollector,
+    noisy_rows: list[dict],
+    specs_by_name: dict[str, ModeSpec],
+    batch_size: int,
+) -> dict[str, list[dict]]:
+    """
+    Compare 40-layer Noisy HellaSwag clean-vs-corrupted stability across hard zeroing,
+    forward-fill, H-Net EMA dechunking, INT4, and GateRQ mixed precision.
+    """
+    target_modes = (
+        "on",
+        "int4_all",
+        "gaterq_mixed_25",
+        "hnet_learned_50",
+        "hnet_learned_ffill_50",
+        "hnet_learned_ema_50_int4",
+        "hnet_learned_25",
+        "hnet_learned_ffill_25",
+        "hnet_learned_ema_25_int4",
+        "fixed_stride_ffill_25",
+        "off",
+    )
+    clean_texts = [r["ctx_clean"] for r in noisy_rows[:64]]
+    out = {}
+    for m_name in target_modes:
+        t0 = time.time()
+        controller.spec = specs_by_name[m_name]
+        controller.reset_stats()
+        clean_layers, _ = run_forward_collect_layers(model, tokenizer, tap, clean_texts, batch_size, 128)
+        pert_layers = {}
+        for pmode in PERTURBATION_MODES:
+            p_texts = [r["perturbations"][pmode] for r in noisy_rows[:64]]
+            pert_layers[pmode], _ = run_forward_collect_layers(model, tokenizer, tap, p_texts, batch_size, 160)
+        curves = score_perturbation_curves(clean_layers, pert_layers)
+        out[m_name] = curves
+        mid = len(curves) // 2
+        print(
+            f"[rev] Noisy stab  mode={m_name:22s} | L{mid}={curves[mid]['cos_mean']:.3f} | "
+            f"L{len(curves)-1}={curves[-1]['cos_mean']:.3f} | {time.time()-t0:.1f}s",
+            flush=True,
+        )
+    return out
+
+
+def parse_args() -> argparse.Namespace:
+    """
+    Parse CLI options for the Qwen4 / Qwen3.8 reviewer-grounding evaluation suite.
+    """
+    parser = argparse.ArgumentParser(description="Run Qwen4 / Qwen3.8 Engram reviewer-grounding experiments.")
+    parser.add_argument("--model-id", default="Qwen/Qwen4-35B-A3B-FP8")
+    parser.add_argument("--data-dir", type=Path, required=True)
+    parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument("--offload-dir", type=Path, default=Path("/content/offload"))
+    parser.add_argument("--gpu-layers", type=int, default=40)
+    parser.add_argument("--cpu-layers", type=int, default=0)
+    parser.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
+    parser.add_argument("--max-mc", type=int, default=160)
+    parser.add_argument("--max-popqa", type=int, default=240)
+    parser.add_argument("--batch-size", type=int, default=16)
+    return parser.parse_args()
+
+
+def run_domain_and_bpb_experiments(
+    model,
+    tokenizer,
+    controller: Qwen4ExtendedEngramController,
+    data: dict,
+    specs: list[ModeSpec],
+    batch_size: int,
+    tau_l25: float,
+) -> tuple[dict, dict, dict, dict]:
+    """
+    Run 5-domain gate anatomy, H-Net concept clustering, plus all 22 strictly causal modes.
+    """
+    specs_by_name = {s.name: s for s in specs}
+    domain_anatomy = {}
+    for d_name, d_texts in data["domains"].items():
+        res = eval_bpb_stream(
+            model, tokenizer, controller, d_texts, specs_by_name["on"], batch_size, record_gate=True, cluster_tau=tau_l25
+        )
+        domain_anatomy[d_name] = res
+        gs = res["gate_summary"]
+        cc = res["concept_clustering"]["hnet_learned_25"]
+        sc = res["concept_clustering"]["fixed_stride_25"]
+        print(
+            f"[rev] Domain {d_name:12s} | BPB={res['bpb']:.4f} | gate={gs['gate_mean']:.4f} | "
+            f"r_zero={gs['pearson_zero_hnet']:+.3f} | r_lrn={gs.get('pearson_learned_hnet', 0.0):+.3f} | "
+            f"cluster_gap={cc['semantic_clustering_gap']:+.3f} (stride={sc['semantic_clustering_gap']:+.3f}) | "
+            f"streams={[round(x, 4) for x in gs['stream_gate_means']]}",
+            flush=True,
+        )
+    popqa_entity = eval_popqa_entity_anatomy(model, tokenizer, controller, data["popqa"], batch_size)
+    print(
+        f"[rev] PopQA entity | ent={popqa_entity['overall_entity_gate']:.4f} | "
+        f"boil={popqa_entity['overall_boilerplate_gate']:.4f} | ans={popqa_entity['overall_answer_gate']:.4f} | "
+        f"r(ent,log_pop)={popqa_entity['pearson_entity_gate_vs_log_spop']:+.3f}",
+        flush=True,
+    )
+
+    domain_bpb = {d: {} for d in data["domains"]}
+    popqa_bpb = {}
+    for spec in specs:
+        for d_name, d_texts in data["domains"].items():
+            cap = 64 if d_name == "fineweb_en" else 32
+            domain_bpb[d_name][spec.name] = eval_bpb_stream(model, tokenizer, controller, d_texts[:cap], spec, batch_size)
+        popqa_bpb[spec.name] = eval_popqa_causal_bpb(model, tokenizer, controller, data["popqa"][:128], spec, batch_size)
+        fw_r, zh_r, cd_r = domain_bpb["fineweb_en"][spec.name], domain_bpb["chinese_zh"][spec.name], domain_bpb["python_code"][spec.name]
+        print(
+            f"[rev] Mode {spec.name:22s} | rate={fw_r['realized_lookup_rate']:.3f} | "
+            f"EN={fw_r['bpb']:.4f} | ZH={zh_r['bpb']:.4f} | CODE={cd_r['bpb']:.4f} | PopQA={popqa_bpb[spec.name]['all_bpb']:.4f}",
+            flush=True,
+        )
+    return domain_anatomy, popqa_entity, domain_bpb, popqa_bpb
+
+
+def run_downstream_experiments(
+    model,
+    tokenizer,
+    controller: Qwen4ExtendedEngramController,
+    data: dict,
+    specs_by_name: dict[str, ModeSpec],
+    batch_size: int,
+) -> dict[str, dict[str, float]]:
+    """
+    Evaluate real downstream accuracy across 12 key modes on all 6 standard benchmarks.
+    """
+    ds_modes = (
+        "on", "int4_all", "gaterq_mixed_25",
+        "hnet_learned_50", "hnet_learned_ema_50_int4",
+        "hnet_learned_25", "hnet_learned_ema_25", "hnet_learned_ema_25_int4",
+        "hnet_zero_ffill_25", "fixed_stride_ffill_25", "random_causal_ffill_25",
+        "off",
+    )
+    out = {}
+    for m_name in ds_modes:
+        t0 = time.time()
+        res = eval_downstream_suite(model, tokenizer, controller, data, specs_by_name[m_name], batch_size)
+        out[m_name] = res
+        print(
+            f"[rev] Downstream {m_name:22s} | mean={res['mean_6task_acc']:.3f} | HS={res['hellaswag_clean']:.3f} | "
+            f"Drop={res['noisy_hs_drop']:.3f} | Ant={res['noisy_hs_antspeak']:.3f} | "
+            f"ARC={res['arc_challenge']:.3f} | ZH={res['xwinograd_zh']:.3f} | NevIR={res['nevir_pairwise']:.3f} | {time.time()-t0:.1f}s",
+            flush=True,
+        )
+    return out
+
+
+def main() -> None:
+    """
+    Execute all four reviewer-grounding experiments on official Qwen4 / Qwen3.8 Engram models.
+    """
+    args = parse_args()
+    t_start = time.time()
+    cluster_flag = args.cluster_auto == "yes"
+    print(f"[rev] Loading {args.model_id} (gpu={args.gpu_layers}, cpu={args.cpu_layers}, cluster={cluster_flag})...", flush=True)
+    model, tokenizer = load_qwen_engram_model(args.model_id, args.offload_dir, args.gpu_layers, args.cpu_layers, cluster_flag)
+    controller = Qwen4ExtendedEngramController(model)
+    tap = LayerTapCollector(model)
+    tap.attach()
+    print(f"[rev] Loaded in {time.time()-t_start:.1f}s | GPU VRAM={torch.cuda.memory_allocated()/1e9:.2f} GB", flush=True)
+
+    data = load_multidomain_and_downstream(args.data_dir, args.max_mc, args.max_popqa)
+    specs, cal_meta = calibrate_and_build_specs(model, tokenizer, controller, data["fw_cal"], args.batch_size)
+    specs_by_name = {s.name: s for s in specs}
+    print(
+        f"[rev] Trained H-Net router ({cal_meta['router_params']} params) | "
+        f"cal_r={cal_meta['cal_pearson_r']:.3f} | tau50={cal_meta['tau_50']:.4f} | tau25={cal_meta['tau_25']:.4f}",
+        flush=True,
+    )
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = args.out_dir / "qwen4_reviewer_suite.json"
+    payload = {"model_id": args.model_id, "calibration_router": cal_meta}
+
+    domain_anatomy, popqa_entity, domain_bpb, popqa_bpb = run_domain_and_bpb_experiments(
+        model, tokenizer, controller, data, specs, args.batch_size, cal_meta["tau_25"]
+    )
+    bench_batch = tokenizer(data["domains"]["fineweb_en"][:16], return_tensors="pt", padding=True, truncation=True, max_length=160)
+    payload.update({
+        "domain_anatomy": domain_anatomy,
+        "popqa_entity_anatomy": popqa_entity,
+        "domain_bpb_by_mode": domain_bpb,
+        "popqa_bpb_by_mode": popqa_bpb,
+        "cpu_sparse_lookup_benchmark": benchmark_sparse_cpu_lookup(model, bench_batch["input_ids"].to(input_device(model))),
+    })
+    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    payload["dechunk_noisy_stability"] = eval_dechunk_stability(
+        model, tokenizer, controller, tap, data["noisy_hellaswag"], specs_by_name, args.batch_size
+    )
+    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    payload["downstream_by_mode"] = run_downstream_experiments(
+        model, tokenizer, controller, data, specs_by_name, args.batch_size
+    )
+    payload["elapsed_seconds"] = time.time() - t_start
+    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    print(f"[rev] Wrote complete reviewer suite JSON to {out_path} ({time.time()-t_start:.1f}s)", flush=True)
+
+    tap.detach()
+    del model
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
+if __name__ == "__main__":
+    main()

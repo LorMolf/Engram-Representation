@@ -5,3 +5,14 @@
 | `python -m evaluation.profile_efficiency` | Analytical RAM (GB) and lookup-bandwidth (KB/step, KB/UTF-8 byte) calculator plus live GPU microbenchmark across token-level and byte-level configurations. |
 | `python -m evaluation.analyze_representations` | Layer-by-layer depth geometry (TwoNN ID real vs. shuffled, effective rank, anisotropy), PAWS/WiC linear probes with Layer-0 V-info gain, Noisy HellaSwag perturbation invariance, and CKA/Procrustes/mutual-kNN heatmaps. |
 | `python -m evaluation.plot_diagnostics` | Renders five diagnostic PNG figures from saved representation-audit and efficiency JSON outputs. |
+| `python -m evaluation.audit_qwen4_engram` | Causal audit of the native 20.5B Layer-2 hashed n-gram table (`layers.1.ple`) inside official `Qwen/Qwen4-35B-A3B-FP8` (gate anatomy, H-Net boundary correlation, FineWeb BPB, PopQA rare-vs-popular NLL, and 40-layer representation drift/probes). |
+| `python -m evaluation.plot_qwen4_engram` | Renders four diagnostic PNG figures from `qwen4_engram_audit.json`. |
+| `evaluation.qwen4_router_ops` | Strictly causal H-Net `RoutingModule` distillation, forward-fill / EMA dechunking, INT4/INT2/GateRQ quantization, and CPU-to-GPU sparse gather microbenchmark for Qwen4. |
+| `python -m evaluation.audit_qwen4_reviewer_suite` | Five-domain gate anatomy, H-Net concept clustering, trained causal H-Net router & dechunking ablations, INT4/GateRQ stacking, and 6-benchmark downstream transfer (`acc_norm` / pairwise acc) on official `Qwen/Qwen4-35B-A3B-FP8` and multi-GPU `Qwen/Qwen3.8-Flash-Next-FP8`. |
+| `python -m evaluation.plot_qwen4_reviewer_suite` | Renders four publication-ready figures from `qwen4_reviewer_suite.json`. |
+| `evaluation.engram_adapters` | Unified multi-model Engram adapters (`Qwen4-35B-A3B`, `Qwen3.8-Flash-Next`, `DeepSeek-V4.1-Flash` dual layers `[1, 14]`, `BLT-1B/7B` 6-order byte hash tables) and H-Net concept-clustering coherence diagnostics. |
+| `python -m evaluation.train_engram_hnet_adapter` | Frozen-backbone Layer-2 Engram + H-Net adapter distillation (~2.2M plug-in params, 0 backbone weights modified) plus parameter-matched 0%-lookup control. |
+| `python -m evaluation.audit_deepseek_v41_engram` | Cluster-ready dual-layer Engram + H-Net evaluation suite for official `deepseek-ai/DeepSeek-V4.1-Flash` (Layers 1 & 14 single/joint ablations, causal H-Net EMA + INT4, 5 domains, 6 downstream tasks). |
+| `python -m evaluation.audit_blt_engram` | Byte-level 6-order hashed n-gram Engram audit for official Meta `facebook/blt-1b` & `facebook/blt-7b` (BLT entropy patch boundaries, SpaceByte, H-Net, EMA + INT4, 4 domains, Noisy HellaSwag). |
+| `python -m evaluation.plot_engram_adapter_and_clustering` | Renders the combined H-Net concept-clustering and frozen-backbone Engram+H-Net adapter recovery figure. |
+| `python -m evaluation.plot_blt_engram` | Renders the 4-panel official Meta BLT-1B 6-order byte hash n-gram Engram overview figure. |

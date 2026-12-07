@@ -5,6 +5,16 @@
 | `scripts/evaluation/profile_efficiency.sh` | `evaluation.profile_efficiency` | Profile RAM footprint and lookup bandwidth across token-level and byte-level n-gram variants. |
 | `scripts/evaluation/analyze_representations.sh` | `evaluation.analyze_representations` | Run layer-by-layer depth geometry, PAWS/WiC probing, Noisy HellaSwag invariance, and cross-model CKA/Procrustes/mutual-kNN alignment. |
 | `scripts/evaluation/plot_diagnostics.sh` | `evaluation.plot_diagnostics` | Render all five diagnostic PNG plots from saved JSON outputs. |
+| `scripts/evaluation/audit_qwen4_engram.sh` | `evaluation.audit_qwen4_engram` | Run causal Layer-2 Engram gate, BPB, PopQA, and 40-layer audit on official `Qwen/Qwen4-35B-A3B-FP8`. |
+| `scripts/evaluation/plot_qwen4_engram.sh` | `evaluation.plot_qwen4_engram` | Render the four Qwen4 Engram diagnostic PNG figures from saved JSON outputs. |
+| `scripts/evaluation/audit_qwen4_reviewer_suite.sh` | `evaluation.audit_qwen4_reviewer_suite` | Run 5-domain gate anatomy, concept clustering, trained causal H-Net router, EMA/ffill dechunking, INT4/GateRQ stacking, and 6-benchmark downstream eval on official `Qwen/Qwen4-35B-A3B-FP8`. |
+| `scripts/evaluation/plot_qwen4_reviewer_suite.sh` | `evaluation.plot_qwen4_reviewer_suite` | Render the four reviewer-grounding diagnostic PNG figures from saved JSON outputs. |
+| `scripts/evaluation/train_engram_hnet_adapter.sh` | `evaluation.train_engram_hnet_adapter` | Distill and evaluate the frozen-backbone Layer-2 Engram + H-Net adapter (~2.2M params, 0 backbone weights modified) under 25%/50% INT4+EMA. |
+| `scripts/evaluation/audit_qwen38_flash_next.sh` | `evaluation.audit_qwen4_reviewer_suite` | Cluster-ready multi-GPU launcher for `Qwen/Qwen3.8-Flash-Next-FP8` (48L, 51.2B Engram LUT pinned in CPU RAM). |
+| `scripts/evaluation/audit_deepseek_v41_engram.sh` | `evaluation.audit_deepseek_v41_engram` | Cluster-ready multi-GPU launcher for `deepseek-ai/DeepSeek-V4.1-Flash` (Layers 1 & 14 dual Engram, 196.6B params). |
+| `scripts/evaluation/audit_blt_engram.sh` | `evaluation.audit_blt_engram` | Launcher for Meta `facebook/blt-1b` / `facebook/blt-7b` 6-order byte hash n-gram evaluation. |
+| `scripts/evaluation/plot_engram_adapter_and_clustering.sh` | `evaluation.plot_engram_adapter_and_clustering` | Render the combined H-Net concept-clustering and frozen-backbone adapter recovery PNG figure. |
+| `scripts/evaluation/plot_blt_engram.sh` | `evaluation.plot_blt_engram` | Render the 4-panel official Meta BLT-1B 6-order byte hash n-gram Engram PNG figure. |
 
 Examples:
 ```bash
