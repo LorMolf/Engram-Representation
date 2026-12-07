@@ -30,7 +30,7 @@ Every value below is copied from the live NVIDIA L4 (23 GB VRAM) execution.
   4. Cross-model alignment (`OLMo-2-0425-1B` vs `byt5-small`) exhibits high Orthogonal Procrustes (max `0.807`) alongside low Local Mutual k-NN (mean `0.226`, max `0.323`), confirming that global linear alignment masks local neighborhood divergence between token-level and byte-level manifolds.
 
 ## qwen4-official-engram-audit: Live trace of official Qwen/Qwen4-35B-A3B-FP8 20.5B Layer-2 Engram causal audit
-- commit: ca49627
+- commit: 2be7a18
 - source: Colab G4 (NVIDIA RTX PRO 6000 Blackwell, 102 GB VRAM, CC 12.0, 176 GiB RAM) run of `audit_qwen4_engram.sh` and `plot_qwen4_engram.sh`, `.cache/runs/qwen4_engram/qwen4_engram_audit.json`
 - code: src/evaluation/audit_qwen4_engram.py, src/evaluation/plot_qwen4_engram.py, scripts/evaluation/audit_qwen4_engram.sh, scripts/evaluation/plot_qwen4_engram.sh, notebooks/06_qwen4_engram_audit.ipynb
 
@@ -54,7 +54,7 @@ Every measurement below is copied from the live Blackwell run (`GPU_LAYERS=40 CP
 - `plot_qwen4_engram.py` / `plot_qwen4_engram.sh` rendered all four verified figures (`qwen4_engram_gate_anatomy.png`, `qwen4_engram_depth_ablation.png`, `qwen4_engram_causal_quality.png`, `qwen4_engram_perturbation_and_shift.png`); `notebooks/06_qwen4_engram_audit.ipynb` reproduces the full workflow.
 
 ## blt-1b-engram-audit: Live T4 trace of official Meta `facebook/blt-1b` 6-order byte hash n-gram Engram audit
-- commit: 048bdf4
+- commit: 2be7a18
 - source: Colab NVIDIA T4 (`15.36 GB` VRAM, CC 7.5, FP16) run of `audit_blt_engram.sh` and `plot_blt_engram.sh`, `.cache/runs/blt_1b_engram/blt_engram_audit.json`
 - code: src/evaluation/engram_adapters.py, src/evaluation/audit_blt_engram.py, src/evaluation/plot_blt_engram.py, scripts/evaluation/audit_blt_engram.sh, scripts/evaluation/plot_blt_engram.sh, tests/test_engram_cluster_adapters.py
 
