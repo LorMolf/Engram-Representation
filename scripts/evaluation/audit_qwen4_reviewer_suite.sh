@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run 5-domain gate check, trained causal H-Net router, EMA/ffill dechunking, INT4/GateRQ stacking, and 6-benchmark downstream eval on official Qwen/Qwen4-35B-A3B-FP8.
 set -euo pipefail
+UV_ENV=${UV_ENV:-qwen4}
 source "$(dirname "${BASH_SOURCE[0]}")/../environment.sh"
 
 MODEL_ID=${MODEL_ID:-Qwen/Qwen4-35B-A3B-FP8}

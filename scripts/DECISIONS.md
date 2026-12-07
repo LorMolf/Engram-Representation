@@ -59,3 +59,13 @@
 - rejected: full LLM continual pretraining or backbone LoRA fine-tuning, to keep improvements cleanly attributable to Engram + H-Net and tractable on a single GPU
 - evidence: live 131K-param H-Net router distillation on frozen Qwen4 (`cal_r=0.939`, zero-shot `r=0.88–0.92` across EN/ZH/Code)
 - keywords: freeze, backbone, engram, hnet, router, adaptation, ple, training
+
+## uv-per-model-envs: Always use uv with isolated per-model virtual environments
+- status: active
+- decided by: user ("yeah I always want to use uv, even with different env for each specific experiment/model", 2026-12-07)
+- applies to: every experiment, launcher, notebook, and model-specific dependency stack in the repository
+- not to: pure stdlib helper scripts that have no third-party dependencies
+- chosen: provision isolated per-model `uv` virtualenvs under `.venvs/<env>` (`base`, `qwen4`, `deepseek`, `blt`) via `scripts/setup/setup_uv_env.sh` backed by optional extras in `pyproject.toml`, auto-selected in `scripts/environment.sh` via `UV_ENV` per launcher (`uv pip install --system` in Colab notebooks)
+- rejected: bare `pip` or one shared monolithic environment across incompatible model stacks (`transformers` main vs. `xformers`/BLT vs. `transformers<5` Bolmo)
+- evidence: `pyproject.toml`; `src/setup/setup_uv_env.py`; `scripts/environment.sh`
+- keywords: uv, venv, environment, pip, install, dependencies, cluster, isolation

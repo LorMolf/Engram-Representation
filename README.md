@@ -37,35 +37,44 @@ Every folder contains a plain `README.md`. Plans, decisions, and live walkthroug
 | [docs/](docs/README.md) | Literature grounding report, operational data/baselines specification, and verified `references.bib`. |
 | [tests/](tests/README.md) | Unit tests for the upstream bridge and all four Engram model adapters + frozen-backbone distillation. |
 
-## Quickstart & Multi-Model Cluster Launchers
+## Quickstart & Multi-Model Cluster Launchers (`uv`)
+
+All experiments use **`uv`** with isolated per-model virtual environments under `.venvs/<env>` (`base`, `qwen4`, `deepseek`, `blt`). Each launcher in `scripts/evaluation/` automatically selects its own `.venvs/$UV_ENV/bin/python` via [scripts/environment.sh](scripts/environment.sh) (and falls back cleanly to system Python on Colab after `uv pip install --system`).
 
 ```bash
-# 1. Install dependencies & clone pinned upstream baseline repos verbatim
-uv pip install --system -e ".[dev,eval]"
+# 1. Provision isolated per-model uv environments (one or all; pass TORCH_INDEX=https://download.pytorch.org/whl/cu128 if needed)
+UV_ENV=base bash scripts/setup/setup_uv_env.sh
+UV_ENV=qwen4 bash scripts/setup/setup_uv_env.sh
+UV_ENV=deepseek bash scripts/setup/setup_uv_env.sh
+UV_ENV=blt bash scripts/setup/setup_uv_env.sh
+# Or create all four in one command:
+# UV_ENV=all bash scripts/setup/setup_uv_env.sh
+
+# 2. Clone pinned upstream baseline repos verbatim
 BASELINE_GROUPS=core bash scripts/setup/fetch_baselines.sh
 
-# 2. Verify unit tests
-PYTHONPATH=src pytest -v
+# 3. Verify unit tests
+.venvs/qwen4/bin/pytest -v
 
-# 3. Prepare byte-matched FineWeb-Edu stream and off-the-shelf diagnostic splits
+# 4. Prepare byte-matched FineWeb-Edu stream and off-the-shelf diagnostic splits
 STREAM_BYTES=5000000 MAX_EVAL_ROWS=500 bash scripts/data/prepare_streams.sh
 
-# 4. Run official Engram model audits (single GPU or multi-GPU cluster)
-# 4a. Official Qwen4-35B-A3B-FP8 (Layer-2 20.5B Engram: 22-mode suite + concept clustering + 6-task downstream)
+# 5. Run official Engram model audits (each launcher auto-activates its own .venvs/<model>)
+# 5a. Official Qwen4-35B-A3B-FP8 (.venvs/qwen4): 22-mode suite + concept clustering + 6-task downstream
 GPU_LAYERS=40 CPU_LAYERS=0 BATCH_SIZE=16 bash scripts/evaluation/audit_qwen4_reviewer_suite.sh
 bash scripts/evaluation/plot_qwen4_reviewer_suite.sh
 
-# 4b. Frozen-backbone Layer-2 Engram + H-Net adapter distillation (0 backbone weights modified)
+# 5b. Frozen-backbone Layer-2 Engram + H-Net adapter distillation (.venvs/qwen4, 0 backbone weights modified)
 GPU_LAYERS=40 CPU_LAYERS=0 BATCH_SIZE=16 bash scripts/evaluation/train_engram_hnet_adapter.sh
 bash scripts/evaluation/plot_engram_adapter_and_clustering.sh
 
-# 4c. Official Meta BLT-1B / BLT-7B (6-order byte hash Engram, n=3..8)
+# 5c. Official Meta BLT-1B / BLT-7B (.venvs/blt): 6-order byte hash Engram, n=3..8
 MODEL_ID=facebook/blt-1b BATCH_SIZE=4 bash scripts/evaluation/audit_blt_engram.sh
 bash scripts/evaluation/plot_blt_engram.sh
 
-# 4d. Multi-GPU Cluster: Qwen3.8-Flash-Next-FP8 (48L, 51.2B CPU-pinned Engram LUT)
+# 5d. Multi-GPU Cluster: Qwen3.8-Flash-Next-FP8 (.venvs/qwen4, 48L, 51.2B CPU-pinned Engram LUT)
 bash scripts/evaluation/audit_qwen38_flash_next.sh
 
-# 4e. Multi-GPU Cluster: DeepSeek-V4.1-Flash (40L, Layers 1 & 14 dual 196.6B Engram)
+# 5e. Multi-GPU Cluster: DeepSeek-V4.1-Flash (.venvs/deepseek, 40L, Layers 1 & 14 dual 196.6B Engram)
 bash scripts/evaluation/audit_deepseek_v41_engram.sh
 ```

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run the full 5-domain, 22-mode causal Engram + H-Net audit on multi-GPU cluster Qwen/Qwen3.8-Flash-Next-FP8 (48L, 51.2B Engram LUT pinned in CPU RAM).
 set -euo pipefail
+UV_ENV=${UV_ENV:-qwen4}
 source "$(dirname "${BASH_SOURCE[0]}")/../environment.sh"
 
 MODEL_ID=${MODEL_ID:-Qwen/Qwen3.8-Flash-Next-FP8}

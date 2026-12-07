@@ -17,6 +17,7 @@
 - upgrade-existing-models: Demonstrate improvements by upgrading and compressing existing open-weight models (scripts)
 - colab-split-a100-notebooks: Drive iterative single-A100 execution through separate stage notebooks with writefile cells (scripts)
 - freeze-backbone-adapt-engram-hnet: Keep base LLM weights frozen and train only H-Net routing and Engram modules (scripts)
+- uv-per-model-envs: Always use uv with isolated per-model virtual environments (scripts)
 
 ## Recently done
 

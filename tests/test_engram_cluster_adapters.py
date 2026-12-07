@@ -5,6 +5,8 @@ and frozen-backbone Engram + H-Net adapter distillation (`freeze-backbone-adapt-
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import torch
 import torch.nn as nn
@@ -22,6 +24,7 @@ from evaluation.train_engram_hnet_adapter import (
     distill_engram_hnet_adapter,
     distill_off_control,
 )
+from setup.setup_uv_env import build_uv_commands, resolve_env_targets
 
 
 class _DummyDeepSeekEngram(nn.Module):
@@ -241,3 +244,14 @@ def test_frozen_backbone_engram_adapter_distillation() -> None:
     out = hook(batches[0]["h_in"], torch.zeros(4, 16, dtype=torch.long), None)
     assert out.shape == batches[0]["h_in"].shape
     assert hook.realized_lookup_rate() == 0.0
+
+
+def test_uv_per_model_env_builder() -> None:
+    """
+    Verify isolated per-model uv environment commands for base, qwen4, deepseek, and blt.
+    """
+    assert resolve_env_targets("all") == ["base", "qwen4", "deepseek", "blt"]
+    cmds = build_uv_commands("blt", Path(".venvs"), "3.12", "https://download.pytorch.org/whl/cu130")
+    assert cmds[0] == ["uv", "venv", "--python", "3.12", ".venvs/blt"]
+    assert ".[dev,blt]" in cmds[1]
+    assert "mslk" in cmds[2]

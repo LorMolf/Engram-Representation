@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run dual-layer Engram + H-Net audit on multi-GPU cluster deepseek-ai/DeepSeek-V4.1-Flash (40L, Layers 1 & 14, 196.6B Engram).
 set -euo pipefail
+UV_ENV=${UV_ENV:-deepseek}
 source "$(dirname "${BASH_SOURCE[0]}")/../environment.sh"
 
 MODEL_ID=${MODEL_ID:-deepseek-ai/DeepSeek-V4.1-Flash}

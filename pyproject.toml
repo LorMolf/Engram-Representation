@@ -30,6 +30,31 @@ eval = [
 dev = [
     "pytest>=8.0.0",
 ]
+qwen4 = [
+    "transformers @ git+https://github.com/huggingface/transformers.git",
+    "huggingface-hub>=0.28.0",
+    "safetensors>=0.4.5",
+]
+deepseek = [
+    "transformers @ git+https://github.com/huggingface/transformers.git",
+    "huggingface-hub>=0.28.0",
+    "safetensors>=0.4.5",
+]
+blt = [
+    "transformers @ git+https://github.com/huggingface/transformers.git",
+    "xformers",
+    "tiktoken>=0.8.0",
+    "blobfile",
+    "typer>=0.15.0",
+    "msgspec",
+    "pydantic>=2.10.0",
+    "s3fs>=2024.6.1",
+    "omegaconf",
+    "sentencepiece",
+    "jsonlines",
+    "orjson",
+    "safetensors>=0.4.5",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -40,5 +65,6 @@ pythonpath = [
     "third_party/Engram",
     "third_party/ConceptMoE",
     "third_party/hnet",
+    "third_party/blt",
 ]
 testpaths = ["tests"]

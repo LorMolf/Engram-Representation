@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run 6-order byte hash n-gram Engram audit on official Meta facebook/blt-1b or facebook/blt-7b.
 set -euo pipefail
+UV_ENV=${UV_ENV:-blt}
 source "$(dirname "${BASH_SOURCE[0]}")/../environment.sh"
 
 MODEL_ID=${MODEL_ID:-facebook/blt-1b}

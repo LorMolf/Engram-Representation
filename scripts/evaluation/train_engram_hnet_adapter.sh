@@ -1,6 +1,7 @@
 #!/bin/bash
 # Distill and evaluate the frozen-backbone Layer-2 Engram + H-Net adapter under 25%/50% INT4+EMA on Qwen4 or Qwen3.8.
 set -euo pipefail
+UV_ENV=${UV_ENV:-qwen4}
 source "$(dirname "${BASH_SOURCE[0]}")/../environment.sh"
 
 MODEL_ID=${MODEL_ID:-Qwen/Qwen4-35B-A3B-FP8}

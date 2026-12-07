@@ -1,6 +1,14 @@
 #!/bin/bash
-# Shared environment variables and Python path for all repository launchers.
+# Shared environment variables, per-model uv virtualenv selection, and Python path for all launchers.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-export PYTHONPATH="$ROOT/src:$ROOT/third_party/Engram:$ROOT/third_party/ConceptMoE:$ROOT/third_party/hnet${PYTHONPATH:+:$PYTHONPATH}"
-PYTHON="${PYTHON:-python3}"
+export PYTHONPATH="$ROOT/src:$ROOT/third_party/Engram:$ROOT/third_party/ConceptMoE:$ROOT/third_party/hnet:$ROOT/third_party/blt${PYTHONPATH:+:$PYTHONPATH}"
+UV_ENV="${UV_ENV:-base}"
+VENV_PY="$ROOT/.venvs/$UV_ENV/bin/python"
+if [ -z "${PYTHON:-}" ]; then
+  if [ -x "$VENV_PY" ]; then
+    PYTHON="$VENV_PY"
+  else
+    PYTHON="python3"
+  fi
+fi
