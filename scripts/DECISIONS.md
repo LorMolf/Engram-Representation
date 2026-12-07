@@ -49,3 +49,13 @@
 - rejected: a single monolithic Colab notebook, because separate stage notebooks simplify human verification and incremental debugging
 - evidence: `notebooks/README.md`
 - keywords: colab, notebook, a100, writefile, monitor
+
+## freeze-backbone-adapt-engram-hnet: Keep base LLM weights frozen and train only H-Net routing and Engram modules
+- status: active
+- decided by: user ("as for point 3, i woundl't retrain the llm. Jsut focusing on the enggram and hnet training.", 2026-12-07)
+- applies to: all post-training, distillation, compression, and retrofitting experiments on existing open-weight LLMs
+- not to: zero-shot causal ablations or read-only representation audits
+- chosen: freeze all backbone attention, MoE/FFN, and `lm_head` parameters; train or adapt exclusively the lightweight H-Net `RoutingModule`, EMA/dechunking parameters, and Engram/PLE module (`key_proj`, `value_proj`, `norm_*`, `conv1d`, and compact lookup tables)
+- rejected: full LLM continual pretraining or backbone LoRA fine-tuning, to keep improvements cleanly attributable to Engram + H-Net and tractable on a single GPU
+- evidence: live 131K-param H-Net router distillation on frozen Qwen4 (`cal_r=0.939`, zero-shot `r=0.88–0.92` across EN/ZH/Code)
+- keywords: freeze, backbone, engram, hnet, router, adaptation, ple, training

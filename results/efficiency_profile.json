@@ -1,0 +1,74 @@
+[
+  {
+    "name": "token_engram_all_bf16",
+    "granularity": "token",
+    "routing_mode": "all",
+    "table_ram_gb": 0.033561344,
+    "effective_bits": 16.0,
+    "lookup_rate_per_step": 1.0,
+    "kb_per_step": 0.25,
+    "kb_per_utf8_byte": 0.05470459518599562,
+    "realized_step_ms": 0.8095820499988804,
+    "throughput_utf8_kb_per_sec": 11289.776002336812
+  },
+  {
+    "name": "token_engram_fixed_stride_int4",
+    "granularity": "token",
+    "routing_mode": "fixed_stride",
+    "table_ram_gb": 0.00209736,
+    "effective_bits": 4.0,
+    "lookup_rate_per_step": 0.25,
+    "kb_per_step": 0.0078125,
+    "kb_per_utf8_byte": 0.0017095185995623632,
+    "realized_step_ms": 7.86025710000331,
+    "throughput_utf8_kb_per_sec": 1162.8118372866138
+  },
+  {
+    "name": "token_hnet_gated_int4",
+    "granularity": "token",
+    "routing_mode": "hnet_boundary",
+    "table_ram_gb": 0.00209736,
+    "effective_bits": 4.0,
+    "lookup_rate_per_step": 0.505859375,
+    "kb_per_step": 0.01580810546875,
+    "kb_per_utf8_byte": 0.003459104041301969,
+    "realized_step_ms": 64.24922214999924,
+    "throughput_utf8_kb_per_sec": 142.2585316077653
+  },
+  {
+    "name": "byte_all_bf16",
+    "granularity": "byte",
+    "routing_mode": "all",
+    "table_ram_gb": 0.033561344,
+    "effective_bits": 16.0,
+    "lookup_rate_per_step": 1.0,
+    "kb_per_step": 0.25,
+    "kb_per_utf8_byte": 0.25,
+    "realized_step_ms": 1.7768585999988318,
+    "throughput_utf8_kb_per_sec": 5144.261338525198
+  },
+  {
+    "name": "byte_spacebyte_int4",
+    "granularity": "byte",
+    "routing_mode": "spacebyte",
+    "table_ram_gb": 0.00209736,
+    "effective_bits": 4.0,
+    "lookup_rate_per_step": 0.18888889253139496,
+    "kb_per_step": 0.0059027778916060925,
+    "kb_per_utf8_byte": 0.0059027778916060925,
+    "realized_step_ms": 32.41505329999654,
+    "throughput_utf8_kb_per_sec": 281.987042112961
+  },
+  {
+    "name": "byte_hnet_gated_int4",
+    "granularity": "byte",
+    "routing_mode": "hnet_boundary",
+    "table_ram_gb": 0.00209736,
+    "effective_bits": 4.0,
+    "lookup_rate_per_step": 0.5264957547187805,
+    "kb_per_step": 0.01645299233496189,
+    "kb_per_utf8_byte": 0.01645299233496189,
+    "realized_step_ms": 288.4123044500029,
+    "throughput_utf8_kb_per_sec": 31.692909279411666
+  }
+]

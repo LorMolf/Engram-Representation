@@ -1,0 +1,2821 @@
+{
+  "models": [
+    "allenai/OLMo-2-0425-1B",
+    "google/byt5-small",
+    "Qwen/Qwen3-0.6B"
+  ],
+  "max_rows": 150,
+  "per_model": {
+    "allenai/OLMo-2-0425-1B": {
+      "depth_geometry": [
+        {
+          "layer": 0,
+          "norm_depth": 0.0,
+          "twonn_id_real": 5.89968729019165,
+          "twonn_id_shuffled": 6.69936466217041,
+          "effective_rank": 125.07484436035156,
+          "anisotropy": 0.5720372796058655
+        },
+        {
+          "layer": 1,
+          "norm_depth": 0.0625,
+          "twonn_id_real": 6.28378438949585,
+          "twonn_id_shuffled": 8.489276885986328,
+          "effective_rank": 124.73036193847656,
+          "anisotropy": 0.8274547457695007
+        },
+        {
+          "layer": 2,
+          "norm_depth": 0.125,
+          "twonn_id_real": 6.486717224121094,
+          "twonn_id_shuffled": 10.498281478881836,
+          "effective_rank": 125.37452697753906,
+          "anisotropy": 0.8542102575302124
+        },
+        {
+          "layer": 3,
+          "norm_depth": 0.1875,
+          "twonn_id_real": 6.298624515533447,
+          "twonn_id_shuffled": 13.106620788574219,
+          "effective_rank": 125.04441833496094,
+          "anisotropy": 0.8656789064407349
+        },
+        {
+          "layer": 4,
+          "norm_depth": 0.25,
+          "twonn_id_real": 6.578138828277588,
+          "twonn_id_shuffled": 16.036497116088867,
+          "effective_rank": 125.30280303955078,
+          "anisotropy": 0.8681963682174683
+        },
+        {
+          "layer": 5,
+          "norm_depth": 0.3125,
+          "twonn_id_real": 6.86024284362793,
+          "twonn_id_shuffled": 22.799890518188477,
+          "effective_rank": 124.27967834472656,
+          "anisotropy": 0.8642060160636902
+        },
+        {
+          "layer": 6,
+          "norm_depth": 0.375,
+          "twonn_id_real": 7.060560703277588,
+          "twonn_id_shuffled": 24.096542358398438,
+          "effective_rank": 122.88298797607422,
+          "anisotropy": 0.8290726542472839
+        },
+        {
+          "layer": 7,
+          "norm_depth": 0.4375,
+          "twonn_id_real": 7.548426628112793,
+          "twonn_id_shuffled": 25.977270126342773,
+          "effective_rank": 122.37455749511719,
+          "anisotropy": 0.8220981955528259
+        },
+        {
+          "layer": 8,
+          "norm_depth": 0.5,
+          "twonn_id_real": 8.200766563415527,
+          "twonn_id_shuffled": 25.519147872924805,
+          "effective_rank": 121.95431518554688,
+          "anisotropy": 0.7947441339492798
+        },
+        {
+          "layer": 9,
+          "norm_depth": 0.5625,
+          "twonn_id_real": 8.124279975891113,
+          "twonn_id_shuffled": 27.796873092651367,
+          "effective_rank": 122.289794921875,
+          "anisotropy": 0.8014678359031677
+        },
+        {
+          "layer": 10,
+          "norm_depth": 0.625,
+          "twonn_id_real": 8.168569564819336,
+          "twonn_id_shuffled": 31.14626693725586,
+          "effective_rank": 122.02442169189453,
+          "anisotropy": 0.8215363025665283
+        },
+        {
+          "layer": 11,
+          "norm_depth": 0.6875,
+          "twonn_id_real": 8.307461738586426,
+          "twonn_id_shuffled": 26.927536010742188,
+          "effective_rank": 121.15619659423828,
+          "anisotropy": 0.8159335851669312
+        },
+        {
+          "layer": 12,
+          "norm_depth": 0.75,
+          "twonn_id_real": 7.399375915527344,
+          "twonn_id_shuffled": 27.668222427368164,
+          "effective_rank": 120.52356719970703,
+          "anisotropy": 0.7747042775154114
+        },
+        {
+          "layer": 13,
+          "norm_depth": 0.8125,
+          "twonn_id_real": 6.511181831359863,
+          "twonn_id_shuffled": 24.380640029907227,
+          "effective_rank": 118.86642456054688,
+          "anisotropy": 0.7102747559547424
+        },
+        {
+          "layer": 14,
+          "norm_depth": 0.875,
+          "twonn_id_real": 5.954959869384766,
+          "twonn_id_shuffled": 20.103256225585938,
+          "effective_rank": 119.96087646484375,
+          "anisotropy": 0.6464438438415527
+        },
+        {
+          "layer": 15,
+          "norm_depth": 0.9375,
+          "twonn_id_real": 5.87624454498291,
+          "twonn_id_shuffled": 20.151634216308594,
+          "effective_rank": 118.52784729003906,
+          "anisotropy": 0.6752795577049255
+        },
+        {
+          "layer": 16,
+          "norm_depth": 1.0,
+          "twonn_id_real": 5.8634843826293945,
+          "twonn_id_shuffled": 22.30992317199707,
+          "effective_rank": 113.73871612548828,
+          "anisotropy": 0.8434786796569824
+        }
+      ],
+      "paws_probe": [
+        {
+          "layer_acc": 0.4666666666666667,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.0,
+          "v_info_gain_bits": 0.0,
+          "layer": 0,
+          "norm_depth": 0.0
+        },
+        {
+          "layer_acc": 0.49333333333333335,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.026666666666666672,
+          "v_info_gain_bits": -0.012787489456818003,
+          "layer": 1,
+          "norm_depth": 0.0625
+        },
+        {
+          "layer_acc": 0.47333333333333333,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.006666666666666654,
+          "v_info_gain_bits": -0.001975051777836323,
+          "layer": 2,
+          "norm_depth": 0.125
+        },
+        {
+          "layer_acc": 0.48,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": 0.00099245374376844,
+          "layer": 3,
+          "norm_depth": 0.1875
+        },
+        {
+          "layer_acc": 0.44666666666666666,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": -0.020000000000000018,
+          "v_info_gain_bits": -0.00243434572211938,
+          "layer": 4,
+          "norm_depth": 0.25
+        },
+        {
+          "layer_acc": 0.47333333333333333,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.006666666666666654,
+          "v_info_gain_bits": -0.002001391727575341,
+          "layer": 5,
+          "norm_depth": 0.3125
+        },
+        {
+          "layer_acc": 0.4666666666666666,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": -5.551115123125783e-17,
+          "v_info_gain_bits": -0.01147751335407705,
+          "layer": 6,
+          "norm_depth": 0.375
+        },
+        {
+          "layer_acc": 0.48,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.019920399975049064,
+          "layer": 7,
+          "norm_depth": 0.4375
+        },
+        {
+          "layer_acc": 0.49333333333333335,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.026666666666666672,
+          "v_info_gain_bits": -0.010472631048829095,
+          "layer": 8,
+          "norm_depth": 0.5
+        },
+        {
+          "layer_acc": 0.52,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.053333333333333344,
+          "v_info_gain_bits": -0.01486111386111586,
+          "layer": 9,
+          "norm_depth": 0.5625
+        },
+        {
+          "layer_acc": 0.5,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.033333333333333326,
+          "v_info_gain_bits": -0.020907857146342846,
+          "layer": 10,
+          "norm_depth": 0.625
+        },
+        {
+          "layer_acc": 0.45999999999999996,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": -0.00666666666666671,
+          "v_info_gain_bits": -0.029666397667968858,
+          "layer": 11,
+          "norm_depth": 0.6875
+        },
+        {
+          "layer_acc": 0.5333333333333333,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.06666666666666665,
+          "v_info_gain_bits": -0.012985936264489495,
+          "layer": 12,
+          "norm_depth": 0.75
+        },
+        {
+          "layer_acc": 0.5466666666666666,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.07999999999999996,
+          "v_info_gain_bits": 0.01333677775376001,
+          "layer": 13,
+          "norm_depth": 0.8125
+        },
+        {
+          "layer_acc": 0.6000000000000001,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.13333333333333341,
+          "v_info_gain_bits": 0.03605690306059732,
+          "layer": 14,
+          "norm_depth": 0.875
+        },
+        {
+          "layer_acc": 0.5466666666666666,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.07999999999999996,
+          "v_info_gain_bits": 0.030521076597602326,
+          "layer": 15,
+          "norm_depth": 0.9375
+        },
+        {
+          "layer_acc": 0.56,
+          "baseline_acc": 0.4666666666666667,
+          "acc_gain": 0.09333333333333338,
+          "v_info_gain_bits": 0.02111045702815666,
+          "layer": 16,
+          "norm_depth": 1.0
+        }
+      ],
+      "wic_probe": [
+        {
+          "layer_acc": 0.5133333333333333,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": 0.0,
+          "v_info_gain_bits": 0.0,
+          "layer": 0,
+          "norm_depth": 0.0
+        },
+        {
+          "layer_acc": 0.44666666666666666,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": -0.06666666666666665,
+          "v_info_gain_bits": -0.01694216984293684,
+          "layer": 1,
+          "norm_depth": 0.0625
+        },
+        {
+          "layer_acc": 0.49333333333333335,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": -0.019999999999999962,
+          "v_info_gain_bits": -0.009774117213831124,
+          "layer": 2,
+          "norm_depth": 0.125
+        },
+        {
+          "layer_acc": 0.5,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": -0.013333333333333308,
+          "v_info_gain_bits": -0.0014706131269727196,
+          "layer": 3,
+          "norm_depth": 0.1875
+        },
+        {
+          "layer_acc": 0.4999999999999999,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": -0.01333333333333342,
+          "v_info_gain_bits": 0.00775750411588727,
+          "layer": 4,
+          "norm_depth": 0.25
+        },
+        {
+          "layer_acc": 0.5800000000000001,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": 0.06666666666666676,
+          "v_info_gain_bits": 0.025955192680747106,
+          "layer": 5,
+          "norm_depth": 0.3125
+        },
+        {
+          "layer_acc": 0.58,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": 0.06666666666666665,
+          "v_info_gain_bits": 0.02778625720873886,
+          "layer": 6,
+          "norm_depth": 0.375
+        },
+        {
+          "layer_acc": 0.5933333333333334,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": 0.08000000000000007,
+          "v_info_gain_bits": 0.029250702837489474,
+          "layer": 7,
+          "norm_depth": 0.4375
+        },
+        {
+          "layer_acc": 0.5599999999999999,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": 0.046666666666666634,
+          "v_info_gain_bits": 0.01937703861192781,
+          "layer": 8,
+          "norm_depth": 0.5
+        },
+        {
+          "layer_acc": 0.5599999999999999,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": 0.046666666666666634,
+          "v_info_gain_bits": 0.019439956951985703,
+          "layer": 9,
+          "norm_depth": 0.5625
+        },
+        {
+          "layer_acc": 0.5666666666666667,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": 0.053333333333333344,
+          "v_info_gain_bits": 0.018344153060243396,
+          "layer": 10,
+          "norm_depth": 0.625
+        },
+        {
+          "layer_acc": 0.5733333333333333,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": 0.05999999999999994,
+          "v_info_gain_bits": 0.0192669191077826,
+          "layer": 11,
+          "norm_depth": 0.6875
+        },
+        {
+          "layer_acc": 0.5733333333333334,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": 0.06000000000000005,
+          "v_info_gain_bits": 0.0231319769079259,
+          "layer": 12,
+          "norm_depth": 0.75
+        },
+        {
+          "layer_acc": 0.5599999999999999,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": 0.046666666666666634,
+          "v_info_gain_bits": 0.022641348604649746,
+          "layer": 13,
+          "norm_depth": 0.8125
+        },
+        {
+          "layer_acc": 0.5333333333333333,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": 0.020000000000000018,
+          "v_info_gain_bits": 0.02976301880984771,
+          "layer": 14,
+          "norm_depth": 0.875
+        },
+        {
+          "layer_acc": 0.5866666666666667,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": 0.07333333333333336,
+          "v_info_gain_bits": 0.026195297310830656,
+          "layer": 15,
+          "norm_depth": 0.9375
+        },
+        {
+          "layer_acc": 0.5733333333333334,
+          "baseline_acc": 0.5133333333333333,
+          "acc_gain": 0.06000000000000005,
+          "v_info_gain_bits": -0.007680163801084427,
+          "layer": 16,
+          "norm_depth": 1.0
+        }
+      ],
+      "perturbation_invariance": [
+        {
+          "layer": 0,
+          "norm_depth": 0.0,
+          "cos_antspeak": 0.036128778010606766,
+          "cos_drop": 0.5289484858512878,
+          "cos_randomcase": 0.14344315230846405,
+          "cos_repeat": 0.3271958529949188,
+          "cos_uppercase": 0.2909640073776245,
+          "cos_mean": 0.2653360553085804
+        },
+        {
+          "layer": 1,
+          "norm_depth": 0.0625,
+          "cos_antspeak": 0.04912341386079788,
+          "cos_drop": 0.5448703765869141,
+          "cos_randomcase": 0.17752842605113983,
+          "cos_repeat": 0.3480466306209564,
+          "cos_uppercase": 0.4174724221229553,
+          "cos_mean": 0.3074082538485527
+        },
+        {
+          "layer": 2,
+          "norm_depth": 0.125,
+          "cos_antspeak": 0.06655022501945496,
+          "cos_drop": 0.5369503498077393,
+          "cos_randomcase": 0.19084197282791138,
+          "cos_repeat": 0.33676308393478394,
+          "cos_uppercase": 0.4880197048187256,
+          "cos_mean": 0.323825067281723
+        },
+        {
+          "layer": 3,
+          "norm_depth": 0.1875,
+          "cos_antspeak": 0.059432271867990494,
+          "cos_drop": 0.5253764986991882,
+          "cos_randomcase": 0.18205581605434418,
+          "cos_repeat": 0.327070951461792,
+          "cos_uppercase": 0.5361520648002625,
+          "cos_mean": 0.32601752057671546
+        },
+        {
+          "layer": 4,
+          "norm_depth": 0.25,
+          "cos_antspeak": 0.08709545433521271,
+          "cos_drop": 0.536895215511322,
+          "cos_randomcase": 0.21081414818763733,
+          "cos_repeat": 0.36078763008117676,
+          "cos_uppercase": 0.5856650471687317,
+          "cos_mean": 0.3562514990568161
+        },
+        {
+          "layer": 5,
+          "norm_depth": 0.3125,
+          "cos_antspeak": 0.07362918555736542,
+          "cos_drop": 0.5367530584335327,
+          "cos_randomcase": 0.21255436539649963,
+          "cos_repeat": 0.37231385707855225,
+          "cos_uppercase": 0.6269214749336243,
+          "cos_mean": 0.36443438827991487
+        },
+        {
+          "layer": 6,
+          "norm_depth": 0.375,
+          "cos_antspeak": 0.06852030009031296,
+          "cos_drop": 0.5532950758934021,
+          "cos_randomcase": 0.23117294907569885,
+          "cos_repeat": 0.40220409631729126,
+          "cos_uppercase": 0.6653723120689392,
+          "cos_mean": 0.3841129466891289
+        },
+        {
+          "layer": 7,
+          "norm_depth": 0.4375,
+          "cos_antspeak": 0.07397706061601639,
+          "cos_drop": 0.5549614429473877,
+          "cos_randomcase": 0.25031864643096924,
+          "cos_repeat": 0.4081765115261078,
+          "cos_uppercase": 0.6835592985153198,
+          "cos_mean": 0.3941985920071602
+        },
+        {
+          "layer": 8,
+          "norm_depth": 0.5,
+          "cos_antspeak": 0.0841512605547905,
+          "cos_drop": 0.5720191597938538,
+          "cos_randomcase": 0.2780540883541107,
+          "cos_repeat": 0.4315452575683594,
+          "cos_uppercase": 0.7075516581535339,
+          "cos_mean": 0.4146642848849297
+        },
+        {
+          "layer": 9,
+          "norm_depth": 0.5625,
+          "cos_antspeak": 0.08394493162631989,
+          "cos_drop": 0.580977737903595,
+          "cos_randomcase": 0.2865499258041382,
+          "cos_repeat": 0.43189138174057007,
+          "cos_uppercase": 0.7246023416519165,
+          "cos_mean": 0.4215932637453079
+        },
+        {
+          "layer": 10,
+          "norm_depth": 0.625,
+          "cos_antspeak": 0.08497241884469986,
+          "cos_drop": 0.5825793743133545,
+          "cos_randomcase": 0.30226922035217285,
+          "cos_repeat": 0.435707688331604,
+          "cos_uppercase": 0.7368990778923035,
+          "cos_mean": 0.4284855559468269
+        },
+        {
+          "layer": 11,
+          "norm_depth": 0.6875,
+          "cos_antspeak": 0.09157652407884598,
+          "cos_drop": 0.6041061282157898,
+          "cos_randomcase": 0.33913731575012207,
+          "cos_repeat": 0.4709821045398712,
+          "cos_uppercase": 0.752057671546936,
+          "cos_mean": 0.451571948826313
+        },
+        {
+          "layer": 12,
+          "norm_depth": 0.75,
+          "cos_antspeak": 0.09391654282808304,
+          "cos_drop": 0.6012570858001709,
+          "cos_randomcase": 0.33469122648239136,
+          "cos_repeat": 0.4684326648712158,
+          "cos_uppercase": 0.7552042603492737,
+          "cos_mean": 0.45070035606622694
+        },
+        {
+          "layer": 13,
+          "norm_depth": 0.8125,
+          "cos_antspeak": 0.07299844920635223,
+          "cos_drop": 0.6104613542556763,
+          "cos_randomcase": 0.30706730484962463,
+          "cos_repeat": 0.4735390245914459,
+          "cos_uppercase": 0.755978524684906,
+          "cos_mean": 0.444008931517601
+        },
+        {
+          "layer": 14,
+          "norm_depth": 0.875,
+          "cos_antspeak": 0.06589202582836151,
+          "cos_drop": 0.5951519012451172,
+          "cos_randomcase": 0.28002476692199707,
+          "cos_repeat": 0.4571966528892517,
+          "cos_uppercase": 0.7474720478057861,
+          "cos_mean": 0.42914747893810273
+        },
+        {
+          "layer": 15,
+          "norm_depth": 0.9375,
+          "cos_antspeak": 0.056063923984766006,
+          "cos_drop": 0.5842118263244629,
+          "cos_randomcase": 0.25099074840545654,
+          "cos_repeat": 0.44734251499176025,
+          "cos_uppercase": 0.7123517990112305,
+          "cos_mean": 0.41019216254353524
+        },
+        {
+          "layer": 16,
+          "norm_depth": 1.0,
+          "cos_antspeak": 0.05594528093934059,
+          "cos_drop": 0.5107999444007874,
+          "cos_randomcase": 0.20842218399047852,
+          "cos_repeat": 0.40125977993011475,
+          "cos_uppercase": 0.6047514081001282,
+          "cos_mean": 0.35623571947216986
+        }
+      ]
+    },
+    "google/byt5-small": {
+      "depth_geometry": [
+        {
+          "layer": 0,
+          "norm_depth": 0.0,
+          "twonn_id_real": 8.643152236938477,
+          "twonn_id_shuffled": 8.643171310424805,
+          "effective_rank": 26.48048973083496,
+          "anisotropy": 0.9839779138565063
+        },
+        {
+          "layer": 1,
+          "norm_depth": 0.08333333333333333,
+          "twonn_id_real": 19.55192756652832,
+          "twonn_id_shuffled": 19.470144271850586,
+          "effective_rank": 54.60814666748047,
+          "anisotropy": 0.9329760670661926
+        },
+        {
+          "layer": 2,
+          "norm_depth": 0.16666666666666666,
+          "twonn_id_real": 21.997821807861328,
+          "twonn_id_shuffled": 22.303041458129883,
+          "effective_rank": 64.433349609375,
+          "anisotropy": 0.8918135762214661
+        },
+        {
+          "layer": 3,
+          "norm_depth": 0.25,
+          "twonn_id_real": 21.884187698364258,
+          "twonn_id_shuffled": 23.026817321777344,
+          "effective_rank": 71.56598663330078,
+          "anisotropy": 0.8768078684806824
+        },
+        {
+          "layer": 4,
+          "norm_depth": 0.3333333333333333,
+          "twonn_id_real": 21.749704360961914,
+          "twonn_id_shuffled": 27.634504318237305,
+          "effective_rank": 76.14055633544922,
+          "anisotropy": 0.8871990442276001
+        },
+        {
+          "layer": 5,
+          "norm_depth": 0.4166666666666667,
+          "twonn_id_real": 22.346450805664062,
+          "twonn_id_shuffled": 28.198211669921875,
+          "effective_rank": 89.2540283203125,
+          "anisotropy": 0.8825536370277405
+        },
+        {
+          "layer": 6,
+          "norm_depth": 0.5,
+          "twonn_id_real": 24.449378967285156,
+          "twonn_id_shuffled": 30.084081649780273,
+          "effective_rank": 103.46472930908203,
+          "anisotropy": 0.8969016671180725
+        },
+        {
+          "layer": 7,
+          "norm_depth": 0.5833333333333334,
+          "twonn_id_real": 19.708904266357422,
+          "twonn_id_shuffled": 22.36151695251465,
+          "effective_rank": 47.86078643798828,
+          "anisotropy": 0.8941091895103455
+        },
+        {
+          "layer": 8,
+          "norm_depth": 0.6666666666666666,
+          "twonn_id_real": 20.829896926879883,
+          "twonn_id_shuffled": 21.709548950195312,
+          "effective_rank": 60.76400375366211,
+          "anisotropy": 0.848659098148346
+        },
+        {
+          "layer": 9,
+          "norm_depth": 0.75,
+          "twonn_id_real": 24.733823776245117,
+          "twonn_id_shuffled": 26.769115447998047,
+          "effective_rank": 74.45478820800781,
+          "anisotropy": 0.7912994623184204
+        },
+        {
+          "layer": 10,
+          "norm_depth": 0.8333333333333334,
+          "twonn_id_real": 24.380779266357422,
+          "twonn_id_shuffled": 31.37485122680664,
+          "effective_rank": 80.3996353149414,
+          "anisotropy": 0.7734097242355347
+        },
+        {
+          "layer": 11,
+          "norm_depth": 0.9166666666666666,
+          "twonn_id_real": 23.70992660522461,
+          "twonn_id_shuffled": 29.30531883239746,
+          "effective_rank": 82.64581298828125,
+          "anisotropy": 0.7644144296646118
+        },
+        {
+          "layer": 12,
+          "norm_depth": 1.0,
+          "twonn_id_real": 28.444704055786133,
+          "twonn_id_shuffled": 37.349239349365234,
+          "effective_rank": 111.97867584228516,
+          "anisotropy": 0.7769083976745605
+        }
+      ],
+      "paws_probe": [
+        {
+          "layer_acc": 0.5666666666666667,
+          "baseline_acc": 0.5666666666666667,
+          "acc_gain": 0.0,
+          "v_info_gain_bits": 0.0,
+          "layer": 0,
+          "norm_depth": 0.0
+        },
+        {
+          "layer_acc": 0.5733333333333334,
+          "baseline_acc": 0.5666666666666667,
+          "acc_gain": 0.00666666666666671,
+          "v_info_gain_bits": 0.01915222089293662,
+          "layer": 1,
+          "norm_depth": 0.08333333333333333
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5666666666666667,
+          "acc_gain": -0.046666666666666745,
+          "v_info_gain_bits": 0.0023267657800873478,
+          "layer": 2,
+          "norm_depth": 0.16666666666666666
+        },
+        {
+          "layer_acc": 0.5066666666666666,
+          "baseline_acc": 0.5666666666666667,
+          "acc_gain": -0.06000000000000005,
+          "v_info_gain_bits": 0.006032184984723044,
+          "layer": 3,
+          "norm_depth": 0.25
+        },
+        {
+          "layer_acc": 0.5,
+          "baseline_acc": 0.5666666666666667,
+          "acc_gain": -0.06666666666666665,
+          "v_info_gain_bits": -0.006972971856075372,
+          "layer": 4,
+          "norm_depth": 0.3333333333333333
+        },
+        {
+          "layer_acc": 0.49333333333333335,
+          "baseline_acc": 0.5666666666666667,
+          "acc_gain": -0.0733333333333333,
+          "v_info_gain_bits": -0.013283096593832066,
+          "layer": 5,
+          "norm_depth": 0.4166666666666667
+        },
+        {
+          "layer_acc": 0.5066666666666666,
+          "baseline_acc": 0.5666666666666667,
+          "acc_gain": -0.06000000000000005,
+          "v_info_gain_bits": -0.02149953626812573,
+          "layer": 6,
+          "norm_depth": 0.5
+        },
+        {
+          "layer_acc": 0.5466666666666666,
+          "baseline_acc": 0.5666666666666667,
+          "acc_gain": -0.020000000000000018,
+          "v_info_gain_bits": 0.0005465128406544784,
+          "layer": 7,
+          "norm_depth": 0.5833333333333334
+        },
+        {
+          "layer_acc": 0.5333333333333333,
+          "baseline_acc": 0.5666666666666667,
+          "acc_gain": -0.033333333333333326,
+          "v_info_gain_bits": 0.0012339368757614323,
+          "layer": 8,
+          "norm_depth": 0.6666666666666666
+        },
+        {
+          "layer_acc": 0.5599999999999999,
+          "baseline_acc": 0.5666666666666667,
+          "acc_gain": -0.00666666666666671,
+          "v_info_gain_bits": 0.025307316199232342,
+          "layer": 9,
+          "norm_depth": 0.75
+        },
+        {
+          "layer_acc": 0.5733333333333334,
+          "baseline_acc": 0.5666666666666667,
+          "acc_gain": 0.00666666666666671,
+          "v_info_gain_bits": 0.02671105297455678,
+          "layer": 10,
+          "norm_depth": 0.8333333333333334
+        },
+        {
+          "layer_acc": 0.5666666666666667,
+          "baseline_acc": 0.5666666666666667,
+          "acc_gain": 0.0,
+          "v_info_gain_bits": 0.038929662699884536,
+          "layer": 11,
+          "norm_depth": 0.9166666666666666
+        },
+        {
+          "layer_acc": 0.5466666666666666,
+          "baseline_acc": 0.5666666666666667,
+          "acc_gain": -0.020000000000000018,
+          "v_info_gain_bits": 0.016748444465123004,
+          "layer": 12,
+          "norm_depth": 1.0
+        }
+      ],
+      "wic_probe": [
+        {
+          "layer_acc": 0.4533333333333333,
+          "baseline_acc": 0.4533333333333333,
+          "acc_gain": 0.0,
+          "v_info_gain_bits": 0.0,
+          "layer": 0,
+          "norm_depth": 0.0
+        },
+        {
+          "layer_acc": 0.5466666666666666,
+          "baseline_acc": 0.4533333333333333,
+          "acc_gain": 0.09333333333333332,
+          "v_info_gain_bits": 0.04042548675417146,
+          "layer": 1,
+          "norm_depth": 0.08333333333333333
+        },
+        {
+          "layer_acc": 0.5266666666666666,
+          "baseline_acc": 0.4533333333333333,
+          "acc_gain": 0.0733333333333333,
+          "v_info_gain_bits": 0.04455041598215757,
+          "layer": 2,
+          "norm_depth": 0.16666666666666666
+        },
+        {
+          "layer_acc": 0.5066666666666666,
+          "baseline_acc": 0.4533333333333333,
+          "acc_gain": 0.05333333333333329,
+          "v_info_gain_bits": 0.05127648960718674,
+          "layer": 3,
+          "norm_depth": 0.25
+        },
+        {
+          "layer_acc": 0.5266666666666666,
+          "baseline_acc": 0.4533333333333333,
+          "acc_gain": 0.0733333333333333,
+          "v_info_gain_bits": 0.05397642201672581,
+          "layer": 4,
+          "norm_depth": 0.3333333333333333
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.4533333333333333,
+          "acc_gain": 0.0666666666666666,
+          "v_info_gain_bits": 0.03958983431182348,
+          "layer": 5,
+          "norm_depth": 0.4166666666666667
+        },
+        {
+          "layer_acc": 0.5066666666666666,
+          "baseline_acc": 0.4533333333333333,
+          "acc_gain": 0.05333333333333329,
+          "v_info_gain_bits": 0.05340791269860699,
+          "layer": 6,
+          "norm_depth": 0.5
+        },
+        {
+          "layer_acc": 0.5,
+          "baseline_acc": 0.4533333333333333,
+          "acc_gain": 0.04666666666666669,
+          "v_info_gain_bits": 0.07056333264332475,
+          "layer": 7,
+          "norm_depth": 0.5833333333333334
+        },
+        {
+          "layer_acc": 0.5266666666666666,
+          "baseline_acc": 0.4533333333333333,
+          "acc_gain": 0.0733333333333333,
+          "v_info_gain_bits": 0.07178787370358272,
+          "layer": 8,
+          "norm_depth": 0.6666666666666666
+        },
+        {
+          "layer_acc": 0.54,
+          "baseline_acc": 0.4533333333333333,
+          "acc_gain": 0.08666666666666673,
+          "v_info_gain_bits": 0.06531927776298596,
+          "layer": 9,
+          "norm_depth": 0.75
+        },
+        {
+          "layer_acc": 0.56,
+          "baseline_acc": 0.4533333333333333,
+          "acc_gain": 0.10666666666666674,
+          "v_info_gain_bits": 0.064302886516807,
+          "layer": 10,
+          "norm_depth": 0.8333333333333334
+        },
+        {
+          "layer_acc": 0.5266666666666666,
+          "baseline_acc": 0.4533333333333333,
+          "acc_gain": 0.0733333333333333,
+          "v_info_gain_bits": 0.06390216532415072,
+          "layer": 11,
+          "norm_depth": 0.9166666666666666
+        },
+        {
+          "layer_acc": 0.5333333333333334,
+          "baseline_acc": 0.4533333333333333,
+          "acc_gain": 0.08000000000000013,
+          "v_info_gain_bits": 0.054694589364104096,
+          "layer": 12,
+          "norm_depth": 1.0
+        }
+      ],
+      "perturbation_invariance": [
+        {
+          "layer": 0,
+          "norm_depth": 0.0,
+          "cos_antspeak": 0.8613817095756531,
+          "cos_drop": 0.9190108180046082,
+          "cos_randomcase": 0.8378258347511292,
+          "cos_repeat": 0.7776994109153748,
+          "cos_uppercase": 0.8630594611167908,
+          "cos_mean": 0.8517954468727111
+        },
+        {
+          "layer": 1,
+          "norm_depth": 0.08333333333333333,
+          "cos_antspeak": 0.7491801977157593,
+          "cos_drop": 0.9433627128601074,
+          "cos_randomcase": 0.9409529566764832,
+          "cos_repeat": 0.8331058025360107,
+          "cos_uppercase": 0.9576007127761841,
+          "cos_mean": 0.884840476512909
+        },
+        {
+          "layer": 2,
+          "norm_depth": 0.16666666666666666,
+          "cos_antspeak": 0.6023464798927307,
+          "cos_drop": 0.9269649982452393,
+          "cos_randomcase": 0.9219459891319275,
+          "cos_repeat": 0.8322997689247131,
+          "cos_uppercase": 0.9530251026153564,
+          "cos_mean": 0.8473164677619934
+        },
+        {
+          "layer": 3,
+          "norm_depth": 0.25,
+          "cos_antspeak": 0.5345818996429443,
+          "cos_drop": 0.9055796265602112,
+          "cos_randomcase": 0.8967365622520447,
+          "cos_repeat": 0.8028332591056824,
+          "cos_uppercase": 0.9493650197982788,
+          "cos_mean": 0.8178192734718323
+        },
+        {
+          "layer": 4,
+          "norm_depth": 0.3333333333333333,
+          "cos_antspeak": 0.33027005195617676,
+          "cos_drop": 0.8668379783630371,
+          "cos_randomcase": 0.8498986959457397,
+          "cos_repeat": 0.705734372138977,
+          "cos_uppercase": 0.9124047756195068,
+          "cos_mean": 0.7330291748046875
+        },
+        {
+          "layer": 5,
+          "norm_depth": 0.4166666666666667,
+          "cos_antspeak": 0.24221251904964447,
+          "cos_drop": 0.769206702709198,
+          "cos_randomcase": 0.7272017598152161,
+          "cos_repeat": 0.5848430395126343,
+          "cos_uppercase": 0.8176677227020264,
+          "cos_mean": 0.6282263487577439
+        },
+        {
+          "layer": 6,
+          "norm_depth": 0.5,
+          "cos_antspeak": 0.16077077388763428,
+          "cos_drop": 0.7038094997406006,
+          "cos_randomcase": 0.6033999919891357,
+          "cos_repeat": 0.48729634284973145,
+          "cos_uppercase": 0.7799676656723022,
+          "cos_mean": 0.5470488548278809
+        },
+        {
+          "layer": 7,
+          "norm_depth": 0.5833333333333334,
+          "cos_antspeak": 0.6357210278511047,
+          "cos_drop": 0.8426666259765625,
+          "cos_randomcase": 0.8252049684524536,
+          "cos_repeat": 0.7103385329246521,
+          "cos_uppercase": 0.908832311630249,
+          "cos_mean": 0.7845526933670044
+        },
+        {
+          "layer": 8,
+          "norm_depth": 0.6666666666666666,
+          "cos_antspeak": 0.5374358892440796,
+          "cos_drop": 0.8012847900390625,
+          "cos_randomcase": 0.7742237448692322,
+          "cos_repeat": 0.6430531144142151,
+          "cos_uppercase": 0.8879802227020264,
+          "cos_mean": 0.7287955522537232
+        },
+        {
+          "layer": 9,
+          "norm_depth": 0.75,
+          "cos_antspeak": 0.4371712803840637,
+          "cos_drop": 0.7378166913986206,
+          "cos_randomcase": 0.6941608190536499,
+          "cos_repeat": 0.570063054561615,
+          "cos_uppercase": 0.8449434638023376,
+          "cos_mean": 0.6568310618400574
+        },
+        {
+          "layer": 10,
+          "norm_depth": 0.8333333333333334,
+          "cos_antspeak": 0.38817158341407776,
+          "cos_drop": 0.7032522559165955,
+          "cos_randomcase": 0.6426249146461487,
+          "cos_repeat": 0.520513653755188,
+          "cos_uppercase": 0.8246025443077087,
+          "cos_mean": 0.6158329904079437
+        },
+        {
+          "layer": 11,
+          "norm_depth": 0.9166666666666666,
+          "cos_antspeak": 0.3785983622074127,
+          "cos_drop": 0.6980190873146057,
+          "cos_randomcase": 0.6359484791755676,
+          "cos_repeat": 0.5231466889381409,
+          "cos_uppercase": 0.8249693512916565,
+          "cos_mean": 0.6121363937854767
+        },
+        {
+          "layer": 12,
+          "norm_depth": 1.0,
+          "cos_antspeak": 0.124976746737957,
+          "cos_drop": 0.5565581321716309,
+          "cos_randomcase": 0.4262167811393738,
+          "cos_repeat": 0.33113768696784973,
+          "cos_uppercase": 0.684614896774292,
+          "cos_mean": 0.4247008487582207
+        }
+      ]
+    },
+    "Qwen/Qwen3-0.6B": {
+      "depth_geometry": [
+        {
+          "layer": 0,
+          "norm_depth": 0.0,
+          "twonn_id_real": 6.143002510070801,
+          "twonn_id_shuffled": 6.849932670593262,
+          "effective_rank": 119.24650573730469,
+          "anisotropy": 0.5184887647628784
+        },
+        {
+          "layer": 1,
+          "norm_depth": 0.03571428571428571,
+          "twonn_id_real": 6.294012546539307,
+          "twonn_id_shuffled": 8.292338371276855,
+          "effective_rank": 116.80186462402344,
+          "anisotropy": 0.8654610514640808
+        },
+        {
+          "layer": 2,
+          "norm_depth": 0.07142857142857142,
+          "twonn_id_real": 6.706749439239502,
+          "twonn_id_shuffled": 11.000897407531738,
+          "effective_rank": 117.12622833251953,
+          "anisotropy": 0.903760552406311
+        },
+        {
+          "layer": 3,
+          "norm_depth": 0.10714285714285714,
+          "twonn_id_real": 9.590758323669434,
+          "twonn_id_shuffled": 7.602121353149414,
+          "effective_rank": 3.1055634021759033,
+          "anisotropy": 0.9998571276664734
+        },
+        {
+          "layer": 4,
+          "norm_depth": 0.14285714285714285,
+          "twonn_id_real": 11.50413703918457,
+          "twonn_id_shuffled": 8.9674711227417,
+          "effective_rank": 3.758563280105591,
+          "anisotropy": 0.999783992767334
+        },
+        {
+          "layer": 5,
+          "norm_depth": 0.17857142857142858,
+          "twonn_id_real": 12.588472366333008,
+          "twonn_id_shuffled": 8.640274047851562,
+          "effective_rank": 4.209356784820557,
+          "anisotropy": 0.9997256994247437
+        },
+        {
+          "layer": 6,
+          "norm_depth": 0.21428571428571427,
+          "twonn_id_real": 13.470080375671387,
+          "twonn_id_shuffled": 10.072748184204102,
+          "effective_rank": 5.483611583709717,
+          "anisotropy": 0.9995702505111694
+        },
+        {
+          "layer": 7,
+          "norm_depth": 0.25,
+          "twonn_id_real": 14.918180465698242,
+          "twonn_id_shuffled": 10.355851173400879,
+          "effective_rank": 6.366830825805664,
+          "anisotropy": 0.9994567036628723
+        },
+        {
+          "layer": 8,
+          "norm_depth": 0.2857142857142857,
+          "twonn_id_real": 14.868463516235352,
+          "twonn_id_shuffled": 11.677325248718262,
+          "effective_rank": 7.161210060119629,
+          "anisotropy": 0.9993402361869812
+        },
+        {
+          "layer": 9,
+          "norm_depth": 0.32142857142857145,
+          "twonn_id_real": 15.3847017288208,
+          "twonn_id_shuffled": 12.108156204223633,
+          "effective_rank": 7.92272424697876,
+          "anisotropy": 0.9992107152938843
+        },
+        {
+          "layer": 10,
+          "norm_depth": 0.35714285714285715,
+          "twonn_id_real": 16.436616897583008,
+          "twonn_id_shuffled": 12.391294479370117,
+          "effective_rank": 9.017032623291016,
+          "anisotropy": 0.9990251660346985
+        },
+        {
+          "layer": 11,
+          "norm_depth": 0.39285714285714285,
+          "twonn_id_real": 17.6435489654541,
+          "twonn_id_shuffled": 14.322820663452148,
+          "effective_rank": 11.183064460754395,
+          "anisotropy": 0.9985925555229187
+        },
+        {
+          "layer": 12,
+          "norm_depth": 0.42857142857142855,
+          "twonn_id_real": 18.22562599182129,
+          "twonn_id_shuffled": 14.70873737335205,
+          "effective_rank": 13.138683319091797,
+          "anisotropy": 0.9981967210769653
+        },
+        {
+          "layer": 13,
+          "norm_depth": 0.4642857142857143,
+          "twonn_id_real": 18.529996871948242,
+          "twonn_id_shuffled": 15.848956108093262,
+          "effective_rank": 13.632898330688477,
+          "anisotropy": 0.9980384707450867
+        },
+        {
+          "layer": 14,
+          "norm_depth": 0.5,
+          "twonn_id_real": 20.729297637939453,
+          "twonn_id_shuffled": 16.07239532470703,
+          "effective_rank": 14.555747032165527,
+          "anisotropy": 0.9978401064872742
+        },
+        {
+          "layer": 15,
+          "norm_depth": 0.5357142857142857,
+          "twonn_id_real": 19.042938232421875,
+          "twonn_id_shuffled": 16.1053409576416,
+          "effective_rank": 15.147022247314453,
+          "anisotropy": 0.9976758360862732
+        },
+        {
+          "layer": 16,
+          "norm_depth": 0.5714285714285714,
+          "twonn_id_real": 18.884523391723633,
+          "twonn_id_shuffled": 16.939746856689453,
+          "effective_rank": 17.62030029296875,
+          "anisotropy": 0.9970303177833557
+        },
+        {
+          "layer": 17,
+          "norm_depth": 0.6071428571428571,
+          "twonn_id_real": 20.758834838867188,
+          "twonn_id_shuffled": 20.08447265625,
+          "effective_rank": 24.085100173950195,
+          "anisotropy": 0.9955499172210693
+        },
+        {
+          "layer": 18,
+          "norm_depth": 0.6428571428571429,
+          "twonn_id_real": 21.053422927856445,
+          "twonn_id_shuffled": 21.01280403137207,
+          "effective_rank": 30.691728591918945,
+          "anisotropy": 0.993751049041748
+        },
+        {
+          "layer": 19,
+          "norm_depth": 0.6785714285714286,
+          "twonn_id_real": 22.386186599731445,
+          "twonn_id_shuffled": 25.193374633789062,
+          "effective_rank": 37.89970397949219,
+          "anisotropy": 0.9915130138397217
+        },
+        {
+          "layer": 20,
+          "norm_depth": 0.7142857142857143,
+          "twonn_id_real": 21.661672592163086,
+          "twonn_id_shuffled": 25.968080520629883,
+          "effective_rank": 47.40884017944336,
+          "anisotropy": 0.9884113669395447
+        },
+        {
+          "layer": 21,
+          "norm_depth": 0.75,
+          "twonn_id_real": 21.601829528808594,
+          "twonn_id_shuffled": 25.36699867248535,
+          "effective_rank": 57.74091339111328,
+          "anisotropy": 0.9847036004066467
+        },
+        {
+          "layer": 22,
+          "norm_depth": 0.7857142857142857,
+          "twonn_id_real": 21.320728302001953,
+          "twonn_id_shuffled": 24.829362869262695,
+          "effective_rank": 66.31170654296875,
+          "anisotropy": 0.9814001321792603
+        },
+        {
+          "layer": 23,
+          "norm_depth": 0.8214285714285714,
+          "twonn_id_real": 19.978168487548828,
+          "twonn_id_shuffled": 24.108501434326172,
+          "effective_rank": 73.256591796875,
+          "anisotropy": 0.9777448773384094
+        },
+        {
+          "layer": 24,
+          "norm_depth": 0.8571428571428571,
+          "twonn_id_real": 20.091402053833008,
+          "twonn_id_shuffled": 24.573881149291992,
+          "effective_rank": 78.5450439453125,
+          "anisotropy": 0.9737327098846436
+        },
+        {
+          "layer": 25,
+          "norm_depth": 0.8928571428571429,
+          "twonn_id_real": 20.534435272216797,
+          "twonn_id_shuffled": 24.871915817260742,
+          "effective_rank": 83.89830780029297,
+          "anisotropy": 0.9733148217201233
+        },
+        {
+          "layer": 26,
+          "norm_depth": 0.9285714285714286,
+          "twonn_id_real": 20.580154418945312,
+          "twonn_id_shuffled": 25.859254837036133,
+          "effective_rank": 88.71134948730469,
+          "anisotropy": 0.972249448299408
+        },
+        {
+          "layer": 27,
+          "norm_depth": 0.9642857142857143,
+          "twonn_id_real": 19.50763702392578,
+          "twonn_id_shuffled": 25.29111099243164,
+          "effective_rank": 91.7130126953125,
+          "anisotropy": 0.9721089601516724
+        },
+        {
+          "layer": 28,
+          "norm_depth": 1.0,
+          "twonn_id_real": 6.079222679138184,
+          "twonn_id_shuffled": 18.02048683166504,
+          "effective_rank": 110.89954376220703,
+          "anisotropy": 0.8782740235328674
+        }
+      ],
+      "paws_probe": [
+        {
+          "layer_acc": 0.5266666666666666,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.0,
+          "v_info_gain_bits": 0.0,
+          "layer": 0,
+          "norm_depth": 0.0
+        },
+        {
+          "layer_acc": 0.52,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": -0.006666666666666599,
+          "v_info_gain_bits": 0.0001044127917870341,
+          "layer": 1,
+          "norm_depth": 0.03571428571428571
+        },
+        {
+          "layer_acc": 0.47333333333333333,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": -0.05333333333333329,
+          "v_info_gain_bits": -0.019626443314320997,
+          "layer": 2,
+          "norm_depth": 0.07142857142857142
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.010825966048386437,
+          "layer": 3,
+          "norm_depth": 0.10714285714285714
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.010824010542929762,
+          "layer": 4,
+          "norm_depth": 0.14285714285714285
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.010825634333014023,
+          "layer": 5,
+          "norm_depth": 0.17857142857142858
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.010823049512343318,
+          "layer": 6,
+          "norm_depth": 0.21428571428571427
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.010821976060256788,
+          "layer": 7,
+          "norm_depth": 0.25
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.010823426918989609,
+          "layer": 8,
+          "norm_depth": 0.2857142857142857
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.010823994638025325,
+          "layer": 9,
+          "norm_depth": 0.32142857142857145
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.010822137561302392,
+          "layer": 10,
+          "norm_depth": 0.35714285714285715
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.010825869902620865,
+          "layer": 11,
+          "norm_depth": 0.39285714285714285
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.01082562690880855,
+          "layer": 12,
+          "norm_depth": 0.42857142857142855
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.010834598034327935,
+          "layer": 13,
+          "norm_depth": 0.4642857142857143
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.010831297025402998,
+          "layer": 14,
+          "norm_depth": 0.5
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.01082777239093773,
+          "layer": 15,
+          "norm_depth": 0.5357142857142857
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.01107280200076648,
+          "layer": 16,
+          "norm_depth": 0.5714285714285714
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.011451955540701863,
+          "layer": 17,
+          "norm_depth": 0.6071428571428571
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.011962485966177484,
+          "layer": 18,
+          "norm_depth": 0.6428571428571429
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.00885729471071317,
+          "layer": 19,
+          "norm_depth": 0.6785714285714286
+        },
+        {
+          "layer_acc": 0.5399999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": -0.009314234979588876,
+          "layer": 20,
+          "norm_depth": 0.7142857142857143
+        },
+        {
+          "layer_acc": 0.5333333333333333,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.00666666666666671,
+          "v_info_gain_bits": -0.012206015844004825,
+          "layer": 21,
+          "norm_depth": 0.75
+        },
+        {
+          "layer_acc": 0.5333333333333333,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.00666666666666671,
+          "v_info_gain_bits": -0.010900605281408193,
+          "layer": 22,
+          "norm_depth": 0.7857142857142857
+        },
+        {
+          "layer_acc": 0.5266666666666666,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.0,
+          "v_info_gain_bits": -0.014822558993707168,
+          "layer": 23,
+          "norm_depth": 0.8214285714285714
+        },
+        {
+          "layer_acc": 0.5,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": -0.026666666666666616,
+          "v_info_gain_bits": -0.019290743404220278,
+          "layer": 24,
+          "norm_depth": 0.8571428571428571
+        },
+        {
+          "layer_acc": 0.5266666666666666,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": 0.0,
+          "v_info_gain_bits": -0.016397736822015972,
+          "layer": 25,
+          "norm_depth": 0.8928571428571429
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": -0.00666666666666671,
+          "v_info_gain_bits": -0.01213357572790288,
+          "layer": 26,
+          "norm_depth": 0.9285714285714286
+        },
+        {
+          "layer_acc": 0.4800000000000001,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": -0.04666666666666652,
+          "v_info_gain_bits": -0.01875153721004206,
+          "layer": 27,
+          "norm_depth": 0.9642857142857143
+        },
+        {
+          "layer_acc": 0.5066666666666666,
+          "baseline_acc": 0.5266666666666666,
+          "acc_gain": -0.020000000000000018,
+          "v_info_gain_bits": -0.03851960503240084,
+          "layer": 28,
+          "norm_depth": 1.0
+        }
+      ],
+      "wic_probe": [
+        {
+          "layer_acc": 0.5,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.0,
+          "v_info_gain_bits": 0.0,
+          "layer": 0,
+          "norm_depth": 0.0
+        },
+        {
+          "layer_acc": 0.5666666666666667,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.06666666666666665,
+          "v_info_gain_bits": 0.018825052432519772,
+          "layer": 1,
+          "norm_depth": 0.03571428571428571
+        },
+        {
+          "layer_acc": 0.6133333333333333,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.11333333333333329,
+          "v_info_gain_bits": 0.03241428642892117,
+          "layer": 2,
+          "norm_depth": 0.07142857142857142
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.019999999999999907,
+          "v_info_gain_bits": 0.005392957343884519,
+          "layer": 3,
+          "norm_depth": 0.10714285714285714
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.019999999999999907,
+          "v_info_gain_bits": 0.005348782896982729,
+          "layer": 4,
+          "norm_depth": 0.14285714285714285
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.019999999999999907,
+          "v_info_gain_bits": 0.005325609431974731,
+          "layer": 5,
+          "norm_depth": 0.17857142857142858
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.019999999999999907,
+          "v_info_gain_bits": 0.0053148079234320855,
+          "layer": 6,
+          "norm_depth": 0.21428571428571427
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.019999999999999907,
+          "v_info_gain_bits": 0.005308753370732844,
+          "layer": 7,
+          "norm_depth": 0.25
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.019999999999999907,
+          "v_info_gain_bits": 0.005304364493184876,
+          "layer": 8,
+          "norm_depth": 0.2857142857142857
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.019999999999999907,
+          "v_info_gain_bits": 0.005293455397919833,
+          "layer": 9,
+          "norm_depth": 0.32142857142857145
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.019999999999999907,
+          "v_info_gain_bits": 0.00525736172276956,
+          "layer": 10,
+          "norm_depth": 0.35714285714285715
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.019999999999999907,
+          "v_info_gain_bits": 0.005232706834118694,
+          "layer": 11,
+          "norm_depth": 0.39285714285714285
+        },
+        {
+          "layer_acc": 0.5133333333333333,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": 0.0031235166116072356,
+          "layer": 12,
+          "norm_depth": 0.42857142857142855
+        },
+        {
+          "layer_acc": 0.5133333333333333,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": 0.0031140455285360246,
+          "layer": 13,
+          "norm_depth": 0.4642857142857143
+        },
+        {
+          "layer_acc": 0.5133333333333333,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": 0.003123664147192362,
+          "layer": 14,
+          "norm_depth": 0.5
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.019999999999999907,
+          "v_info_gain_bits": 0.0051379717829530104,
+          "layer": 15,
+          "norm_depth": 0.5357142857142857
+        },
+        {
+          "layer_acc": 0.5133333333333333,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": 0.0031155754839266026,
+          "layer": 16,
+          "norm_depth": 0.5714285714285714
+        },
+        {
+          "layer_acc": 0.5133333333333333,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": 0.003121344188610342,
+          "layer": 17,
+          "norm_depth": 0.6071428571428571
+        },
+        {
+          "layer_acc": 0.5133333333333333,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": 0.0031081707473040953,
+          "layer": 18,
+          "norm_depth": 0.6428571428571429
+        },
+        {
+          "layer_acc": 0.5133333333333333,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": 0.0031077470363148007,
+          "layer": 19,
+          "norm_depth": 0.6785714285714286
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.019999999999999907,
+          "v_info_gain_bits": 0.00522830060773114,
+          "layer": 20,
+          "norm_depth": 0.7142857142857143
+        },
+        {
+          "layer_acc": 0.5266666666666666,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.026666666666666616,
+          "v_info_gain_bits": 0.007314414425657323,
+          "layer": 21,
+          "norm_depth": 0.75
+        },
+        {
+          "layer_acc": 0.5266666666666666,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.026666666666666616,
+          "v_info_gain_bits": 0.006697243146349075,
+          "layer": 22,
+          "norm_depth": 0.7857142857142857
+        },
+        {
+          "layer_acc": 0.5199999999999999,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.019999999999999907,
+          "v_info_gain_bits": 0.004894946018277646,
+          "layer": 23,
+          "norm_depth": 0.8214285714285714
+        },
+        {
+          "layer_acc": 0.5133333333333333,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.013333333333333308,
+          "v_info_gain_bits": 0.006221106380806885,
+          "layer": 24,
+          "norm_depth": 0.8571428571428571
+        },
+        {
+          "layer_acc": 0.5266666666666666,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.026666666666666616,
+          "v_info_gain_bits": 0.006805971799049582,
+          "layer": 25,
+          "norm_depth": 0.8928571428571429
+        },
+        {
+          "layer_acc": 0.5466666666666667,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.046666666666666745,
+          "v_info_gain_bits": 0.009067918548807263,
+          "layer": 26,
+          "norm_depth": 0.9285714285714286
+        },
+        {
+          "layer_acc": 0.56,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.06000000000000005,
+          "v_info_gain_bits": 0.007426245347438565,
+          "layer": 27,
+          "norm_depth": 0.9642857142857143
+        },
+        {
+          "layer_acc": 0.52,
+          "baseline_acc": 0.5,
+          "acc_gain": 0.020000000000000018,
+          "v_info_gain_bits": -0.020252882312459898,
+          "layer": 28,
+          "norm_depth": 1.0
+        }
+      ],
+      "perturbation_invariance": [
+        {
+          "layer": 0,
+          "norm_depth": 0.0,
+          "cos_antspeak": 0.03979696333408356,
+          "cos_drop": 0.6191835403442383,
+          "cos_randomcase": 0.22821570932865143,
+          "cos_repeat": 0.43499404191970825,
+          "cos_uppercase": 0.4106895327568054,
+          "cos_mean": 0.3465759575366974
+        },
+        {
+          "layer": 1,
+          "norm_depth": 0.03571428571428571,
+          "cos_antspeak": 0.16626182198524475,
+          "cos_drop": 0.6684520244598389,
+          "cos_randomcase": 0.3167175352573395,
+          "cos_repeat": 0.4833027124404907,
+          "cos_uppercase": 0.541276216506958,
+          "cos_mean": 0.43520206212997437
+        },
+        {
+          "layer": 2,
+          "norm_depth": 0.07142857142857142,
+          "cos_antspeak": 0.23929527401924133,
+          "cos_drop": 0.6442528367042542,
+          "cos_randomcase": 0.33419346809387207,
+          "cos_repeat": 0.46110397577285767,
+          "cos_uppercase": 0.5688198804855347,
+          "cos_mean": 0.449533087015152
+        },
+        {
+          "layer": 3,
+          "norm_depth": 0.10714285714285714,
+          "cos_antspeak": 0.8253448605537415,
+          "cos_drop": 0.8419007062911987,
+          "cos_randomcase": 0.8350598216056824,
+          "cos_repeat": 0.7888805866241455,
+          "cos_uppercase": 0.8117895722389221,
+          "cos_mean": 0.8205951094627381
+        },
+        {
+          "layer": 4,
+          "norm_depth": 0.14285714285714285,
+          "cos_antspeak": 0.8235957622528076,
+          "cos_drop": 0.8430321216583252,
+          "cos_randomcase": 0.8321818113327026,
+          "cos_repeat": 0.789437472820282,
+          "cos_uppercase": 0.8143929243087769,
+          "cos_mean": 0.8205280184745789
+        },
+        {
+          "layer": 5,
+          "norm_depth": 0.17857142857142858,
+          "cos_antspeak": 0.824127197265625,
+          "cos_drop": 0.8444610238075256,
+          "cos_randomcase": 0.8312318921089172,
+          "cos_repeat": 0.789657473564148,
+          "cos_uppercase": 0.8174766898155212,
+          "cos_mean": 0.8213908553123475
+        },
+        {
+          "layer": 6,
+          "norm_depth": 0.21428571428571427,
+          "cos_antspeak": 0.8245949149131775,
+          "cos_drop": 0.8495290279388428,
+          "cos_randomcase": 0.827823281288147,
+          "cos_repeat": 0.792765200138092,
+          "cos_uppercase": 0.8242397308349609,
+          "cos_mean": 0.823790431022644
+        },
+        {
+          "layer": 7,
+          "norm_depth": 0.25,
+          "cos_antspeak": 0.8233314752578735,
+          "cos_drop": 0.8508821725845337,
+          "cos_randomcase": 0.8262318968772888,
+          "cos_repeat": 0.7935893535614014,
+          "cos_uppercase": 0.8257978558540344,
+          "cos_mean": 0.8239665508270264
+        },
+        {
+          "layer": 8,
+          "norm_depth": 0.2857142857142857,
+          "cos_antspeak": 0.8205099701881409,
+          "cos_drop": 0.8529880046844482,
+          "cos_randomcase": 0.8256531953811646,
+          "cos_repeat": 0.7934423089027405,
+          "cos_uppercase": 0.8285214304924011,
+          "cos_mean": 0.824222981929779
+        },
+        {
+          "layer": 9,
+          "norm_depth": 0.32142857142857145,
+          "cos_antspeak": 0.8162099719047546,
+          "cos_drop": 0.8537662625312805,
+          "cos_randomcase": 0.8244755864143372,
+          "cos_repeat": 0.793097198009491,
+          "cos_uppercase": 0.8309965133666992,
+          "cos_mean": 0.8237091064453125
+        },
+        {
+          "layer": 10,
+          "norm_depth": 0.35714285714285715,
+          "cos_antspeak": 0.8148040771484375,
+          "cos_drop": 0.8571130633354187,
+          "cos_randomcase": 0.8227139115333557,
+          "cos_repeat": 0.7941212058067322,
+          "cos_uppercase": 0.8335096836090088,
+          "cos_mean": 0.8244523882865906
+        },
+        {
+          "layer": 11,
+          "norm_depth": 0.39285714285714285,
+          "cos_antspeak": 0.8057010173797607,
+          "cos_drop": 0.8606584668159485,
+          "cos_randomcase": 0.8201322555541992,
+          "cos_repeat": 0.7941972017288208,
+          "cos_uppercase": 0.8395735621452332,
+          "cos_mean": 0.8240525007247925
+        },
+        {
+          "layer": 12,
+          "norm_depth": 0.42857142857142855,
+          "cos_antspeak": 0.8009960651397705,
+          "cos_drop": 0.8665785789489746,
+          "cos_randomcase": 0.8220291137695312,
+          "cos_repeat": 0.796003520488739,
+          "cos_uppercase": 0.8440118432044983,
+          "cos_mean": 0.8259238243103028
+        },
+        {
+          "layer": 13,
+          "norm_depth": 0.4642857142857143,
+          "cos_antspeak": 0.7965283989906311,
+          "cos_drop": 0.8665883541107178,
+          "cos_randomcase": 0.8216469883918762,
+          "cos_repeat": 0.7965133190155029,
+          "cos_uppercase": 0.84405517578125,
+          "cos_mean": 0.8250664472579956
+        },
+        {
+          "layer": 14,
+          "norm_depth": 0.5,
+          "cos_antspeak": 0.7895159125328064,
+          "cos_drop": 0.8675024509429932,
+          "cos_randomcase": 0.8183006048202515,
+          "cos_repeat": 0.7948905229568481,
+          "cos_uppercase": 0.8441903591156006,
+          "cos_mean": 0.8228799700737
+        },
+        {
+          "layer": 15,
+          "norm_depth": 0.5357142857142857,
+          "cos_antspeak": 0.7905871868133545,
+          "cos_drop": 0.8683467507362366,
+          "cos_randomcase": 0.8169963955879211,
+          "cos_repeat": 0.7966278195381165,
+          "cos_uppercase": 0.8472104072570801,
+          "cos_mean": 0.8239537119865418
+        },
+        {
+          "layer": 16,
+          "norm_depth": 0.5714285714285714,
+          "cos_antspeak": 0.7817114591598511,
+          "cos_drop": 0.8689727783203125,
+          "cos_randomcase": 0.8134926557540894,
+          "cos_repeat": 0.7952495217323303,
+          "cos_uppercase": 0.8524708151817322,
+          "cos_mean": 0.8223794460296631
+        },
+        {
+          "layer": 17,
+          "norm_depth": 0.6071428571428571,
+          "cos_antspeak": 0.7685083150863647,
+          "cos_drop": 0.8768949508666992,
+          "cos_randomcase": 0.8080218434333801,
+          "cos_repeat": 0.7973883748054504,
+          "cos_uppercase": 0.8620423674583435,
+          "cos_mean": 0.8225711703300476
+        },
+        {
+          "layer": 18,
+          "norm_depth": 0.6428571428571429,
+          "cos_antspeak": 0.7444790601730347,
+          "cos_drop": 0.8799195289611816,
+          "cos_randomcase": 0.8009563088417053,
+          "cos_repeat": 0.7940824031829834,
+          "cos_uppercase": 0.8653759956359863,
+          "cos_mean": 0.8169626593589783
+        },
+        {
+          "layer": 19,
+          "norm_depth": 0.6785714285714286,
+          "cos_antspeak": 0.7154995799064636,
+          "cos_drop": 0.8766072392463684,
+          "cos_randomcase": 0.7888344526290894,
+          "cos_repeat": 0.7860175371170044,
+          "cos_uppercase": 0.8674120903015137,
+          "cos_mean": 0.8068741798400879
+        },
+        {
+          "layer": 20,
+          "norm_depth": 0.7142857142857143,
+          "cos_antspeak": 0.688612699508667,
+          "cos_drop": 0.8688482642173767,
+          "cos_randomcase": 0.7689381837844849,
+          "cos_repeat": 0.7728366851806641,
+          "cos_uppercase": 0.8678454756736755,
+          "cos_mean": 0.7934162616729736
+        },
+        {
+          "layer": 21,
+          "norm_depth": 0.75,
+          "cos_antspeak": 0.6548375487327576,
+          "cos_drop": 0.8570662140846252,
+          "cos_randomcase": 0.7472745776176453,
+          "cos_repeat": 0.7580242156982422,
+          "cos_uppercase": 0.8636837005615234,
+          "cos_mean": 0.7761772513389588
+        },
+        {
+          "layer": 22,
+          "norm_depth": 0.7857142857142857,
+          "cos_antspeak": 0.6221351027488708,
+          "cos_drop": 0.8440253734588623,
+          "cos_randomcase": 0.7213707566261292,
+          "cos_repeat": 0.7448440790176392,
+          "cos_uppercase": 0.8565952777862549,
+          "cos_mean": 0.7577941179275512
+        },
+        {
+          "layer": 23,
+          "norm_depth": 0.8214285714285714,
+          "cos_antspeak": 0.5808553099632263,
+          "cos_drop": 0.8284419775009155,
+          "cos_randomcase": 0.6828598976135254,
+          "cos_repeat": 0.7203705906867981,
+          "cos_uppercase": 0.8446441292762756,
+          "cos_mean": 0.7314343810081482
+        },
+        {
+          "layer": 24,
+          "norm_depth": 0.8571428571428571,
+          "cos_antspeak": 0.5419869422912598,
+          "cos_drop": 0.8143395185470581,
+          "cos_randomcase": 0.6537648439407349,
+          "cos_repeat": 0.7082827687263489,
+          "cos_uppercase": 0.8330983519554138,
+          "cos_mean": 0.7102944850921631
+        },
+        {
+          "layer": 25,
+          "norm_depth": 0.8928571428571429,
+          "cos_antspeak": 0.4939626455307007,
+          "cos_drop": 0.7921619415283203,
+          "cos_randomcase": 0.6109170913696289,
+          "cos_repeat": 0.6741822957992554,
+          "cos_uppercase": 0.8142890334129333,
+          "cos_mean": 0.6771026015281677
+        },
+        {
+          "layer": 26,
+          "norm_depth": 0.9285714285714286,
+          "cos_antspeak": 0.4496929347515106,
+          "cos_drop": 0.7766819000244141,
+          "cos_randomcase": 0.5744249820709229,
+          "cos_repeat": 0.6463568806648254,
+          "cos_uppercase": 0.7977209687232971,
+          "cos_mean": 0.648975533246994
+        },
+        {
+          "layer": 27,
+          "norm_depth": 0.9642857142857143,
+          "cos_antspeak": 0.3804549276828766,
+          "cos_drop": 0.7496742010116577,
+          "cos_randomcase": 0.5170192718505859,
+          "cos_repeat": 0.600228488445282,
+          "cos_uppercase": 0.7650827765464783,
+          "cos_mean": 0.6024919331073761
+        },
+        {
+          "layer": 28,
+          "norm_depth": 1.0,
+          "cos_antspeak": 0.19428354501724243,
+          "cos_drop": 0.6001173853874207,
+          "cos_randomcase": 0.29776573181152344,
+          "cos_repeat": 0.4677540957927704,
+          "cos_uppercase": 0.6180634498596191,
+          "cos_mean": 0.4355968415737152
+        }
+      ]
+    }
+  },
+  "cross_alignment": {
+    "model_a": "allenai/OLMo-2-0425-1B",
+    "model_b": "google/byt5-small",
+    "cka": [
+      [
+        0.4466303884983063,
+        0.18105334043502808,
+        0.16523054242134094,
+        0.1694728434085846,
+        0.18107910454273224,
+        0.21713711321353912,
+        0.2931298613548279,
+        0.11893213540315628,
+        0.12621335685253143,
+        0.1380566656589508,
+        0.14743565022945404,
+        0.1532713770866394,
+        0.37080150842666626
+      ],
+      [
+        0.4933554530143738,
+        0.3103127181529999,
+        0.28777384757995605,
+        0.29288896918296814,
+        0.3024815618991852,
+        0.33451563119888306,
+        0.4098326861858368,
+        0.1939745396375656,
+        0.2026340663433075,
+        0.2143782526254654,
+        0.2249065637588501,
+        0.23500612378120422,
+        0.45072370767593384
+      ],
+      [
+        0.48385512828826904,
+        0.3706657588481903,
+        0.3466629981994629,
+        0.351640909910202,
+        0.3600374758243561,
+        0.3916172683238983,
+        0.46533825993537903,
+        0.24195021390914917,
+        0.2514391839504242,
+        0.2633759677410126,
+        0.2742704153060913,
+        0.2861490547657013,
+        0.4988274574279785
+      ],
+      [
+        0.4745694696903229,
+        0.36209943890571594,
+        0.3408209979534149,
+        0.3446780741214752,
+        0.35258612036705017,
+        0.38377946615219116,
+        0.4537647068500519,
+        0.23530131578445435,
+        0.24475401639938354,
+        0.25667494535446167,
+        0.26747792959213257,
+        0.27951255440711975,
+        0.4940169155597687
+      ],
+      [
+        0.46529844403266907,
+        0.43891265988349915,
+        0.4112517237663269,
+        0.41534802317619324,
+        0.420095831155777,
+        0.4473705291748047,
+        0.5147591233253479,
+        0.28814759850502014,
+        0.2980406880378723,
+        0.3097924292087555,
+        0.32123667001724243,
+        0.3347628712654114,
+        0.5351929664611816
+      ],
+      [
+        0.4393604099750519,
+        0.4013553261756897,
+        0.3782408833503723,
+        0.3819293677806854,
+        0.3868514597415924,
+        0.4138889014720917,
+        0.4783518612384796,
+        0.25747787952423096,
+        0.2671881914138794,
+        0.27860987186431885,
+        0.28966671228408813,
+        0.3025474548339844,
+        0.5089457035064697
+      ],
+      [
+        0.4120418131351471,
+        0.4200192391872406,
+        0.3963162899017334,
+        0.40015438199043274,
+        0.40323173999786377,
+        0.426838755607605,
+        0.48636358976364136,
+        0.27605390548706055,
+        0.2856657803058624,
+        0.2965388000011444,
+        0.30766135454177856,
+        0.32057395577430725,
+        0.5106358528137207
+      ],
+      [
+        0.4072250723838806,
+        0.5020314455032349,
+        0.4739454984664917,
+        0.4786434769630432,
+        0.47882258892059326,
+        0.49912890791893005,
+        0.5537319779396057,
+        0.3253566324710846,
+        0.33575698733329773,
+        0.34610703587532043,
+        0.35746636986732483,
+        0.3729325234889984,
+        0.5483046174049377
+      ],
+      [
+        0.39860764145851135,
+        0.5517244935035706,
+        0.5235556960105896,
+        0.5285281538963318,
+        0.526218593120575,
+        0.5436379313468933,
+        0.5931391716003418,
+        0.35754910111427307,
+        0.3682897388935089,
+        0.37778139114379883,
+        0.3890799582004547,
+        0.4063169062137604,
+        0.5623923540115356
+      ],
+      [
+        0.39355647563934326,
+        0.5481123328208923,
+        0.5192020535469055,
+        0.5244848132133484,
+        0.5231341123580933,
+        0.5397323966026306,
+        0.5907252430915833,
+        0.3626634180545807,
+        0.3729589283466339,
+        0.38218265771865845,
+        0.3934764266014099,
+        0.41006019711494446,
+        0.5658666491508484
+      ],
+      [
+        0.3944071829319,
+        0.5724638104438782,
+        0.540890634059906,
+        0.5461744070053101,
+        0.5438836812973022,
+        0.5597947835922241,
+        0.6097924113273621,
+        0.3784543573856354,
+        0.3893182575702667,
+        0.3983774483203888,
+        0.40959009528160095,
+        0.4266811013221741,
+        0.5793730020523071
+      ],
+      [
+        0.40480828285217285,
+        0.5376132726669312,
+        0.5075802803039551,
+        0.5131480693817139,
+        0.5121874809265137,
+        0.5312482118606567,
+        0.5825127363204956,
+        0.3583715856075287,
+        0.3695980906486511,
+        0.3793177604675293,
+        0.38993629813194275,
+        0.40596240758895874,
+        0.5659146308898926
+      ],
+      [
+        0.4004858434200287,
+        0.46083584427833557,
+        0.43757006525993347,
+        0.4427238702774048,
+        0.4450744390487671,
+        0.4696744382381439,
+        0.5247406959533691,
+        0.31617408990859985,
+        0.32724234461784363,
+        0.3380914628505707,
+        0.3483816087245941,
+        0.3622795045375824,
+        0.5396816730499268
+      ],
+      [
+        0.3835276961326599,
+        0.3499123752117157,
+        0.3338947594165802,
+        0.3381829559803009,
+        0.34420251846313477,
+        0.37211233377456665,
+        0.43043944239616394,
+        0.242851123213768,
+        0.25280651450157166,
+        0.2643088400363922,
+        0.27388203144073486,
+        0.2847583293914795,
+        0.47939592599868774
+      ],
+      [
+        0.3723684549331665,
+        0.2790057063102722,
+        0.2656770348548889,
+        0.2694460451602936,
+        0.2776333689689636,
+        0.30751514434814453,
+        0.36934012174606323,
+        0.19687499105930328,
+        0.2058020830154419,
+        0.21786758303642273,
+        0.2273942083120346,
+        0.23598334193229675,
+        0.4397317171096802
+      ],
+      [
+        0.3576747179031372,
+        0.24605104327201843,
+        0.23530563712120056,
+        0.23809510469436646,
+        0.24638646841049194,
+        0.27592939138412476,
+        0.3361707627773285,
+        0.17677822709083557,
+        0.18524809181690216,
+        0.19723179936408997,
+        0.20636790990829468,
+        0.21409432590007782,
+        0.4144275188446045
+      ],
+      [
+        0.32902440428733826,
+        0.21652767062187195,
+        0.20344530045986176,
+        0.20672264695167542,
+        0.21637588739395142,
+        0.2438524216413498,
+        0.30536386370658875,
+        0.1669759303331375,
+        0.17325690388679504,
+        0.18469907343387604,
+        0.19328612089157104,
+        0.19959776103496552,
+        0.37544485926628113
+      ]
+    ],
+    "procrustes": [
+      [
+        0.5420424342155457,
+        0.44602030515670776,
+        0.4387766122817993,
+        0.4683200418949127,
+        0.5038527846336365,
+        0.5975032448768616,
+        0.7078180313110352,
+        0.30518341064453125,
+        0.36663055419921875,
+        0.4470413029193878,
+        0.48867547512054443,
+        0.5065653920173645,
+        0.7633020281791687
+      ],
+      [
+        0.5605851411819458,
+        0.49787232279777527,
+        0.488386869430542,
+        0.5168367624282837,
+        0.548335611820221,
+        0.6351494193077087,
+        0.7390750050544739,
+        0.34359607100486755,
+        0.40472447872161865,
+        0.4831189811229706,
+        0.5243132710456848,
+        0.5430436730384827,
+        0.7846998572349548
+      ],
+      [
+        0.5591816306114197,
+        0.5157656073570251,
+        0.5072410106658936,
+        0.5350770950317383,
+        0.5653577446937561,
+        0.6503340005874634,
+        0.7523535490036011,
+        0.3637905716896057,
+        0.42493247985839844,
+        0.503122866153717,
+        0.5439044833183289,
+        0.5628700256347656,
+        0.7979783415794373
+      ],
+      [
+        0.5587130784988403,
+        0.5154799222946167,
+        0.5067763924598694,
+        0.5338502526283264,
+        0.5640848875045776,
+        0.6475558876991272,
+        0.7490831613540649,
+        0.3642640709877014,
+        0.4255129396915436,
+        0.5040099024772644,
+        0.5448686480522156,
+        0.5637770295143127,
+        0.7979843020439148
+      ],
+      [
+        0.5578309297561646,
+        0.5371090769767761,
+        0.528186023235321,
+        0.5547001361846924,
+        0.5829392075538635,
+        0.6633604168891907,
+        0.761705756187439,
+        0.38660815358161926,
+        0.44719284772872925,
+        0.5242741107940674,
+        0.5645016431808472,
+        0.5831204652786255,
+        0.8074206709861755
+      ],
+      [
+        0.5505528450012207,
+        0.5271950364112854,
+        0.5191403031349182,
+        0.5453511476516724,
+        0.5744011402130127,
+        0.6537789106369019,
+        0.751806378364563,
+        0.3780573904514313,
+        0.4388100206851959,
+        0.5162131190299988,
+        0.5564123392105103,
+        0.5747092366218567,
+        0.7997103333473206
+      ],
+      [
+        0.5440594553947449,
+        0.5340917706489563,
+        0.5255749225616455,
+        0.5509214401245117,
+        0.5781235098838806,
+        0.653339684009552,
+        0.7482913136482239,
+        0.3876236081123352,
+        0.44700416922569275,
+        0.5228908061981201,
+        0.5621516704559326,
+        0.5800797939300537,
+        0.7950229048728943
+      ],
+      [
+        0.545893669128418,
+        0.5599109530448914,
+        0.5508702397346497,
+        0.5756061673164368,
+        0.6000734567642212,
+        0.6705893278121948,
+        0.7603696584701538,
+        0.4090634882450104,
+        0.4673404395580292,
+        0.5407264828681946,
+        0.578935980796814,
+        0.597196102142334,
+        0.8001364469528198
+      ],
+      [
+        0.5467402935028076,
+        0.578726589679718,
+        0.5699078440666199,
+        0.5938581824302673,
+        0.6155593991279602,
+        0.6820909976959229,
+        0.7679665684700012,
+        0.42646628618240356,
+        0.48357853293418884,
+        0.5545914173126221,
+        0.5917792320251465,
+        0.6100305914878845,
+        0.8017794489860535
+      ],
+      [
+        0.5423814058303833,
+        0.5747367143630981,
+        0.5658476948738098,
+        0.589760959148407,
+        0.6122826933860779,
+        0.678473949432373,
+        0.7656168937683105,
+        0.42577141523361206,
+        0.48274168372154236,
+        0.5538333654403687,
+        0.5909513831138611,
+        0.6089091897010803,
+        0.8013428449630737
+      ],
+      [
+        0.5456340312957764,
+        0.5837997794151306,
+        0.5738945007324219,
+        0.5974574685096741,
+        0.6189525723457336,
+        0.6839194893836975,
+        0.7697436213493347,
+        0.43366044759750366,
+        0.4904852509498596,
+        0.5607069134712219,
+        0.5972986817359924,
+        0.6152198314666748,
+        0.8038631081581116
+      ],
+      [
+        0.5521067380905151,
+        0.5780227780342102,
+        0.5671514272689819,
+        0.5909347534179688,
+        0.6131046414375305,
+        0.679622232913971,
+        0.7670571208000183,
+        0.42832234501838684,
+        0.4856731593608856,
+        0.5565322637557983,
+        0.5930975079536438,
+        0.6110001802444458,
+        0.8024101257324219
+      ],
+      [
+        0.545415461063385,
+        0.550689160823822,
+        0.5409820079803467,
+        0.5650710463523865,
+        0.5902441740036011,
+        0.6607167720794678,
+        0.7524011731147766,
+        0.40747618675231934,
+        0.4656009376049042,
+        0.538206934928894,
+        0.575643002986908,
+        0.5934391021728516,
+        0.7949191927909851
+      ],
+      [
+        0.5372165441513062,
+        0.514224112033844,
+        0.5049097537994385,
+        0.5289065837860107,
+        0.5572580099105835,
+        0.6319724321365356,
+        0.7275975942611694,
+        0.37567710876464844,
+        0.4338800311088562,
+        0.5083498954772949,
+        0.5467546582221985,
+        0.5643583536148071,
+        0.7780240774154663
+      ],
+      [
+        0.5248692035675049,
+        0.483661025762558,
+        0.4753321409225464,
+        0.4998580813407898,
+        0.5306825637817383,
+        0.609901487827301,
+        0.7103257179260254,
+        0.3501124978065491,
+        0.4087451994419098,
+        0.48518887162208557,
+        0.5247523188591003,
+        0.5422471165657043,
+        0.7683672904968262
+      ],
+      [
+        0.520006000995636,
+        0.4716704785823822,
+        0.46331870555877686,
+        0.4870017468929291,
+        0.5178431868553162,
+        0.5968005657196045,
+        0.6972891688346863,
+        0.3411875367164612,
+        0.3992520570755005,
+        0.47554323077201843,
+        0.5149524807929993,
+        0.532254695892334,
+        0.7581449747085571
+      ],
+      [
+        0.5147218108177185,
+        0.4605293273925781,
+        0.44927793741226196,
+        0.47280675172805786,
+        0.5042273998260498,
+        0.5816169381141663,
+        0.6815412044525146,
+        0.3390143811702728,
+        0.39478883147239685,
+        0.46893706917762756,
+        0.5068055987358093,
+        0.5233038067817688,
+        0.7377727031707764
+      ]
+    ],
+    "mutual_knn": [
+      [
+        0.2706666666666667,
+        0.19666666666666666,
+        0.1753333333333333,
+        0.16466666666666668,
+        0.15466666666666667,
+        0.16133333333333333,
+        0.19666666666666666,
+        0.15333333333333332,
+        0.14933333333333332,
+        0.15199999999999997,
+        0.15133333333333332,
+        0.15933333333333333,
+        0.21533333333333335
+      ],
+      [
+        0.2866666666666667,
+        0.24533333333333338,
+        0.22133333333333335,
+        0.20733333333333337,
+        0.18933333333333333,
+        0.1913333333333333,
+        0.23333333333333334,
+        0.19,
+        0.18333333333333332,
+        0.18266666666666664,
+        0.19066666666666668,
+        0.20200000000000004,
+        0.26
+      ],
+      [
+        0.2786666666666667,
+        0.2526666666666667,
+        0.2346666666666667,
+        0.22,
+        0.19933333333333336,
+        0.21000000000000002,
+        0.25066666666666665,
+        0.20200000000000004,
+        0.20266666666666672,
+        0.206,
+        0.21266666666666667,
+        0.22066666666666668,
+        0.286
+      ],
+      [
+        0.266,
+        0.23600000000000004,
+        0.21266666666666667,
+        0.20666666666666672,
+        0.194,
+        0.2006666666666667,
+        0.2426666666666667,
+        0.18666666666666668,
+        0.18666666666666668,
+        0.19466666666666665,
+        0.198,
+        0.20533333333333334,
+        0.2753333333333333
+      ],
+      [
+        0.25733333333333336,
+        0.24666666666666667,
+        0.22933333333333336,
+        0.22733333333333333,
+        0.20933333333333332,
+        0.21933333333333338,
+        0.25733333333333336,
+        0.2126666666666667,
+        0.21400000000000005,
+        0.22266666666666665,
+        0.2266666666666667,
+        0.2346666666666667,
+        0.2993333333333334
+      ],
+      [
+        0.23800000000000002,
+        0.23066666666666663,
+        0.21133333333333335,
+        0.20933333333333334,
+        0.194,
+        0.2066666666666667,
+        0.25133333333333335,
+        0.19933333333333333,
+        0.20666666666666667,
+        0.21066666666666667,
+        0.21933333333333338,
+        0.23133333333333336,
+        0.294
+      ],
+      [
+        0.23399999999999996,
+        0.2386666666666667,
+        0.224,
+        0.22133333333333335,
+        0.20666666666666667,
+        0.21733333333333335,
+        0.2573333333333333,
+        0.21333333333333335,
+        0.22200000000000003,
+        0.22466666666666668,
+        0.2386666666666667,
+        0.24800000000000003,
+        0.3006666666666667
+      ],
+      [
+        0.23266666666666666,
+        0.25866666666666677,
+        0.252,
+        0.24733333333333335,
+        0.23266666666666672,
+        0.24066666666666664,
+        0.282,
+        0.23133333333333336,
+        0.24000000000000005,
+        0.24133333333333334,
+        0.25600000000000006,
+        0.26,
+        0.31600000000000006
+      ],
+      [
+        0.224,
+        0.266,
+        0.25533333333333336,
+        0.25333333333333335,
+        0.24333333333333335,
+        0.24333333333333335,
+        0.2886666666666666,
+        0.2386666666666667,
+        0.24600000000000002,
+        0.25,
+        0.26533333333333337,
+        0.27066666666666667,
+        0.3233333333333333
+      ],
+      [
+        0.22333333333333333,
+        0.266,
+        0.25600000000000006,
+        0.2486666666666667,
+        0.23666666666666666,
+        0.242,
+        0.2846666666666667,
+        0.23933333333333337,
+        0.2426666666666667,
+        0.24733333333333335,
+        0.26199999999999996,
+        0.26599999999999996,
+        0.31933333333333336
+      ],
+      [
+        0.22666666666666666,
+        0.27133333333333337,
+        0.264,
+        0.25866666666666666,
+        0.24399999999999997,
+        0.2466666666666667,
+        0.29066666666666674,
+        0.24866666666666665,
+        0.24666666666666667,
+        0.25400000000000006,
+        0.26666666666666666,
+        0.2693333333333333,
+        0.31933333333333336
+      ],
+      [
+        0.23133333333333336,
+        0.26200000000000007,
+        0.2526666666666667,
+        0.24800000000000003,
+        0.23666666666666666,
+        0.23800000000000002,
+        0.2866666666666667,
+        0.22933333333333336,
+        0.23600000000000004,
+        0.24600000000000002,
+        0.2573333333333334,
+        0.26399999999999996,
+        0.32
+      ],
+      [
+        0.24400000000000002,
+        0.25133333333333335,
+        0.23933333333333337,
+        0.2333333333333334,
+        0.21933333333333338,
+        0.22466666666666668,
+        0.2733333333333333,
+        0.21466666666666667,
+        0.22200000000000003,
+        0.22933333333333336,
+        0.23666666666666666,
+        0.24666666666666667,
+        0.302
+      ],
+      [
+        0.23333333333333334,
+        0.21666666666666667,
+        0.2086666666666667,
+        0.20733333333333337,
+        0.20533333333333337,
+        0.21066666666666667,
+        0.25333333333333335,
+        0.19600000000000006,
+        0.2006666666666667,
+        0.20933333333333332,
+        0.21533333333333335,
+        0.22066666666666668,
+        0.2806666666666666
+      ],
+      [
+        0.22266666666666665,
+        0.19266666666666665,
+        0.18533333333333335,
+        0.18533333333333335,
+        0.17733333333333334,
+        0.18666666666666668,
+        0.2253333333333333,
+        0.17800000000000002,
+        0.17866666666666664,
+        0.186,
+        0.19533333333333336,
+        0.2033333333333333,
+        0.25933333333333336
+      ],
+      [
+        0.21666666666666667,
+        0.17933333333333332,
+        0.17533333333333334,
+        0.17200000000000001,
+        0.16466666666666668,
+        0.17333333333333334,
+        0.20800000000000005,
+        0.17,
+        0.174,
+        0.18266666666666664,
+        0.18800000000000003,
+        0.19733333333333333,
+        0.24933333333333332
+      ],
+      [
+        0.21,
+        0.1626666666666667,
+        0.1706666666666667,
+        0.16533333333333333,
+        0.15733333333333335,
+        0.16733333333333333,
+        0.20200000000000004,
+        0.158,
+        0.16466666666666666,
+        0.16933333333333334,
+        0.17933333333333332,
+        0.18133333333333332,
+        0.23199999999999998
+      ]
+    ]
+  }
+}

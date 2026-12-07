@@ -1,7 +1,7 @@
 # data: walkthroughs
 
 ## data-stream-and-diagnostics-trace: Byte-matched FineWeb-Edu stream and diagnostic splits on L4 GPU
-- commit: 0072ffd
+- commit: d945a90
 - source: Colab L4 run of `notebooks/01_setup_and_data.ipynb` (`STREAM_BYTES=5000000 MAX_EVAL_ROWS=500`), `.cache/data/manifest.json`
 - code: src/data/prepare_streams.py, scripts/data/prepare_streams.sh, notebooks/01_setup_and_data.ipynb
 

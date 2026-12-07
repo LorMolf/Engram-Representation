@@ -1,41 +1,71 @@
 # Engram-Representation
 
-Representation analysis and H-Net-guided $n$-gram lookup table optimization across **both token-level and byte-level** language models, targeting **both table RAM and lookup bandwidth** on existing open-weight models.
+Representation analysis and **H-Net-guided hashed $n$-gram (Engram) lookup table optimization** across **both token-level and byte-level** open-weight language models, targeting **both table RAM and lookup bandwidth** while keeping base LLM backbones strictly frozen.
 
-## Core Design Principle
-Official baseline implementations and configs are **never rewritten** — all 19 verified upstream repositories (H-Net, BLT, Bolmo, ConceptMoE, DeepSeek Engram, Chorus, FactorEngram, Low-Bit N-Gram, X-GRAM, Lngram, MoME, SCONE, STEM, and all evaluation suites) are cloned verbatim at pinned commits into `third_party/` via `scripts/setup/fetch_baselines.sh`. Our own `src/` holds only the byte-matched data pipeline, the thin H-Net-to-Engram bridge, and the unified RAM/bandwidth profiler.
+![Vanilla Qwen4 Layer-2 Engram & 4-Lane Hyper-Connection Architecture](results/figures/qwen4_engram_architecture.svg)
+
+## Verified Live Findings (Read First)
+
+All numbers below come directly from saved raw JSON outputs in [results/](results/README.md) with full plots and plain-English explanations:
+
+1. **Token-Level Gated Engram — Official `Qwen/Qwen4-35B-A3B-FP8`** (40L, `20.5B` Layer-2 bigram+trigram FP8 table; full report: [results/qwen4_engram_findings.md](results/qwen4_engram_findings.md)):
+   - **Strong load-bearing memory with sparse context-gated access:** Disabling the 20.5B table degrades FineWeb-Edu UTF-8 BPB from **`0.7123` → `1.4164`** (`+0.7041`), yet the trained 4-stream gate averages just `0.0257` across 15,018 tokens while injecting `22.3%` of the hidden-state norm. Hyper-Connection Stream 0 stays near zero (`0.0005`) while Stream 1 carries `133×` more gate mass (`0.0613`).
+   - **Early isotropy & corruption resilience:** Layer-2 Engram collapses global anisotropy from `0.953` (L2) to `0.744` (L10) vs. `0.921` OFF, and nearly doubles 5-corruption Noisy HellaSwag clean-vs-noisy stability (`0.614` ON vs. `0.343` OFF at L20).
+   - **H-Net boundary alignment:** Unsupervised H-Net cosine boundaries correlate monotonically with the trained Qwen4 gate (`r = +0.297`, `rho = +0.339`, rising across all 10 deciles from `0.0156` to `0.0301`). Zero-shot `hnet_top50` retains `69.1%` of BPB gain and exceeds full `on` on PAWS (`0.681 / +0.071` vs. `0.669 / +0.052`) and WiC (`0.656 / +0.057` vs. `0.637 / +0.049`).
+
+2. **Byte-Level Un-Gated 6-Order Engram — Official Meta `facebook/blt-1b`** (`1.0B` backbone + `3.072B` across 6 byte hash tables $n \in \{3..8\}$, `6.14 GB` BF16; full report: [results/blt_1b_engram_findings.md](results/blt_1b_engram_findings.md)):
+   - **Extreme bit-width compressibility is universal:** `INT4` (`1.54 GB` = 4× smaller) adds only `+0.0020` FineWeb EN BPB (`0.8209 → 0.8229`) and matches full BF16 **to 3 decimal places on 5-task downstream accuracy (`49.2%` vs. `49.2%`, ARC `+1.0 pt`)**. Even `INT2` (`0.77 GB` = 8× smaller) adds just `+0.0144` EN BPB (`0.8353`) and edges out BF16 on GSM8K (`0.8511` vs. `0.8529`). Disabling all 6 tables collapses 5-task accuracy by `-16.8 pts` (`49.2% → 32.4%`).
+   - **Script-dependent byte n-gram order physics ($n=3\dots 8$):** In Chinese (`3 bytes/Hanzi`), the single `n=3` table (`1.02 GB`) recovers **`76.2%`** of all 6-table gain (`4.212 → 2.155`); in Python code, `n <= 4` recovers **`89.8%`** (`3.233 → 0.915`); across EN/ZH/Code, `n <= 6` recovers **`97.7%–99.4%`**, leaving $n \in \{7, 8\}$ (`33%` of table RAM/bandwidth) worth `< 0.069` BPB.
+   - **Gating governs sparse skipping & scripts expose delimiter failure:** Unlike gated `Qwen4`, BLT sums byte hashes un-gated at Layer 0, so zero-shot 25% byte skipping raises BPB to `2.56–2.92` (though forward-fill rescues `-0.49` to `-0.68` BPB over zeroing). On Chinese (no ASCII spaces), `SpaceByte` collapses to `4.25` BPB / `51.0%` XWinograd-ZH, whereas dynamic `BLT Patch EMA+INT4` holds `2.59` BPB / **`59.0%`** XWinograd-ZH (`98.3%` of full `60.0%`).
+
+3. **3-Model Baseline Audit & Efficiency Profile** (`OLMo-2-0425-1B`, `byt5-small`, `Qwen3-0.6B`; full report: [results/baseline_diagnostics_report.md](results/baseline_diagnostics_report.md)).
 
 ## Repository Layout
 
+Every folder contains a plain `README.md`. Plans, decisions, and live walkthroughs live in `scripts/<topic>/` (`repo-ledger`; see root [TODO.md](TODO.md)).
+
 | Folder | Purpose |
 | :--- | :--- |
-| [docs/](docs/README.md) | Literature grounding report, operational data/baselines specification, and 95-entry verified `references.bib`. |
-| [third_party/](third_party/README.md) | Pinned manifest (`baselines.json`) of 19 verified upstream baseline and evaluation repositories. |
-| [src/setup/](src/setup/README.md) | Pinned upstream baseline repository fetcher (`fetch_baselines.py`). |
-| [src/data/](src/data/README.md) | Byte-matched UTF-8 stream builder and off-the-shelf diagnostic dataset exporter (`prepare_streams.py`). |
+| [results/](results/README.md) | Verified raw JSON outputs, 11 diagnostic PNG/SVG figures, and plain-English findings reports. |
+| [src/evaluation/](src/evaluation/README.md) | Multi-model Engram adapters, causal H-Net routing/dechunking/quantization, frozen-backbone adapter distillation, representation audits, and plotting modules. |
+| [scripts/evaluation/](scripts/evaluation/README.md) | Thin bash launchers mirroring `src/evaluation/` (one command per script, configured via environment variables) plus topic `TODO.md` and `WALKTHROUGH.md`. |
 | [src/memory/](src/memory/README.md) | Thin H-Net / ConceptMoE boundary-gating bridge over verbatim upstream Engram (`hnet_engram_bridge.py`). |
-| [src/evaluation/](src/evaluation/README.md) | Standardized RAM and lookup-bandwidth profiler (`profile_efficiency.py`). |
-| [scripts/](scripts/README.md) | Thin bash launchers mirroring `src/` (`scripts/setup/`, `scripts/data/`, `scripts/evaluation/`). |
-| [notebooks/](notebooks/README.md) | Five focused single-GPU Colab notebooks (`01_setup_and_data` through `05_representation_metrics_and_plots`) with `%%writefile` cells syncing straight into `src/`. |
-| [tests/](tests/README.md) | Unit tests verifying upstream bridge imports, rate-matched controls, and efficiency math. |
+| [src/data/](src/data/README.md) | Byte-matched FineWeb-Edu UTF-8 stream builder and off-the-shelf diagnostic split exporter (`prepare_streams.py`). |
+| [src/setup/](src/setup/README.md) | Pinned upstream baseline repository fetcher (`fetch_baselines.py`). |
+| [third_party/](third_party/README.md) | Pinned manifest (`baselines.json`) of 19 verified upstream repositories cloned verbatim (never rewritten). |
+| [notebooks/](notebooks/README.md) | Eight stage-by-stage single-GPU Colab notebooks (`01` through `08`). |
+| [docs/](docs/README.md) | Literature grounding report, operational data/baselines specification, and verified `references.bib`. |
+| [tests/](tests/README.md) | Unit tests for the upstream bridge and all four Engram model adapters + frozen-backbone distillation. |
 
-## Quickstart (Single Colab A100 or Local GPU)
+## Quickstart & Multi-Model Cluster Launchers
 
 ```bash
-# 1. Install package and dependencies with uv
+# 1. Install dependencies & clone pinned upstream baseline repos verbatim
 uv pip install --system -e ".[dev,eval]"
-
-# 2. Clone pinned upstream baseline repos & configs verbatim (groups: core, compression, eval, or all)
 BASELINE_GROUPS=core bash scripts/setup/fetch_baselines.sh
 
-# 3. Run unit tests
-pytest -q
+# 2. Verify unit tests
+PYTHONPATH=src pytest -v
 
-# 4. Prepare byte-matched FineWeb-Edu stream and off-the-shelf diagnostic splits
+# 3. Prepare byte-matched FineWeb-Edu stream and off-the-shelf diagnostic splits
 STREAM_BYTES=5000000 MAX_EVAL_ROWS=500 bash scripts/data/prepare_streams.sh
 
-# 5. Profile token-level and byte-level RAM + lookup bandwidth on GPU
-DEVICE=cuda bash scripts/evaluation/profile_efficiency.sh
-```
+# 4. Run official Engram model audits (single GPU or multi-GPU cluster)
+# 4a. Official Qwen4-35B-A3B-FP8 (Layer-2 20.5B Engram: 22-mode suite + concept clustering + 6-task downstream)
+GPU_LAYERS=40 CPU_LAYERS=0 BATCH_SIZE=16 bash scripts/evaluation/audit_qwen4_reviewer_suite.sh
+bash scripts/evaluation/plot_qwen4_reviewer_suite.sh
 
-For interactive Colab A100 iteration, run the stage notebooks in [notebooks/](notebooks/README.md) (`01_setup_and_data.ipynb` → `04_efficiency_profiling.ipynb`) via `colab exec -s engram-a100 -f notebooks/01_setup_and_data.ipynb`.
+# 4b. Frozen-backbone Layer-2 Engram + H-Net adapter distillation (0 backbone weights modified)
+GPU_LAYERS=40 CPU_LAYERS=0 BATCH_SIZE=16 bash scripts/evaluation/train_engram_hnet_adapter.sh
+bash scripts/evaluation/plot_engram_adapter_and_clustering.sh
+
+# 4c. Official Meta BLT-1B / BLT-7B (6-order byte hash Engram, n=3..8)
+MODEL_ID=facebook/blt-1b BATCH_SIZE=4 bash scripts/evaluation/audit_blt_engram.sh
+bash scripts/evaluation/plot_blt_engram.sh
+
+# 4d. Multi-GPU Cluster: Qwen3.8-Flash-Next-FP8 (48L, 51.2B CPU-pinned Engram LUT)
+bash scripts/evaluation/audit_qwen38_flash_next.sh
+
+# 4e. Multi-GPU Cluster: DeepSeek-V4.1-Flash (40L, Layers 1 & 14 dual 196.6B Engram)
+bash scripts/evaluation/audit_deepseek_v41_engram.sh
+```
