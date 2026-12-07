@@ -30,7 +30,7 @@ Every value below is copied from the live NVIDIA L4 (23 GB VRAM) execution.
   4. Cross-model alignment (`OLMo-2-0425-1B` vs `byt5-small`) exhibits high Orthogonal Procrustes (max `0.807`) alongside low Local Mutual k-NN (mean `0.226`, max `0.323`), confirming that global linear alignment masks local neighborhood divergence between token-level and byte-level manifolds.
 
 ## qwen4-official-engram-audit: Live trace of official Qwen/Qwen4-35B-A3B-FP8 20.5B Layer-2 Engram causal audit
-- commit: 048bdf4
+- commit: ca49627
 - source: Colab G4 (NVIDIA RTX PRO 6000 Blackwell, 102 GB VRAM, CC 12.0, 176 GiB RAM) run of `audit_qwen4_engram.sh` and `plot_qwen4_engram.sh`, `.cache/runs/qwen4_engram/qwen4_engram_audit.json`
 - code: src/evaluation/audit_qwen4_engram.py, src/evaluation/plot_qwen4_engram.py, scripts/evaluation/audit_qwen4_engram.sh, scripts/evaluation/plot_qwen4_engram.sh, notebooks/06_qwen4_engram_audit.ipynb
 
