@@ -305,6 +305,12 @@ class OfficialHNetPLEHook:
         return out
 
 
+class _StopAfterLayer2(Exception):
+    """
+    Early-exit sentinel raised right after Layer-2 PLE capture so deeper offloaded layers are skipped.
+    """
+
+
 class _TeacherCaptureHook:
     """
     Captures Layer-2 PLE inputs, full FP8 embeddings, and un-chunked PLE outputs for `--objective layer_recon`.
@@ -326,7 +332,7 @@ class _TeacherCaptureHook:
             "teacher": out.detach().to(dtype=torch.bfloat16, device="cpu"),
             "mask": valid_mask.detach().cpu(),
         })
-        return out
+        raise _StopAfterLayer2()
 
 
 def _configure_trainable_params(
@@ -489,11 +495,14 @@ def capture_layer2_recon_batches(model, tokenizer, ple: nn.Module, texts: list[s
         chunk = texts[start : start + batch_size]
         enc = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=TRAIN_MAX_TOKENS)
         with torch.no_grad():
-            model.model.language_model(
-                input_ids=enc["input_ids"].to(in_dev),
-                attention_mask=enc["attention_mask"].to(in_dev),
-                use_cache=False,
-            )
+            try:
+                model.model.language_model(
+                    input_ids=enc["input_ids"].to(in_dev),
+                    attention_mask=enc["attention_mask"].to(in_dev),
+                    use_cache=False,
+                )
+            except _StopAfterLayer2:
+                pass
     ple.forward = orig_fwd
     return cap.batches
 
@@ -642,77 +651,107 @@ class OfficialHNetExperiment:
             "concept_clustering": clustering,
         }
 
-    def run_variant(self, compression_ratio: float, fixed_stride: int | None, ckpt_name: str | None) -> tuple[dict, dict]:
+    def run_variant(
+        self,
+        compression_ratio: float,
+        fixed_stride: int | None,
+        ckpt_name: str | None,
+        scope: str,
+    ) -> tuple[dict, dict]:
         """
         Train one official H-Net (or stride control) variant from a clean PLE snapshot and evaluate it.
         """
         restore_engram_projections(self.ple, self.ple_snapshot)
         module = OfficialHNetQwenEngram(int(self.ple.hidden_size), int(self.ple.hc_count), self.args.bits, fixed_stride).to(self.ple_dev)
 
-        if fixed_stride is not None and self.args.train_scope == "router":
-            train_stats = {"objective": self.args.objective, "train_scope": self.args.train_scope, "compression_ratio": float(compression_ratio), "trainable_params": 0}
+        if fixed_stride is not None and scope == "router":
+            train_stats = {"objective": self.args.objective, "train_scope": scope, "compression_ratio": float(compression_ratio), "trainable_params": 0}
         elif self.args.objective == "lm":
             train_stats = train_official_hnet_lm(
                 self.model, self.tokenizer, self.ple, module, self.train_texts, compression_ratio,
-                self.args.train_scope, self.args.steps, self.args.train_batch_size, self.args.lr, self.args.ratio_alpha,
+                scope, self.args.steps, self.args.train_batch_size, self.args.lr, self.args.ratio_alpha,
             )
         else:
             assert self.cached_batches is not None
             train_stats = train_official_hnet_layer_recon(
                 self.ple, module, self.cached_batches, self.ple_dev, compression_ratio,
-                self.args.train_scope, self.args.steps, self.args.lr, self.args.ratio_alpha,
+                scope, self.args.steps, self.args.lr, self.args.ratio_alpha,
             )
 
         if ckpt_name is not None and fixed_stride is None:
             torch.save(module.routing_module.state_dict(), self.args.out_dir / ckpt_name)
         return train_stats, self.evaluate_condition(OfficialHNetPLEHook(self.ple, module))
 
+    def _variant_plan(self) -> list[tuple[str, float, int | None, str | None, str]]:
+        """
+        Build the ordered `(name, N, fixed_stride, ckpt_name, train_scope)` schedule.
+        """
+        plan: list[tuple[str, float, int | None, str | None, str]] = []
+        if self.args.train_scope in ("router", "both"):
+            plan.extend([
+                ("hnet_n4_router_int4", 4.0, None, "hnet_router_n4.pt", "router"),
+                ("hnet_n2_router_int4", 2.0, None, "hnet_router_n2.pt", "router"),
+                ("fixed_stride_n4_router_int4", 4.0, 4, None, "router"),
+            ])
+        if self.args.train_scope in ("router+engram", "both"):
+            plan.extend([
+                ("hnet_n4_int4", 4.0, None, "hnet_router_n4_engram.pt", "router+engram"),
+                ("hnet_n2_int4", 2.0, None, "hnet_router_n2_engram.pt", "router+engram"),
+                ("fixed_stride_n4_int4", 4.0, 4, None, "router+engram"),
+            ])
+        return plan
+
+    def _save_progress(self, out_path: Path, training_summary: dict, results: dict, t0: float) -> None:
+        """
+        Persist progressive training and evaluation results after each finished condition.
+        """
+        payload = {
+            "model_id": self.args.model_id,
+            "backbone_weights_trained": 0,
+            "objective": self.args.objective,
+            "train_scope": self.args.train_scope,
+            "bits": self.args.bits,
+            "ratio_alpha": self.args.ratio_alpha,
+            "train_docs": len(self.train_texts),
+            "training_summary": training_summary,
+            "results": results,
+            "elapsed_seconds": time.time() - t0,
+        }
+        out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
     def run(self) -> Path:
         """
-        Execute ON, OFF, official H-Net (`N=4`, `N=2`), and fixed-stride-4 control, then save JSON.
+        Execute official H-Net (`N=4`, `N=2`), fixed-stride-4 controls, plus ON and OFF baselines.
         """
         t0 = time.time()
-        results = {
-            "on": self.evaluate_condition(self.ctrl, ModeSpec("on")),
-            "off": self.evaluate_condition(self.ctrl, ModeSpec("off", "off")),
-        }
+        results: dict[str, dict] = {}
         training_summary: dict[str, dict] = {}
-        variants = (
-            ("hnet_n4_int4", 4.0, None, "hnet_router_n4.pt"),
-            ("hnet_n2_int4", 2.0, None, "hnet_router_n2.pt"),
-            ("fixed_stride_n4_int4", 4.0, 4, None),
-        )
-        for name, ratio, stride, ckpt in variants:
+        out_path = self.args.out_dir / "official_hnet_engram_training.json"
+        for name, ratio, stride, ckpt, scope in self._variant_plan():
             self.ple.forward = self.ctrl._orig_forward
-            t_stats, e_res = self.run_variant(ratio, stride, ckpt)
+            t_stats, e_res = self.run_variant(ratio, stride, ckpt, scope)
             training_summary[name], results[name] = t_stats, e_res
             print(
-                f"[hnet] {name:20s} | rate={e_res['domain_bpb']['fineweb_en']['realized_lookup_rate']:.3f} | "
+                f"[hnet] {name:28s} | rate={e_res['domain_bpb']['fineweb_en']['realized_lookup_rate']:.3f} | "
                 f"EN={e_res['domain_bpb']['fineweb_en']['bpb']:.4f} | ZH={e_res['domain_bpb']['chinese_zh']['bpb']:.4f} | "
                 f"6-task={e_res['downstream']['mean_6task_acc']:.3f} | L20_stab={e_res['noisy_stability'][20]['cos_mean']:.3f}",
                 flush=True,
             )
+            self._save_progress(out_path, training_summary, results, t0)
 
         restore_engram_projections(self.ple, self.ple_snapshot)
-        out_path = self.args.out_dir / "official_hnet_engram_training.json"
-        out_path.write_text(
-            json.dumps(
-                {
-                    "model_id": self.args.model_id,
-                    "backbone_weights_trained": 0,
-                    "objective": self.args.objective,
-                    "train_scope": self.args.train_scope,
-                    "bits": self.args.bits,
-                    "ratio_alpha": self.args.ratio_alpha,
-                    "train_docs": len(self.train_texts),
-                    "training_summary": training_summary,
-                    "results": results,
-                    "elapsed_seconds": time.time() - t0,
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
+        self.ple.forward = self.ctrl._wrapped_forward
+        for base_name, base_spec in (("on", ModeSpec("on")), ("off", ModeSpec("off", "off"))):
+            e_res = self.evaluate_condition(self.ctrl, base_spec)
+            results[base_name] = e_res
+            print(
+                f"[hnet] {base_name:28s} | rate={e_res['domain_bpb']['fineweb_en']['realized_lookup_rate']:.3f} | "
+                f"EN={e_res['domain_bpb']['fineweb_en']['bpb']:.4f} | ZH={e_res['domain_bpb']['chinese_zh']['bpb']:.4f} | "
+                f"6-task={e_res['downstream']['mean_6task_acc']:.3f} | L20_stab={e_res['noisy_stability'][20]['cos_mean']:.3f}",
+                flush=True,
+            )
+            self._save_progress(out_path, training_summary, results, t0)
+
         print(f"[hnet] Saved {out_path} ({time.time() - t0:.1f}s)", flush=True)
         self.tap.detach()
         del self.model
@@ -734,7 +773,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--cpu-layers", type=int, default=0)
     parser.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
     parser.add_argument("--objective", choices=("lm", "layer_recon"), default="lm")
-    parser.add_argument("--train-scope", choices=("router", "router+engram"), default="router+engram")
+    parser.add_argument("--train-scope", choices=("router", "router+engram", "both"), default="both")
     parser.add_argument("--bits", type=int, default=4)
     parser.add_argument("--steps", type=int, default=200)
     parser.add_argument("--train-docs", type=int, default=400)

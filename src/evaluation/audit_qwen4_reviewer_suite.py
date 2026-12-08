@@ -435,17 +435,19 @@ def score_continuations_bpb(
     """
     full_texts = [f"{p} {c}" if p else c for p, c in zip(prompts, continuations)]
     p_lens = [len(tokenizer(p, add_special_tokens=True)["input_ids"]) if p else 1 for p in prompts]
-    out_bpb = []
+    order = sorted(range(len(full_texts)), key=lambda idx: len(full_texts[idx]))
+    out_bpb = [0.0] * len(full_texts)
 
     dev = input_device(model)
-    for start in range(0, len(full_texts), batch_size):
-        chunk = full_texts[start : start + batch_size]
-        pl = p_lens[start : start + batch_size]
+    for start in range(0, len(order), batch_size):
+        batch_idx = order[start : start + batch_size]
+        chunk = [full_texts[j] for j in batch_idx]
+        pl = [p_lens[j] for j in batch_idx]
         batch = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=max_length)
         ids, mask = batch["input_ids"].to(dev), batch["attention_mask"].to(dev)
         with torch.no_grad():
             logits = model(input_ids=ids, attention_mask=mask, use_cache=False).logits
-        for i in range(len(chunk)):
+        for i, orig_idx in enumerate(batch_idx):
             vm = mask[i, 1:].to(logits.device).bool()
             cm = vm.clone()
             cm[: max(pl[i] - 1, 0)] = False
@@ -455,7 +457,7 @@ def score_continuations_bpb(
             row_l = logits[i, :-1, :][cm].float()
             loss_sum = float(F.cross_entropy(row_l, row_t, reduction="sum").item())
             n_bytes = max(len(tokenizer.decode(row_t.cpu().tolist()).encode("utf-8")), 1)
-            out_bpb.append((loss_sum / math.log(2.0)) / n_bytes)
+            out_bpb[orig_idx] = (loss_sum / math.log(2.0)) / n_bytes
     return out_bpb
 
 

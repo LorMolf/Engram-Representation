@@ -29,9 +29,12 @@ FIGURE_DPI = 160
 # Ordered modes and display styling for official H-Net + Engram runs.
 VARIANT_LABELS = {
     "on": ("Engram ON (FP8 100%)", "#1f77b4"),
-    "hnet_n2_int4": ("Official H-Net N=2 + INT4", "#581c87"),
-    "hnet_n4_int4": ("Official H-Net N=4 + INT4", "#16a34a"),
-    "fixed_stride_n4_int4": ("Fixed-Stride N=4 + INT4 Ctrl", "#64748b"),
+    "hnet_n2_router_int4": ("Official H-Net N=2 (Router Only + INT4)", "#7c3aed"),
+    "hnet_n2_int4": ("Official H-Net N=2 (Router+PLE + INT4)", "#581c87"),
+    "hnet_n4_router_int4": ("Official H-Net N=4 (Router Only + INT4)", "#22c55e"),
+    "hnet_n4_int4": ("Official H-Net N=4 (Router+PLE + INT4)", "#15803d"),
+    "fixed_stride_n4_router_int4": ("Fixed-Stride N=4 (Unadapted + INT4)", "#94a3b8"),
+    "fixed_stride_n4_int4": ("Fixed-Stride N=4 (PLE Adapted + INT4)", "#475569"),
     "off": ("Engram OFF (0%)", "#dc2626"),
 }
 
@@ -42,8 +45,10 @@ def _plot_concept_clustering_panel(ax, results: dict) -> None:
     """
     d_keys = ["fineweb_en", "chinese_zh", "python_code", "math_gsm8k"]
     d_labels = ["FineWeb EN", "Chinese ZH", "Python Code", "GSM8K Math"]
-    hnet_cc = results["hnet_n4_int4"]["concept_clustering"]
-    stride_cc = results["fixed_stride_n4_int4"]["concept_clustering"]
+    hnet_key = "hnet_n4_router_int4" if "hnet_n4_router_int4" in results else "hnet_n4_int4"
+    stride_key = "fixed_stride_n4_router_int4" if "fixed_stride_n4_router_int4" in results else "fixed_stride_n4_int4"
+    hnet_cc = results[hnet_key]["concept_clustering"]
+    stride_cc = results[stride_key]["concept_clustering"]
     h_gaps = [hnet_cc[k]["semantic_clustering_gap"] for k in d_keys]
     s_gaps = [stride_cc[k]["semantic_clustering_gap"] for k in d_keys]
 

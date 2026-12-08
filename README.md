@@ -68,9 +68,11 @@ bash scripts/evaluation/plot_engram_adapter_and_clustering.sh
 GPU_LAYERS=40 CPU_LAYERS=0 BATCH_SIZE=16 HNET_CKPT_N4=.cache/runs/qwen4_hnet/hnet_router_n4.pt HNET_CKPT_N2=.cache/runs/qwen4_hnet/hnet_router_n2.pt bash scripts/evaluation/audit_qwen4_reviewer_suite.sh
 bash scripts/evaluation/plot_qwen4_reviewer_suite.sh
 
-# 5c. Official Meta BLT-1B / BLT-7B (.venvs/blt): 6-order byte hash Engram, n=3..8
+# 5c. Official Meta BLT-1B / BLT-7B (.venvs/blt): 6-order byte hash Engram audit & end-to-end unsupervised official H-Net training
 MODEL_ID=facebook/blt-1b BATCH_SIZE=4 bash scripts/evaluation/audit_blt_engram.sh
 bash scripts/evaluation/plot_blt_engram.sh
+MODEL_ID=facebook/blt-1b STEPS=240 BATCH_SIZE=4 bash scripts/evaluation/train_hnet_blt.sh
+bash scripts/evaluation/plot_blt_official_hnet.sh
 
 # 5d. Multi-GPU Cluster: Qwen3.8-Flash-Next-FP8 (.venvs/qwen4, 48L, 51.2B CPU-pinned Engram LUT)
 bash scripts/evaluation/audit_qwen38_flash_next.sh

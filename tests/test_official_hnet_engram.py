@@ -11,6 +11,7 @@ import torch
 import torch.nn as nn
 import torch.utils.checkpoint as ckpt
 
+from evaluation.train_hnet_blt import OfficialHNetBLTEngram
 from evaluation.train_hnet_engram import (
     OfficialHNetQwenEngram,
     restore_engram_projections,
@@ -261,3 +262,35 @@ def test_unsupervised_lm_training_freezes_backbone_and_trains_official_hnet() ->
     assert torch.equal(y, torch.ones_like(x))
     (y * torch.tensor([2.0, -3.0])).sum().backward()
     assert torch.allclose(x.grad, torch.tensor([2.0, -3.0]))
+
+
+def test_official_hnet_blt_engram_sparse_and_differentiable() -> None:
+    """
+    Verify byte-level `OfficialHNetBLTEngram` queries frozen hash tables only at chunk boundaries
+    and passes non-zero unsupervised gradients into verbatim `RoutingModule`.
+    """
+    torch.manual_seed(19)
+    bsz, seq_len, d_model = 2, 16, 32
+    base_emb = torch.randn(bsz, seq_len, d_model)
+    valid = torch.ones((bsz, seq_len), dtype=torch.bool)
+    valid[1, 12:] = False
+
+    tables = nn.ModuleList([nn.Embedding(128, d_model) for _ in range(3)])
+    tables.requires_grad_(False)
+    hash_ids = [torch.randint(0, 128, (bsz, seq_len)) for _ in range(3)]
+
+    mod = OfficialHNetBLTEngram(d_model=d_model, bits=4)
+    out, bpred = mod.combine_hash_tables(base_emb, tables, hash_ids, valid)
+    assert out.shape == (bsz, seq_len, d_model)
+    assert bpred.boundary_mask[:, 0].all()
+
+    loss = out[valid].pow(2).mean() + 0.5 * official_load_balancing_loss(bpred, valid, compression_ratio=4.0)
+    loss.backward()
+    assert mod.routing_module.q_proj_layer.weight.grad is not None
+    assert mod.routing_module.q_proj_layer.weight.grad.abs().sum() > 0
+    assert all(tbl.weight.grad is None for tbl in tables)
+
+    stride_mod = OfficialHNetBLTEngram(d_model=d_model, bits=4, fixed_stride=4)
+    out_s, bpred_s = stride_mod.combine_hash_tables(base_emb, tables, hash_ids, valid)
+    assert out_s.shape == (bsz, seq_len, d_model)
+    assert abs(float(bpred_s.boundary_mask[valid].float().mean().item()) - 0.25) < 0.05

@@ -1,0 +1,98 @@
+{
+  "model_id": "facebook/blt-1b",
+  "train_mix": "50% EN / 25% ZH / 25% Code (disjoint)",
+  "results": {
+    "hnet_multilingual_n4_a05_int4": {
+      "domain_bpb": {
+        "fineweb_en": {
+          "bpb": 1.401193858014764,
+          "utf8_bytes": 12256,
+          "realized_lookup_rate": 0.5313313802083334
+        },
+        "chinese_zh": {
+          "bpb": 3.1987492180399033,
+          "utf8_bytes": 12256,
+          "realized_lookup_rate": 0.5938313802083334
+        },
+        "python_code": {
+          "bpb": 1.0223332191583798,
+          "utf8_bytes": 8323,
+          "realized_lookup_rate": 0.3937761819269898
+        },
+        "math_gsm8k": {
+          "bpb": 1.2380705898379352,
+          "utf8_bytes": 11749,
+          "realized_lookup_rate": 0.4604023427552839
+        }
+      },
+      "downstream": {
+        "hellaswag_clean": 0.45,
+        "noisy_hs_drop": 0.47,
+        "noisy_hs_antspeak": 0.34,
+        "arc_challenge": 0.38,
+        "xwinograd_zh": 0.52,
+        "mean_5task_acc": 0.43200000000000005
+      }
+    },
+    "hnet_multilingual_n4_a20_int4": {
+      "domain_bpb": {
+        "fineweb_en": {
+          "bpb": 1.8870205230566843,
+          "utf8_bytes": 12256,
+          "realized_lookup_rate": 0.3568522135416667
+        },
+        "chinese_zh": {
+          "bpb": 3.49456406910288,
+          "utf8_bytes": 12256,
+          "realized_lookup_rate": 0.3173014322916667
+        },
+        "python_code": {
+          "bpb": 1.3457839902383144,
+          "utf8_bytes": 8323,
+          "realized_lookup_rate": 0.2497905445840814
+        },
+        "math_gsm8k": {
+          "bpb": 1.5327791544357448,
+          "utf8_bytes": 11749,
+          "realized_lookup_rate": 0.32238349885408707
+        }
+      },
+      "downstream": {
+        "hellaswag_clean": 0.38,
+        "noisy_hs_drop": 0.36,
+        "noisy_hs_antspeak": 0.35,
+        "arc_challenge": 0.29,
+        "xwinograd_zh": 0.51,
+        "mean_5task_acc": 0.378
+      }
+    }
+  },
+  "training_summary": {
+    "hnet_multilingual_n4_a05_int4": {
+      "objective": "lm",
+      "train_scope": "router",
+      "compression_ratio": 4.0,
+      "trainable_params": 2097152,
+      "lm_loss_step_0": 2.631535768508911,
+      "lm_loss_final": 0.8959450721740723,
+      "lm_loss_mean_last20": 1.3381536334753037,
+      "ratio_loss_step_0": 0.9250077605247498,
+      "ratio_loss_final": 1.2905324697494507,
+      "lookup_rate_step_0": 0.00390625,
+      "lookup_rate_final": 0.5221445560455322
+    },
+    "hnet_multilingual_n4_a20_int4": {
+      "objective": "lm",
+      "train_scope": "router",
+      "compression_ratio": 4.0,
+      "trainable_params": 2097152,
+      "lm_loss_step_0": 2.631535768508911,
+      "lm_loss_final": 1.2889463901519775,
+      "lm_loss_mean_last20": 1.6040227591991425,
+      "ratio_loss_step_0": 0.9250077605247498,
+      "ratio_loss_final": 1.043884515762329,
+      "lookup_rate_step_0": 0.00390625,
+      "lookup_rate_final": 0.32400932908058167
+    }
+  }
+}

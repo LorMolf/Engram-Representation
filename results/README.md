@@ -16,6 +16,8 @@ Tracked raw JSON measurements, diagnostic figures, and findings reports produced
 | :--- | :--- |
 | [qwen4_engram_audit.json](qwen4_engram_audit.json) | `scripts/evaluation/audit_qwen4_engram.sh` |
 | [blt_1b_engram_audit.json](blt_1b_engram_audit.json) | `scripts/evaluation/audit_blt_engram.sh` |
+| [blt_1b_official_hnet_training.json](blt_1b_official_hnet_training.json) | `scripts/evaluation/train_hnet_blt.sh` (English-only unsupervised `L_LM + alpha * L_ratio`, INT4 1.54 GB) |
+| [blt_1b_multilingual_hnet_training.json](blt_1b_multilingual_hnet_training.json) | `scripts/evaluation/train_hnet_blt.sh` (50% EN / 25% ZH / 25% Code multilingual byte control) |
 | [representation_audit.json](representation_audit.json) | `scripts/evaluation/analyze_representations.sh` |
 | [efficiency_profile.json](efficiency_profile.json) | `scripts/evaluation/profile_efficiency.sh` |
 

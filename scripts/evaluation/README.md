@@ -10,11 +10,13 @@
 | `scripts/evaluation/audit_qwen4_reviewer_suite.sh` | `evaluation.audit_qwen4_reviewer_suite` | Run 5-domain gate anatomy, concept clustering, trained causal H-Net router, EMA/ffill dechunking, INT4/GateRQ stacking, and 6-benchmark downstream eval on official `Qwen/Qwen4-35B-A3B-FP8`. |
 | `scripts/evaluation/plot_qwen4_reviewer_suite.sh` | `evaluation.plot_qwen4_reviewer_suite` | Render the four reviewer-grounding diagnostic PNG figures from saved JSON outputs. |
 | `scripts/evaluation/train_hnet_engram.sh` | `evaluation.train_hnet_engram` | Train and evaluate verbatim official `goombalab/hnet` dynamic chunking (`L_LM + 0.03 * L_ratio`, 0 backbone weights modified) on frozen Qwen4 / Qwen3.8 Engram models. |
+| `scripts/evaluation/train_hnet_blt.sh` | `evaluation.train_hnet_blt` | Train and evaluate end-to-end unsupervised official `goombalab/hnet` (`L_LM + alpha * L_ratio`, 0 backbone/table weights modified) on frozen Meta `facebook/blt-1b` / `blt-7b`. |
 | `scripts/evaluation/audit_qwen38_flash_next.sh` | `evaluation.audit_qwen4_reviewer_suite` | Cluster-ready multi-GPU launcher for `Qwen/Qwen3.8-Flash-Next-FP8` (48L, 51.2B Engram LUT pinned in CPU RAM). |
 | `scripts/evaluation/audit_deepseek_v41_engram.sh` | `evaluation.audit_deepseek_v41_engram` | Cluster-ready multi-GPU launcher for `deepseek-ai/DeepSeek-V4.1-Flash` (Layers 1 & 14 dual Engram, 196.6B params). |
 | `scripts/evaluation/audit_blt_engram.sh` | `evaluation.audit_blt_engram` | Launcher for Meta `facebook/blt-1b` / `facebook/blt-7b` 6-order byte hash n-gram evaluation. |
-| `scripts/evaluation/plot_engram_adapter_and_clustering.sh` | `evaluation.plot_engram_adapter_and_clustering` | Render the combined H-Net concept-clustering and frozen-backbone adapter recovery PNG figure. |
+| `scripts/evaluation/plot_engram_adapter_and_clustering.sh` | `evaluation.plot_engram_adapter_and_clustering` | Render the combined official H-Net concept-clustering and frozen-backbone Engram recovery PNG figure. |
 | `scripts/evaluation/plot_blt_engram.sh` | `evaluation.plot_blt_engram` | Render the 4-panel official Meta BLT-1B 6-order byte hash n-gram Engram PNG figure. |
+| `scripts/evaluation/plot_blt_official_hnet.sh` | `evaluation.plot_blt_official_hnet` | Render the 3-panel official Meta BLT-1B end-to-end unsupervised H-Net training PNG figure. |
 
 Examples:
 ```bash

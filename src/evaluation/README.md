@@ -12,7 +12,9 @@
 | `python -m evaluation.plot_qwen4_reviewer_suite` | Renders four publication-ready figures from `qwen4_reviewer_suite.json`. |
 | `evaluation.engram_adapters` | Unified multi-model Engram adapters (`Qwen4-35B-A3B`, `Qwen3.8-Flash-Next`, `DeepSeek-V4.1-Flash` dual layers `[1, 14]`, `BLT-1B/7B` 6-order byte hash tables) and H-Net concept-clustering coherence diagnostics. |
 | `python -m evaluation.train_hnet_engram` | Unsupervised official `goombalab/hnet` (`RoutingModule` + `ChunkLayer` + `DeChunkLayer` + `ste_func` + `load_balancing_loss`) training on frozen Qwen4 / Qwen3.8 Engram models via `L_LM + 0.03 * L_ratio` (zero gate labels, zero custom adapter layers) plus rate-matched fixed-stride control. |
+| `python -m evaluation.train_hnet_blt` | End-to-end unsupervised official `goombalab/hnet` (`L_LM + alpha * L_ratio`, native `p_t > 0.5`, 0 backbone/table weights trained) on frozen Meta `facebook/blt-1b` / `blt-7b` 6-order byte hash tables. |
 | `python -m evaluation.audit_deepseek_v41_engram` | Cluster-ready dual-layer Engram + H-Net evaluation suite for official `deepseek-ai/DeepSeek-V4.1-Flash` (Layers 1 & 14 single/joint ablations, causal H-Net EMA + INT4, 5 domains, 6 downstream tasks). |
 | `python -m evaluation.audit_blt_engram` | Byte-level 6-order hashed n-gram Engram audit for official Meta `facebook/blt-1b` & `facebook/blt-7b` (BLT entropy patch boundaries, SpaceByte, H-Net, EMA + INT4, 4 domains, Noisy HellaSwag). |
-| `python -m evaluation.plot_engram_adapter_and_clustering` | Renders the combined H-Net concept-clustering and frozen-backbone Engram+H-Net adapter recovery figure. |
+| `python -m evaluation.plot_engram_adapter_and_clustering` | Renders the combined official H-Net concept-clustering and frozen-backbone Engram recovery figure. |
 | `python -m evaluation.plot_blt_engram` | Renders the 4-panel official Meta BLT-1B 6-order byte hash n-gram Engram overview figure. |
+| `python -m evaluation.plot_blt_official_hnet` | Renders the 3-panel official Meta BLT-1B end-to-end unsupervised H-Net training figure (rate-distortion, multilingual ZH control, 5-task downstream accuracy). |

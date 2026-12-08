@@ -78,6 +78,19 @@ def build_cluster_qwen_device_map(num_layers: int, ple_layer_idx: int = 1, num_g
     return dmap
 
 
+class _CPULUTForwardHook:
+    """
+    Moves `input_ids` onto the CPU-pinned Engram LUT device and returns gathered rows on the caller's device.
+    """
+
+    def __init__(self, orig_fn) -> None:
+        self.orig_fn = orig_fn
+
+    def __call__(self, input_ids: torch.Tensor, *args, **kwargs) -> torch.Tensor:
+        out_dev = input_ids.device
+        return self.orig_fn(input_ids.to("cpu"), *args, **kwargs).to(out_dev)
+
+
 def load_qwen_engram_model(
     model_id: str,
     offload_dir: Path,
@@ -98,6 +111,7 @@ def load_qwen_engram_model(
     tokenizer = AutoTokenizer.from_pretrained(model_id, **tok_kwargs)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
+    tokenizer.padding_side = "right"
 
     if cluster_auto or num_layers > 40:
         dmap = build_cluster_qwen_device_map(num_layers=num_layers, ple_layer_idx=ple_idx)
@@ -114,6 +128,8 @@ def load_qwen_engram_model(
         trust_remote_code=True,
     )
     pin_engram_lut_on_cpu(model)
+    pe = model.model.language_model.layers[ple_idx].ple.ple_embedding
+    pe.forward = _CPULUTForwardHook(pe.forward)
     model.eval()
     return model, tokenizer
 
