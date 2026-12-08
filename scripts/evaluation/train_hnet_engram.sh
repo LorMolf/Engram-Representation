@@ -20,8 +20,13 @@ TRAIN_BATCH_SIZE=${TRAIN_BATCH_SIZE:-4}
 EVAL_BATCH_SIZE=${EVAL_BATCH_SIZE:-16}
 LR=${LR:-3e-4}
 RATIO_ALPHA=${RATIO_ALPHA:-0.03}
-MAX_MC=${MAX_MC:-160}
-MAX_POPQA=${MAX_POPQA:-240}
+MAX_MC=${MAX_MC:-0}
+MAX_HELLASWAG=${MAX_HELLASWAG:--1}
+MAX_POPQA=${MAX_POPQA:-0}
+MAX_DOMAIN_DOCS=${MAX_DOMAIN_DOCS:-0}
+MAX_STAB=${MAX_STAB:-256}
+SKIP_HELLASWAG=${SKIP_HELLASWAG:-no}
+SKIP_POPQA=${SKIP_POPQA:-no}
 
 exec "$PYTHON" -m evaluation.train_hnet_engram \
   --model-id "$MODEL_ID" \
@@ -41,4 +46,9 @@ exec "$PYTHON" -m evaluation.train_hnet_engram \
   --lr "$LR" \
   --ratio-alpha "$RATIO_ALPHA" \
   --max-mc "$MAX_MC" \
-  --max-popqa "$MAX_POPQA"
+  --max-hellaswag "$MAX_HELLASWAG" \
+  --max-popqa "$MAX_POPQA" \
+  --max-domain-docs "$MAX_DOMAIN_DOCS" \
+  --max-stab "$MAX_STAB" \
+  --skip-hellaswag "$SKIP_HELLASWAG" \
+  --skip-popqa "$SKIP_POPQA"

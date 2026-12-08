@@ -121,13 +121,20 @@ def export_byte_matched_stream(
     }
 
 
+def _select_rows(dataset, max_rows: int):
+    """
+    Return the full dataset split when `max_rows <= 0`, otherwise the first `max_rows` rows.
+    """
+    return dataset if max_rows <= 0 else dataset.select(range(min(max_rows, len(dataset))))
+
+
 def export_diagnostic_benchmarks(output_dir: Path, max_rows: int, seed: int = 42) -> list[dict]:
     """
     Download and export standard off-the-shelf semantic and perturbation evaluation splits.
 
     Args:
         output_dir: Directory where JSONL diagnostic files are written.
-        max_rows: Maximum rows per diagnostic split.
+        max_rows: Maximum rows per diagnostic split (`<= 0` exports entire splits).
         seed: Random seed for reproducible Noisy HellaSwag perturbations.
 
     Returns:
@@ -145,7 +152,7 @@ def export_diagnostic_benchmarks(output_dir: Path, max_rows: int, seed: int = 42
             "sentence2": row["sentence2"],
             "label": int(row["label"]),
         }
-        for idx, row in enumerate(wic.select(range(min(max_rows, len(wic)))))
+        for idx, row in enumerate(_select_rows(wic, max_rows))
     ]
     write_jsonl(output_dir / "wic_val.jsonl", wic_rows)
     summaries.append({"benchmark": "wic", "rows": len(wic_rows)})
@@ -159,7 +166,7 @@ def export_diagnostic_benchmarks(output_dir: Path, max_rows: int, seed: int = 42
             "sentence2": row["sentence2"],
             "label": int(row["label"]),
         }
-        for idx, row in enumerate(paws.select(range(min(max_rows, len(paws)))))
+        for idx, row in enumerate(_select_rows(paws, max_rows))
     ]
     write_jsonl(output_dir / "paws_val.jsonl", paws_rows)
     summaries.append({"benchmark": "paws", "rows": len(paws_rows)})
@@ -174,7 +181,7 @@ def export_diagnostic_benchmarks(output_dir: Path, max_rows: int, seed: int = 42
             "doc1": row["doc1"],
             "doc2": row["doc2"],
         }
-        for idx, row in enumerate(nevir.select(range(min(max_rows, len(nevir)))))
+        for idx, row in enumerate(_select_rows(nevir, max_rows))
     ]
     write_jsonl(output_dir / "nevir_test.jsonl", nevir_rows)
     summaries.append({"benchmark": "nevir", "rows": len(nevir_rows)})
@@ -188,7 +195,7 @@ def export_diagnostic_benchmarks(output_dir: Path, max_rows: int, seed: int = 42
             "possible_answers": row["possible_answers"],
             "s_pop": int(row["s_pop"]),
         }
-        for idx, row in enumerate(popqa.select(range(min(max_rows, len(popqa)))))
+        for idx, row in enumerate(_select_rows(popqa, max_rows))
     ]
     write_jsonl(output_dir / "popqa_test.jsonl", popqa_rows)
     summaries.append({"benchmark": "popqa", "rows": len(popqa_rows)})
@@ -197,7 +204,7 @@ def export_diagnostic_benchmarks(output_dir: Path, max_rows: int, seed: int = 42
     hella = load_dataset("Rowan/hellaswag", split="validation")
     rng = random.Random(seed)
     noisy_rows = []
-    for idx, row in enumerate(hella.select(range(min(max_rows, len(hella))))):
+    for idx, row in enumerate(_select_rows(hella, max_rows)):
         clean_ctx = row["ctx"]
         noisy_rows.append({
             "id": f"hellaswag_{idx}",

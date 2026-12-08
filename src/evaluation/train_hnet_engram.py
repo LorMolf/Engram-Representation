@@ -580,10 +580,24 @@ class OfficialHNetExperiment:
         self.tap = LayerTapCollector(self.model)
         self.tap.attach()
 
-        self.data = load_multidomain_and_downstream(args.data_dir, args.max_mc, args.max_popqa)
-        fw_rows = read_jsonl(args.data_dir / "fineweb_edu_stream.jsonl", TRAIN_DOC_START_INDEX + args.train_docs)
-        self.train_texts = [row["text"][:1000] for row in fw_rows[TRAIN_DOC_START_INDEX:]]
-        assert len(self.train_texts) >= 64, f"expected >=64 unlabeled training docs after index {TRAIN_DOC_START_INDEX}"
+        skip_hs = args.skip_hellaswag == "yes"
+        skip_pq = args.skip_popqa == "yes"
+        hs_cap = None if args.max_hellaswag < 0 else args.max_hellaswag
+        self.data = load_multidomain_and_downstream(
+            args.data_dir,
+            args.max_mc,
+            max(args.max_popqa, 0),
+            args.max_domain_docs,
+            0 if skip_hs else hs_cap,
+        )
+        if skip_hs:
+            self.data["noisy_hellaswag"] = []
+        if skip_pq:
+            self.data["popqa"] = []
+        fw_rows = read_jsonl(args.data_dir / "fineweb_edu_stream.jsonl", 0)
+        train_start = 500 if len(fw_rows) >= 700 else TRAIN_DOC_START_INDEX
+        self.train_texts = [row["text"][:1000] for row in fw_rows[train_start : train_start + args.train_docs]]
+        assert len(self.train_texts) >= 64, f"expected >=64 unlabeled training docs after index {train_start}"
 
         self.cached_batches = None
         if args.objective == "layer_recon":
@@ -597,10 +611,9 @@ class OfficialHNetExperiment:
         """
         domain_bpb, clustering = {}, {}
         for d_name, d_texts in self.data["domains"].items():
-            cap = 64 if d_name == "fineweb_en" else 32
             if is_hnet_hook:
                 hook_or_ctrl.record_clusters = True
-            domain_bpb[d_name] = eval_bpb_stream(self.model, self.tokenizer, hook_or_ctrl, d_texts[:cap], eval_spec, self.args.eval_batch_size)
+            domain_bpb[d_name] = eval_bpb_stream(self.model, self.tokenizer, hook_or_ctrl, d_texts, eval_spec, self.args.eval_batch_size)
             if is_hnet_hook:
                 hook_or_ctrl.record_clusters = False
                 recs = hook_or_ctrl.cluster_records
@@ -625,21 +638,28 @@ class OfficialHNetExperiment:
             self.ple.forward = hook_or_ctrl
 
         domain_bpb, clustering = self._eval_domains_and_clusters(hook_or_ctrl, eval_spec, is_hnet_hook)
-        popqa_bpb = eval_popqa_causal_bpb(self.model, self.tokenizer, hook_or_ctrl, self.data["popqa"][:128], eval_spec, self.args.eval_batch_size)
+        popqa_bpb = (
+            eval_popqa_causal_bpb(self.model, self.tokenizer, hook_or_ctrl, self.data["popqa"], eval_spec, self.args.eval_batch_size)
+            if self.data["popqa"]
+            else {}
+        )
         downstream = eval_downstream_suite(self.model, self.tokenizer, hook_or_ctrl, self.data, eval_spec, self.args.eval_batch_size)
 
-        clean_texts = [r["ctx_clean"] for r in self.data["noisy_hellaswag"][:64]]
-        if not is_hnet_hook:
-            hook_or_ctrl.spec = eval_spec
-        hook_or_ctrl.reset_stats()
-        clean_layers, _ = run_forward_collect_layers(self.model, self.tokenizer, self.tap, clean_texts, self.args.eval_batch_size, 128)
-        pert_layers = {
-            pmode: run_forward_collect_layers(
-                self.model, self.tokenizer, self.tap, [r["perturbations"][pmode] for r in self.data["noisy_hellaswag"][:64]], self.args.eval_batch_size, 160
-            )[0]
-            for pmode in PERTURBATION_MODES
-        }
-        noisy_stab = score_perturbation_curves(clean_layers, pert_layers)
+        noisy_stab: list[dict] = []
+        if self.data["noisy_hellaswag"] and self.args.max_stab >= 0:
+            stab_rows = self.data["noisy_hellaswag"] if self.args.max_stab == 0 else self.data["noisy_hellaswag"][: self.args.max_stab]
+            clean_texts = [r["ctx_clean"] for r in stab_rows]
+            if not is_hnet_hook:
+                hook_or_ctrl.spec = eval_spec
+            hook_or_ctrl.reset_stats()
+            clean_layers, _ = run_forward_collect_layers(self.model, self.tokenizer, self.tap, clean_texts, self.args.eval_batch_size, 128)
+            pert_layers = {
+                pmode: run_forward_collect_layers(
+                    self.model, self.tokenizer, self.tap, [r["perturbations"][pmode] for r in stab_rows], self.args.eval_batch_size, 160
+                )[0]
+                for pmode in PERTURBATION_MODES
+            }
+            noisy_stab = score_perturbation_curves(clean_layers, pert_layers)
 
         if is_hnet_hook:
             self.ple.forward = orig_fwd
@@ -713,6 +733,17 @@ class OfficialHNetExperiment:
             "bits": self.args.bits,
             "ratio_alpha": self.args.ratio_alpha,
             "train_docs": len(self.train_texts),
+            "dataset_counts": {
+                "fineweb_en": len(self.data["domains"]["fineweb_en"]),
+                "chinese_zh": len(self.data["domains"]["chinese_zh"]),
+                "python_code": len(self.data["domains"]["python_code"]),
+                "math_gsm8k": len(self.data["domains"]["math_gsm8k"]),
+                "popqa": len(self.data["popqa"]),
+                "arc_challenge": len(self.data["arc_challenge"]),
+                "xwinograd_zh": len(self.data["xwinograd_zh"]),
+                "nevir": len(self.data["nevir"]),
+                "noisy_hellaswag": len(self.data["noisy_hellaswag"]),
+            },
             "training_summary": training_summary,
             "results": results,
             "elapsed_seconds": time.time() - t0,
@@ -731,10 +762,11 @@ class OfficialHNetExperiment:
             self.ple.forward = self.ctrl._orig_forward
             t_stats, e_res = self.run_variant(ratio, stride, ckpt, scope)
             training_summary[name], results[name] = t_stats, e_res
+            l20 = e_res["noisy_stability"][20]["cos_mean"] if len(e_res["noisy_stability"]) > 20 else float("nan")
             print(
                 f"[hnet] {name:28s} | rate={e_res['domain_bpb']['fineweb_en']['realized_lookup_rate']:.3f} | "
                 f"EN={e_res['domain_bpb']['fineweb_en']['bpb']:.4f} | ZH={e_res['domain_bpb']['chinese_zh']['bpb']:.4f} | "
-                f"6-task={e_res['downstream']['mean_6task_acc']:.3f} | L20_stab={e_res['noisy_stability'][20]['cos_mean']:.3f}",
+                f"mean_acc={e_res['downstream']['mean_6task_acc']:.3f} | L20_stab={l20:.3f}",
                 flush=True,
             )
             self._save_progress(out_path, training_summary, results, t0)
@@ -744,10 +776,11 @@ class OfficialHNetExperiment:
         for base_name, base_spec in (("on", ModeSpec("on")), ("off", ModeSpec("off", "off"))):
             e_res = self.evaluate_condition(self.ctrl, base_spec)
             results[base_name] = e_res
+            l20 = e_res["noisy_stability"][20]["cos_mean"] if len(e_res["noisy_stability"]) > 20 else float("nan")
             print(
                 f"[hnet] {base_name:28s} | rate={e_res['domain_bpb']['fineweb_en']['realized_lookup_rate']:.3f} | "
                 f"EN={e_res['domain_bpb']['fineweb_en']['bpb']:.4f} | ZH={e_res['domain_bpb']['chinese_zh']['bpb']:.4f} | "
-                f"6-task={e_res['downstream']['mean_6task_acc']:.3f} | L20_stab={e_res['noisy_stability'][20]['cos_mean']:.3f}",
+                f"mean_acc={e_res['downstream']['mean_6task_acc']:.3f} | L20_stab={l20:.3f}",
                 flush=True,
             )
             self._save_progress(out_path, training_summary, results, t0)
@@ -781,8 +814,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--eval-batch-size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--ratio-alpha", type=float, default=HNET_RATIO_LOSS_ALPHA)
-    parser.add_argument("--max-mc", type=int, default=160)
-    parser.add_argument("--max-popqa", type=int, default=240)
+    parser.add_argument("--max-mc", type=int, default=0)
+    parser.add_argument("--max-hellaswag", type=int, default=-1)
+    parser.add_argument("--max-popqa", type=int, default=0)
+    parser.add_argument("--max-domain-docs", type=int, default=0)
+    parser.add_argument("--max-stab", type=int, default=256)
+    parser.add_argument("--skip-hellaswag", choices=("yes", "no"), default="no")
+    parser.add_argument("--skip-popqa", choices=("yes", "no"), default="no")
     return parser.parse_args()
 
 

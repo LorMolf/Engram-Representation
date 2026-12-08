@@ -171,7 +171,11 @@ def main() -> None:
 
     assert args.en_json.is_file(), f"missing BLT English H-Net JSON: {args.en_json}"
     en_res = json.loads(args.en_json.read_text(encoding="utf-8"))["results"]
-    multi_res = json.loads(args.multi_json.read_text(encoding="utf-8"))["results"] if args.multi_json and args.multi_json.is_file() else {}
+    multi_res = (
+        json.loads(args.multi_json.read_text(encoding="utf-8"))["results"]
+        if args.multi_json and args.multi_json.is_file()
+        else {k: v for k, v in en_res.items() if k.startswith("hnet_multilingual_")}
+    )
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     fig, axes = plt.subplots(1, 3, figsize=(17.5, 5.1))

@@ -55,11 +55,51 @@ from evaluation.qwen4_router_ops import (
 from memory.official_hnet import RoutingModule
 
 
-def _load_downstream_benchmarks(data_dir: Path, max_mc: int) -> dict:
+def _select_split(dataset, cap: int):
     """
-    Load the six off-the-shelf downstream splits (Noisy HellaSwag, NevIR, ARC-Challenge, XWinograd-zh).
+    Return the full dataset split when `cap <= 0`, otherwise the first `cap` examples.
     """
-    noisy_rows = read_jsonl(data_dir / "noisy_hellaswag_val.jsonl", max_mc)
+    return dataset if cap <= 0 else dataset.select(range(min(cap, len(dataset))))
+
+
+def _forward_hidden_or_logits(model, ids: torch.Tensor, mask: torch.Tensor) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+    """
+    Return `(last_hidden_state, None)` on Qwen4-style models to avoid full-batch `[B, L, V]` logits OOM,
+    falling back to `(None, logits)` on generic causal LMs.
+    """
+    if hasattr(model, "model") and hasattr(model.model, "language_model") and hasattr(model, "lm_head"):
+        out = model.model.language_model(input_ids=ids, attention_mask=mask, use_cache=False)
+        return out.last_hidden_state, None
+    return None, model(input_ids=ids, attention_mask=mask, use_cache=False).logits
+
+
+def _row_ce_sum(
+    model,
+    last_hidden: torch.Tensor | None,
+    logits: torch.Tensor | None,
+    row_idx: int,
+    sel_mask: torch.Tensor,
+    row_targets: torch.Tensor,
+) -> float:
+    """
+    Compute exact token cross-entropy sum for one row via chunked `lm_head` or precomputed logits.
+    """
+    if last_hidden is not None:
+        h_sel = last_hidden[row_idx, :-1][sel_mask]
+        lm_dev = next(model.lm_head.parameters()).device
+        row_logits = model.lm_head(h_sel.to(lm_dev)).float()
+        return float(F.cross_entropy(row_logits, row_targets.to(lm_dev), reduction="sum").item())
+    assert logits is not None
+    row_logits = logits[row_idx, :-1, :][sel_mask].float()
+    return float(F.cross_entropy(row_logits, row_targets.to(row_logits.device), reduction="sum").item())
+
+
+def _load_downstream_benchmarks(data_dir: Path, max_mc: int, max_hellaswag: int | None = None) -> dict:
+    """
+    Load the six off-the-shelf downstream splits (`<= 0` loads the entire official test/val split).
+    """
+    hs_cap = max_mc if max_hellaswag is None else max_hellaswag
+    noisy_rows = read_jsonl(data_dir / "noisy_hellaswag_val.jsonl", hs_cap)
     nevir_rows = read_jsonl(data_dir / "nevir_test.jsonl", max_mc)
 
     arc_ds = load_dataset("allenai/ai2_arc", "ARC-Challenge", split="test")
@@ -69,7 +109,7 @@ def _load_downstream_benchmarks(data_dir: Path, max_mc: int) -> dict:
             "endings": r["choices"]["text"],
             "label": r["choices"]["label"].index(r["answerKey"]),
         }
-        for r in arc_ds.select(range(min(max_mc, len(arc_ds))))
+        for r in _select_split(arc_ds, max_mc)
     ]
 
     xw_ds = load_dataset("Muennighoff/xwinograd", "zh", split="test")
@@ -78,7 +118,7 @@ def _load_downstream_benchmarks(data_dir: Path, max_mc: int) -> dict:
             "sentences": [r["sentence"].replace("_", r["option1"]), r["sentence"].replace("_", r["option2"])],
             "label": int(r["answer"]) - 1,
         }
-        for r in xw_ds.select(range(min(max_mc, len(xw_ds))))
+        for r in _select_split(xw_ds, max_mc)
     ]
     return {
         "noisy_hellaswag": noisy_rows,
@@ -88,31 +128,43 @@ def _load_downstream_benchmarks(data_dir: Path, max_mc: int) -> dict:
     }
 
 
-def load_multidomain_and_downstream(data_dir: Path, max_mc: int, max_popqa: int) -> dict:
+def load_multidomain_and_downstream(
+    data_dir: Path,
+    max_mc: int,
+    max_popqa: int,
+    max_domain_docs: int = 0,
+    max_hellaswag: int | None = None,
+) -> dict:
     """
-    Load disjoint FineWeb-Edu calibration/eval splits, 5-domain prose/code/math/zh texts,
-    and 6 off-the-shelf downstream benchmark splits.
+    Load disjoint FineWeb-Edu calibration/eval splits, full MBPP/GSM8K/Chinese prose splits,
+    and six off-the-shelf downstream benchmarks (`<= 0` uses entire official splits).
     """
-    fw_all = [row["text"][:1000] for row in read_jsonl(data_dir / "fineweb_edu_stream.jsonl", 300)]
+    fw_all = [row["text"][:1000] for row in read_jsonl(data_dir / "fineweb_edu_stream.jsonl", 0)]
     assert len(fw_all) >= 220, f"need >=220 FineWeb-Edu docs for disjoint cal+eval, got {len(fw_all)}"
-    fw_eval, fw_cal = fw_all[:96], fw_all[100:240]
+    if len(fw_all) >= 700:
+        fw_cap = 500 if max_domain_docs <= 0 else min(max_domain_docs, 500)
+        fw_eval, fw_cal = fw_all[:fw_cap], fw_all[500:700]
+    else:
+        fw_cap = 96 if max_domain_docs <= 0 else min(max_domain_docs, 96)
+        fw_eval, fw_cal = fw_all[:fw_cap], fw_all[100:240]
 
+    zh_cap = 500 if max_domain_docs <= 0 else max_domain_docs
     zh_stream = load_dataset("HuggingFaceFW/fineweb-2", name="cmn_Hani", split="train", streaming=True)
-    zh_texts = [ex["text"][:450] for _, ex in zip(range(80), zh_stream)]
+    zh_texts = [ex["text"][:450] for _, ex in zip(range(zh_cap), zh_stream)]
 
     mbpp = load_dataset("google-research-datasets/mbpp", "full", split="test")
-    code_texts = [f"# {r['text']}\n{r['code']}"[:900] for r in mbpp.select(range(min(96, len(mbpp))))]
+    code_texts = [f"# {r['text']}\n{r['code']}"[:900] for r in _select_split(mbpp, max_domain_docs)]
 
     gsm = load_dataset("openai/gsm8k", "main", split="test")
-    math_texts = [f"Question: {r['question']}\nSolution: {r['answer']}"[:900] for r in gsm.select(range(min(96, len(gsm))))]
+    math_texts = [f"Question: {r['question']}\nSolution: {r['answer']}"[:900] for r in _select_split(gsm, max_domain_docs)]
 
     popqa_ds = load_dataset("akariasai/PopQA", split="test")
     popqa_rows = [
         {"question": r["question"], "subj": r["subj"], "possible_answers": r["possible_answers"], "s_pop": int(r["s_pop"])}
-        for r in popqa_ds.select(range(min(max_popqa, len(popqa_ds))))
+        for r in _select_split(popqa_ds, max_popqa)
     ]
 
-    data = _load_downstream_benchmarks(data_dir, max_mc)
+    data = _load_downstream_benchmarks(data_dir, max_mc, max_hellaswag=max_hellaswag)
     data["fw_cal"] = fw_cal
     data["popqa"] = popqa_rows
     data["domains"] = {
@@ -145,17 +197,28 @@ def eval_bpb_stream(
     tot_nats, tot_toks, tot_bytes = 0.0, 0, 0
 
     dev = input_device(model)
-    for start in range(0, len(texts), batch_size):
-        chunk = texts[start : start + batch_size]
+    ordered = texts if record_gate else sorted(texts, key=len)
+    for start in range(0, len(ordered), batch_size):
+        chunk = ordered[start : start + batch_size]
         batch = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=max_length)
         input_ids = batch["input_ids"].to(dev)
         attn_mask = batch["attention_mask"].to(dev)
         with torch.no_grad():
-            out = model(input_ids=input_ids, attention_mask=attn_mask, use_cache=False)
-            bn, bt, bb = accumulate_batch_bpb(out.logits, input_ids, attn_mask, tokenizer)
-            tot_nats += bn
-            tot_toks += bt
-            tot_bytes += bb
+            last_h, logits = _forward_hidden_or_logits(model, input_ids, attn_mask)
+            if last_h is None:
+                bn, bt, bb = accumulate_batch_bpb(logits, input_ids, attn_mask, tokenizer)
+                tot_nats += bn
+                tot_toks += bt
+                tot_bytes += bb
+            else:
+                for i in range(len(chunk)):
+                    vm = attn_mask[i, 1:].to(last_h.device).bool()
+                    if not vm.any():
+                        continue
+                    row_t = input_ids[i, 1:].to(last_h.device)[vm]
+                    tot_nats += _row_ce_sum(model, last_h, None, i, vm, row_t)
+                    tot_toks += int(vm.sum().item())
+                    tot_bytes += max(len(tokenizer.decode(row_t.cpu().tolist()).encode("utf-8")), 1)
 
     controller.record_gate = False
     controller.record_hidden = False
@@ -308,7 +371,7 @@ def eval_popqa_entity_anatomy(
         enc = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=128, return_offsets_mapping=True)
         offsets = enc.pop("offset_mapping").numpy()
         with torch.no_grad():
-            model(input_ids=enc["input_ids"].to(dev), attention_mask=enc["attention_mask"].to(dev), use_cache=False)
+            _forward_hidden_or_logits(model, enc["input_ids"].to(dev), enc["attention_mask"].to(dev))
 
         rec = controller.gate_records[-1]
         for idx, (p_char_end, s_start, s_end, spop) in enumerate(m_chunk):
@@ -390,26 +453,26 @@ def eval_popqa_causal_bpb(
         prompt_lens.append(len(tokenizer(prompt, add_special_tokens=True)["input_ids"]))
         spops.append(int(row["s_pop"]))
 
-    per_bpb = []
+    order = sorted(range(len(full_texts)), key=lambda idx: len(full_texts[idx]))
+    per_bpb = [float("nan")] * len(full_texts)
     dev = input_device(model)
-    for start in range(0, len(full_texts), batch_size):
-        chunk = full_texts[start : start + batch_size]
-        p_lens = prompt_lens[start : start + batch_size]
+    for start in range(0, len(order), batch_size):
+        b_idx = order[start : start + batch_size]
+        chunk = [full_texts[j] for j in b_idx]
+        p_lens = [prompt_lens[j] for j in b_idx]
         batch = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=128)
         ids, mask = batch["input_ids"].to(dev), batch["attention_mask"].to(dev)
         with torch.no_grad():
-            logits = model(input_ids=ids, attention_mask=mask, use_cache=False).logits
-        for i in range(len(chunk)):
-            am = mask[i, 1:].to(logits.device).bool().clone()
+            last_h, logits = _forward_hidden_or_logits(model, ids, mask)
+        ref_dev = last_h.device if last_h is not None else logits.device
+        for i, orig_idx in enumerate(b_idx):
+            am = mask[i, 1:].to(ref_dev).bool().clone()
             am[: max(p_lens[i] - 1, 0)] = False
             if am.any():
-                row_t = ids[i, 1:].to(logits.device)[am]
-                row_l = logits[i, :-1, :][am].float()
-                loss_sum = float(F.cross_entropy(row_l, row_t, reduction="sum").item())
+                row_t = ids[i, 1:].to(ref_dev)[am]
+                loss_sum = _row_ce_sum(model, last_h, logits, i, am, row_t)
                 n_bytes = max(len(tokenizer.decode(row_t.cpu().tolist()).encode("utf-8")), 1)
-                per_bpb.append((loss_sum / math.log(2.0)) / n_bytes)
-            else:
-                per_bpb.append(float("nan"))
+                per_bpb[orig_idx] = (loss_sum / math.log(2.0)) / n_bytes
 
     arr = np.array(per_bpb, dtype=np.float64)
     sp = np.array(spops, dtype=np.float64)
@@ -446,16 +509,16 @@ def score_continuations_bpb(
         batch = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=max_length)
         ids, mask = batch["input_ids"].to(dev), batch["attention_mask"].to(dev)
         with torch.no_grad():
-            logits = model(input_ids=ids, attention_mask=mask, use_cache=False).logits
+            last_h, logits = _forward_hidden_or_logits(model, ids, mask)
+        ref_dev = last_h.device if last_h is not None else logits.device
         for i, orig_idx in enumerate(batch_idx):
-            vm = mask[i, 1:].to(logits.device).bool()
+            vm = mask[i, 1:].to(ref_dev).bool()
             cm = vm.clone()
             cm[: max(pl[i] - 1, 0)] = False
             if not cm.any():
                 cm = vm
-            row_t = ids[i, 1:].to(logits.device)[cm]
-            row_l = logits[i, :-1, :][cm].float()
-            loss_sum = float(F.cross_entropy(row_l, row_t, reduction="sum").item())
+            row_t = ids[i, 1:].to(ref_dev)[cm]
+            loss_sum = _row_ce_sum(model, last_h, logits, i, cm, row_t)
             n_bytes = max(len(tokenizer.decode(row_t.cpu().tolist()).encode("utf-8")), 1)
             out_bpb[orig_idx] = (loss_sum / math.log(2.0)) / n_bytes
     return out_bpb
@@ -497,45 +560,42 @@ def eval_downstream_suite(
     batch_size: int,
 ) -> dict[str, float]:
     """
-    Evaluate real downstream accuracy (`acc_norm` / pairwise accuracy) on 6 standard benchmarks.
+    Evaluate real downstream accuracy (`acc_norm` / pairwise accuracy) on loaded standard benchmarks.
     """
     controller.spec = spec
     controller.reset_stats()
 
-    hs_clean = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size)
-    hs_drop = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size, pert_key="drop")
-    hs_ant = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size, pert_key="antspeak")
-    arc_acc = _eval_mc_acc_norm(model, tokenizer, data["arc_challenge"], "ctx", batch_size)
+    out: dict[str, float] = {}
+    if data["noisy_hellaswag"]:
+        out["hellaswag_clean"] = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size)
+        out["noisy_hs_drop"] = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size, pert_key="drop")
+        out["noisy_hs_antspeak"] = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size, pert_key="antspeak")
+    if data["arc_challenge"]:
+        out["arc_challenge"] = _eval_mc_acc_norm(model, tokenizer, data["arc_challenge"], "ctx", batch_size)
+    if data["xwinograd_zh"]:
+        xw_prompts = ["" for r in data["xwinograd_zh"] for _ in r["sentences"]]
+        xw_conts = [s for r in data["xwinograd_zh"] for s in r["sentences"]]
+        xw_scores = score_continuations_bpb(model, tokenizer, xw_prompts, xw_conts, batch_size)
+        out["xwinograd_zh"] = sum(
+            int(int(np.argmin(xw_scores[2 * i : 2 * i + 2])) == r["label"]) for i, r in enumerate(data["xwinograd_zh"])
+        ) / max(len(data["xwinograd_zh"]), 1)
+    if data["nevir"]:
+        nev_p, nev_c = [], []
+        for r in data["nevir"]:
+            nev_p.extend([f"Document: {r['doc1'][:400]}\nQuery:", f"Document: {r['doc2'][:400]}\nQuery:"])
+            nev_c.extend([r["q1"], r["q1"]])
+            nev_p.extend([f"Document: {r['doc2'][:400]}\nQuery:", f"Document: {r['doc1'][:400]}\nQuery:"])
+            nev_c.extend([r["q2"], r["q2"]])
+        nev_s = score_continuations_bpb(model, tokenizer, nev_p, nev_c, batch_size)
+        out["nevir_pairwise"] = sum(
+            int((nev_s[4 * i] < nev_s[4 * i + 1]) and (nev_s[4 * i + 2] < nev_s[4 * i + 3]))
+            for i in range(len(data["nevir"]))
+        ) / max(len(data["nevir"]), 1)
 
-    xw_prompts = ["" for r in data["xwinograd_zh"] for _ in r["sentences"]]
-    xw_conts = [s for r in data["xwinograd_zh"] for s in r["sentences"]]
-    xw_scores = score_continuations_bpb(model, tokenizer, xw_prompts, xw_conts, batch_size)
-    xw_acc = sum(
-        int(int(np.argmin(xw_scores[2 * i : 2 * i + 2])) == r["label"]) for i, r in enumerate(data["xwinograd_zh"])
-    ) / max(len(data["xwinograd_zh"]), 1)
-
-    nev_p, nev_c = [], []
-    for r in data["nevir"]:
-        nev_p.extend([f"Document: {r['doc1'][:400]}\nQuery:", f"Document: {r['doc2'][:400]}\nQuery:"])
-        nev_c.extend([r["q1"], r["q1"]])
-        nev_p.extend([f"Document: {r['doc2'][:400]}\nQuery:", f"Document: {r['doc1'][:400]}\nQuery:"])
-        nev_c.extend([r["q2"], r["q2"]])
-    nev_s = score_continuations_bpb(model, tokenizer, nev_p, nev_c, batch_size)
-    nev_acc = sum(
-        int((nev_s[4 * i] < nev_s[4 * i + 1]) and (nev_s[4 * i + 2] < nev_s[4 * i + 3]))
-        for i in range(len(data["nevir"]))
-    ) / max(len(data["nevir"]), 1)
-
-    return {
-        "hellaswag_clean": hs_clean,
-        "noisy_hs_drop": hs_drop,
-        "noisy_hs_antspeak": hs_ant,
-        "arc_challenge": arc_acc,
-        "xwinograd_zh": xw_acc,
-        "nevir_pairwise": nev_acc,
-        "mean_6task_acc": float(np.mean([hs_clean, hs_drop, hs_ant, arc_acc, xw_acc, nev_acc])),
-        "realized_lookup_rate": controller.realized_lookup_rate(),
-    }
+    task_vals = list(out.values())
+    out["mean_6task_acc"] = float(np.mean(task_vals)) if task_vals else 0.0
+    out["realized_lookup_rate"] = controller.realized_lookup_rate()
+    return out
 
 
 def _build_mode_specs(
@@ -681,6 +741,7 @@ def eval_dechunk_stability(
     specs_by_name: dict[str, ModeSpec],
     routers: dict[str, RoutingModule | None],
     batch_size: int,
+    max_stab: int = 256,
 ) -> dict[str, list[dict]]:
     """
     Compare 40-layer Noisy HellaSwag clean-vs-corrupted stability across hard zeroing,
@@ -703,7 +764,8 @@ def eval_dechunk_stability(
         )
         if m in specs_by_name
     ]
-    clean_texts = [r["ctx_clean"] for r in noisy_rows[:64]]
+    stab_rows = noisy_rows if max_stab <= 0 else noisy_rows[:max_stab]
+    clean_texts = [r["ctx_clean"] for r in stab_rows]
     out = {}
     for m_name in target_modes:
         t0 = time.time()
@@ -714,7 +776,7 @@ def eval_dechunk_stability(
         clean_layers, _ = run_forward_collect_layers(model, tokenizer, tap, clean_texts, batch_size, 128)
         pert_layers = {}
         for pmode in PERTURBATION_MODES:
-            p_texts = [r["perturbations"][pmode] for r in noisy_rows[:64]]
+            p_texts = [r["perturbations"][pmode] for r in stab_rows]
             pert_layers[pmode], _ = run_forward_collect_layers(model, tokenizer, tap, p_texts, batch_size, 160)
         curves = score_perturbation_curves(clean_layers, pert_layers)
         out[m_name] = curves
@@ -741,8 +803,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
     parser.add_argument("--hnet-ckpt-n4", default="")
     parser.add_argument("--hnet-ckpt-n2", default="")
-    parser.add_argument("--max-mc", type=int, default=160)
-    parser.add_argument("--max-popqa", type=int, default=240)
+    parser.add_argument("--max-mc", type=int, default=0)
+    parser.add_argument("--max-hellaswag", type=int, default=-1)
+    parser.add_argument("--max-popqa", type=int, default=0)
+    parser.add_argument("--max-domain-docs", type=int, default=0)
+    parser.add_argument("--max-stab", type=int, default=256)
     parser.add_argument("--batch-size", type=int, default=16)
     return parser.parse_args()
 
@@ -791,9 +856,8 @@ def run_domain_and_bpb_experiments(
     for spec in specs:
         _attach_router_for_spec(controller, spec, routers)
         for d_name, d_texts in data["domains"].items():
-            cap = 64 if d_name == "fineweb_en" else 32
-            domain_bpb[d_name][spec.name] = eval_bpb_stream(model, tokenizer, controller, d_texts[:cap], spec, batch_size)
-        popqa_bpb[spec.name] = eval_popqa_causal_bpb(model, tokenizer, controller, data["popqa"][:128], spec, batch_size)
+            domain_bpb[d_name][spec.name] = eval_bpb_stream(model, tokenizer, controller, d_texts, spec, batch_size)
+        popqa_bpb[spec.name] = eval_popqa_causal_bpb(model, tokenizer, controller, data["popqa"], spec, batch_size)
         fw_r, zh_r, cd_r = domain_bpb["fineweb_en"][spec.name], domain_bpb["chinese_zh"][spec.name], domain_bpb["python_code"][spec.name]
         print(
             f"[rev] Mode {spec.name:24s} | rate={fw_r['realized_lookup_rate']:.3f} | "
@@ -811,6 +875,8 @@ def run_downstream_experiments(
     specs_by_name: dict[str, ModeSpec],
     routers: dict[str, RoutingModule | None],
     batch_size: int,
+    out_path: Path | None = None,
+    payload: dict | None = None,
 ) -> dict[str, dict[str, float]]:
     """
     Evaluate real downstream accuracy across key modes on all 6 standard benchmarks.
@@ -846,6 +912,9 @@ def run_downstream_experiments(
             f"ARC={res['arc_challenge']:.3f} | ZH={res['xwinograd_zh']:.3f} | NevIR={res['nevir_pairwise']:.3f} | {time.time()-t0:.1f}s",
             flush=True,
         )
+        if out_path is not None and payload is not None:
+            payload["downstream_by_mode"] = out
+            out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return out
 
 
@@ -863,7 +932,8 @@ def main() -> None:
     tap.attach()
     print(f"[rev] Loaded in {time.time()-t_start:.1f}s | GPU VRAM={torch.cuda.memory_allocated()/1e9:.2f} GB", flush=True)
 
-    data = load_multidomain_and_downstream(args.data_dir, args.max_mc, args.max_popqa)
+    hs_cap = None if args.max_hellaswag < 0 else args.max_hellaswag
+    data = load_multidomain_and_downstream(args.data_dir, args.max_mc, args.max_popqa, args.max_domain_docs, hs_cap)
     specs, routers, cal_meta = calibrate_and_build_specs(
         model,
         tokenizer,
@@ -875,14 +945,30 @@ def main() -> None:
     )
     specs_by_name = {s.name: s for s in specs}
     print(
-        f"[rev] Official H-Net routers loaded: n4={routers['n4'] is not None}, n2={routers['n2'] is not None} "
-        f"({cal_meta['router_params']} params) | tau_zero_25={cal_meta['tau_zero_25']:.4f}",
+        f"[rev] Dataset counts: EN={len(data['domains']['fineweb_en'])}, ZH={len(data['domains']['chinese_zh'])}, "
+        f"MBPP={len(data['domains']['python_code'])}, GSM8K={len(data['domains']['math_gsm8k'])}, "
+        f"PopQA={len(data['popqa'])}, ARC={len(data['arc_challenge'])}, XW-ZH={len(data['xwinograd_zh'])}, "
+        f"NevIR={len(data['nevir'])}, NoisyHS={len(data['noisy_hellaswag'])}",
         flush=True,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     out_path = args.out_dir / "qwen4_reviewer_suite.json"
-    payload = {"model_id": args.model_id, "calibration_router": cal_meta}
+    payload = {
+        "model_id": args.model_id,
+        "calibration_router": cal_meta,
+        "dataset_counts": {
+            "fineweb_en": len(data["domains"]["fineweb_en"]),
+            "chinese_zh": len(data["domains"]["chinese_zh"]),
+            "python_code": len(data["domains"]["python_code"]),
+            "math_gsm8k": len(data["domains"]["math_gsm8k"]),
+            "popqa": len(data["popqa"]),
+            "arc_challenge": len(data["arc_challenge"]),
+            "xwinograd_zh": len(data["xwinograd_zh"]),
+            "nevir": len(data["nevir"]),
+            "noisy_hellaswag": len(data["noisy_hellaswag"]),
+        },
+    }
 
     domain_anatomy, popqa_entity, domain_bpb, popqa_bpb = run_domain_and_bpb_experiments(
         model, tokenizer, controller, data, specs, routers, args.batch_size, cal_meta["tau_zero_25"]
@@ -898,12 +984,12 @@ def main() -> None:
     out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     payload["dechunk_noisy_stability"] = eval_dechunk_stability(
-        model, tokenizer, controller, tap, data["noisy_hellaswag"], specs_by_name, routers, args.batch_size
+        model, tokenizer, controller, tap, data["noisy_hellaswag"], specs_by_name, routers, args.batch_size, args.max_stab
     )
     out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     payload["downstream_by_mode"] = run_downstream_experiments(
-        model, tokenizer, controller, data, specs_by_name, routers, args.batch_size
+        model, tokenizer, controller, data, specs_by_name, routers, args.batch_size, out_path=out_path, payload=payload
     )
     payload["elapsed_seconds"] = time.time() - t_start
     out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")

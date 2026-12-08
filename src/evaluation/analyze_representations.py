@@ -199,10 +199,11 @@ def linear_probe_with_baseline_gain(
 
 def read_jsonl(path: Path, max_rows: int) -> list[dict]:
     """
-    Read up to max_rows JSONL records from path.
+    Read up to max_rows JSONL records from path (`<= 0` reads the entire file).
     """
     assert path.is_file(), f"missing dataset file {path}; run bash scripts/data/prepare_streams.sh first"
-    lines = path.read_text(encoding="utf-8").splitlines()[:max_rows]
+    raw_lines = path.read_text(encoding="utf-8").splitlines()
+    lines = raw_lines if max_rows <= 0 else raw_lines[:max_rows]
     return [json.loads(line) for line in lines]
 
 

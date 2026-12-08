@@ -24,6 +24,7 @@ import math
 import time
 from pathlib import Path
 
+from datasets import load_dataset
 import numpy as np
 import torch
 import torch.nn as nn
@@ -256,38 +257,136 @@ def _eval_blt_domain_bpb(
     }
 
 
-def _eval_blt_mc(model, tokenizer, patcher, blt_mod, hook: _BLTComputeHashHook | None, rows: list[dict], batch_size: int, pert_key: str | None = None) -> float:
+def _score_blt_continuations(
+    model,
+    tokenizer,
+    patcher,
+    blt_mod,
+    hook: _BLTComputeHashHook | None,
+    prompts: list[str],
+    continuations: list[str],
+    batch_size: int,
+    max_bytes: int = 512,
+) -> list[float]:
     """
-    Evaluate BLT byte-level multiple-choice `acc_norm` under an official H-Net hook or baseline ON.
+    Compute length-sorted batched byte-normalized continuation BPB on BLT.
     """
-    dev = next(model.parameters()).device
-    orig_fn = blt_mod.compute_hash_embeddings
+    dev, orig_fn = next(model.parameters()).device, blt_mod.compute_hash_embeddings
     if hook is not None:
         blt_mod.compute_hash_embeddings = hook
 
-    correct = 0
-    for row in rows:
-        ctx = row["perturbations"][pert_key] if pert_key is not None else (row["ctx_clean"] if "ctx_clean" in row else row["ctx"])
-        p_len = len(tokenizer.encode(ctx, add_bos=True, add_eos=False))
-        fulls = [f"{ctx} {end}" for end in row["endings"]]
-        tokens, valid, _ = _encode_byte_batch(tokenizer, fulls, 384, dev)
+    fulls = [f"{p} {c}" if p else c for p, c in zip(prompts, continuations)]
+    p_lens = [len(tokenizer.encode(p, add_bos=True, add_eos=False)) if p else 1 for p in prompts]
+    order = sorted(range(len(fulls)), key=lambda idx: len(fulls[idx]))
+    scores = [0.0] * len(fulls)
+
+    for start in range(0, len(order), batch_size):
+        b_idx = order[start : start + batch_size]
+        chunk = [fulls[j] for j in b_idx]
+        pl = [p_lens[j] for j in b_idx]
+        tokens, valid, _ = _encode_byte_batch(tokenizer, chunk, max_bytes, dev)
         with torch.no_grad():
             patch_lengths, _ = patcher.patch(tokens, include_next_token=True)
             if hook is not None:
                 hook.valid_mask = valid
             logits = model(tokens, patch_lengths=patch_lengths)
-        scores = []
-        for idx in range(len(fulls)):
-            cm = valid[idx, 1:].clone()
-            cm[: max(p_len - 1, 0)] = False
-            m_use = cm if cm.any() else valid[idx, 1:]
-            nll = float(F.cross_entropy(logits[idx, :-1][m_use].float(), tokens[idx, 1:][m_use], reduction="sum").item())
-            scores.append((nll / math.log(2.0)) / max(int(m_use.sum().item()), 1))
-        correct += int(int(np.argmin(scores)) == int(row["label"]))
+        for i, orig_idx in enumerate(b_idx):
+            cm = valid[i, 1:].clone()
+            cm[: max(pl[i] - 1, 0)] = False
+            m_use = cm if cm.any() else valid[i, 1:]
+            nll = float(F.cross_entropy(logits[i, :-1][m_use].float(), tokens[i, 1:][m_use], reduction="sum").item())
+            scores[orig_idx] = (nll / math.log(2.0)) / max(int(m_use.sum().item()), 1)
 
     if hook is not None:
         blt_mod.compute_hash_embeddings = orig_fn
+    return scores
+
+
+def _eval_blt_mc(model, tokenizer, patcher, blt_mod, hook: _BLTComputeHashHook | None, rows: list[dict], batch_size: int, pert_key: str | None = None) -> float:
+    """
+    Evaluate batched BLT byte-level multiple-choice `acc_norm` under an official H-Net hook or baseline ON.
+    """
+    prompts, conts, counts, labels = [], [], [], []
+    for row in rows:
+        ctx = row["perturbations"][pert_key] if pert_key is not None else (row["ctx_clean"] if "ctx_clean" in row else row["ctx"])
+        for end in row["endings"]:
+            prompts.append(ctx)
+            conts.append(end)
+        counts.append(len(row["endings"]))
+        labels.append(int(row["label"]))
+    scores = _score_blt_continuations(model, tokenizer, patcher, blt_mod, hook, prompts, conts, batch_size)
+    correct, pos = 0, 0
+    for cnt, gold in zip(counts, labels):
+        correct += int(int(np.argmin(scores[pos : pos + cnt])) == gold)
+        pos += cnt
     return correct / max(len(rows), 1)
+
+
+def _eval_blt_xwinograd(model, tokenizer, patcher, blt_mod, hook: _BLTComputeHashHook | None, rows: list[dict], batch_size: int) -> float:
+    """
+    Evaluate batched Chinese XWinograd pairwise accuracy on BLT under an official H-Net hook or ON.
+    """
+    prompts = ["" for r in rows for _ in r["sentences"]]
+    conts = [s for r in rows for s in r["sentences"]]
+    scores = _score_blt_continuations(model, tokenizer, patcher, blt_mod, hook, prompts, conts, batch_size)
+    correct = sum(int(int(np.argmin(scores[2 * i : 2 * i + 2])) == int(r["label"])) for i, r in enumerate(rows))
+    return correct / max(len(rows), 1)
+
+
+def _eval_blt_nevir(model, tokenizer, patcher, blt_mod, hook: _BLTComputeHashHook | None, rows: list[dict], batch_size: int) -> float:
+    """
+    Evaluate batched NevIR paired negation retrieval accuracy on BLT.
+    """
+    prompts, conts = [], []
+    for r in rows:
+        prompts.extend([f"Document: {r['doc1'][:300]}\nQuery:", f"Document: {r['doc2'][:300]}\nQuery:"])
+        conts.extend([r["q1"], r["q1"]])
+        prompts.extend([f"Document: {r['doc2'][:300]}\nQuery:", f"Document: {r['doc1'][:300]}\nQuery:"])
+        conts.extend([r["q2"], r["q2"]])
+    scores = _score_blt_continuations(model, tokenizer, patcher, blt_mod, hook, prompts, conts, batch_size)
+    correct = sum(int((scores[4 * i] < scores[4 * i + 1]) and (scores[4 * i + 2] < scores[4 * i + 3])) for i in range(len(rows)))
+    return correct / max(len(rows), 1)
+
+
+def _eval_blt_suite(model, tokenizer, patcher, blt_mod, hook: _BLTComputeHashHook | None, data: dict, batch_size: int) -> dict:
+    """
+    Evaluate full 4-domain byte BPB and 6-task downstream accuracy for one BLT configuration.
+    """
+    domains = {d: _eval_blt_domain_bpb(model, tokenizer, patcher, blt_mod, hook, txt, batch_size) for d, txt in data["domains"].items()}
+    ds = {
+        "hellaswag_clean": _eval_blt_mc(model, tokenizer, patcher, blt_mod, hook, data["noisy_hellaswag"], batch_size),
+        "noisy_hs_drop": _eval_blt_mc(model, tokenizer, patcher, blt_mod, hook, data["noisy_hellaswag"], batch_size, "drop"),
+        "noisy_hs_antspeak": _eval_blt_mc(model, tokenizer, patcher, blt_mod, hook, data["noisy_hellaswag"], batch_size, "antspeak"),
+        "arc_challenge": _eval_blt_mc(model, tokenizer, patcher, blt_mod, hook, data["arc_challenge"], batch_size),
+        "xwinograd_zh": _eval_blt_xwinograd(model, tokenizer, patcher, blt_mod, hook, data["xwinograd_zh"], batch_size),
+        "nevir_pairwise": _eval_blt_nevir(model, tokenizer, patcher, blt_mod, hook, data["nevir"], batch_size),
+    }
+    ds["mean_5task_acc"] = float(np.mean([ds["hellaswag_clean"], ds["noisy_hs_drop"], ds["noisy_hs_antspeak"], ds["arc_challenge"], ds["xwinograd_zh"]]))
+    ds["mean_6task_acc"] = float(np.mean(list(ds.values())[:6]))
+    return {"domain_bpb": domains, "downstream": ds}
+
+
+def _build_blt_train_corpora(data_dir: Path, train_docs: int, eval_zh_count: int) -> tuple[list[str], list[str]]:
+    """
+    Build strictly disjoint English-only and 50% EN / 25% ZH / 25% Code training corpora.
+    """
+    fw_rows = read_jsonl(data_dir / "fineweb_edu_stream.jsonl", 0)
+    t_start = 500 if len(fw_rows) >= 700 else TRAIN_DOC_START_INDEX
+    en_texts = [row["text"][:1000] for row in fw_rows[t_start : t_start + train_docs]]
+    assert len(en_texts) >= 64, f"expected >=64 unlabeled EN training docs after index {t_start}"
+
+    zh_stream = load_dataset("HuggingFaceFW/fineweb-2", name="cmn_Hani", split="train", streaming=True)
+    zh_train = [ex["text"][:450] for idx, ex in zip(range(eval_zh_count + 200), zh_stream) if idx >= eval_zh_count]
+    mbpp_train = load_dataset("google-research-datasets/mbpp", "full", split="train")
+    code_train = [f"# {r['text']}\n{r['code']}"[:900] for r in mbpp_train]
+
+    multi_texts = []
+    for idx in range(min(len(en_texts), 200)):
+        multi_texts.append(en_texts[idx])
+        multi_texts.append(en_texts[(idx + 200) % len(en_texts)])
+        multi_texts.append(zh_train[idx % len(zh_train)])
+        multi_texts.append(code_train[idx % len(code_train)])
+    return en_texts, multi_texts
 
 
 def parse_args() -> argparse.Namespace:
@@ -302,59 +401,23 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--bits", type=int, default=4)
     parser.add_argument("--steps", type=int, default=240)
     parser.add_argument("--train-docs", type=int, default=400)
+    parser.add_argument("--train-mix", choices=("en", "multilingual", "both"), default="both")
     parser.add_argument("--batch-size", type=int, default=4)
+    parser.add_argument("--eval-batch-size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--ratio-alpha", type=float, default=HNET_RATIO_LOSS_ALPHA)
-    parser.add_argument("--max-mc", type=int, default=100)
+    parser.add_argument("--max-mc", type=int, default=0)
+    parser.add_argument("--max-hellaswag", type=int, default=-1)
+    parser.add_argument("--max-popqa", type=int, default=0)
+    parser.add_argument("--max-domain-docs", type=int, default=0)
     return parser.parse_args()
-
-
-def _eval_blt_xwinograd(model, tokenizer, patcher, blt_mod, hook: _BLTComputeHashHook | None, rows: list[dict]) -> float:
-    """
-    Evaluate Chinese XWinograd pairwise accuracy on BLT under an official H-Net hook or ON.
-    """
-    dev, orig_fn = next(model.parameters()).device, blt_mod.compute_hash_embeddings
-    if hook is not None:
-        blt_mod.compute_hash_embeddings = hook
-    correct = 0
-    for row in rows:
-        tokens, valid, _ = _encode_byte_batch(tokenizer, row["sentences"], 384, dev)
-        with torch.no_grad():
-            patch_lengths, _ = patcher.patch(tokens, include_next_token=True)
-            if hook is not None:
-                hook.valid_mask = valid
-            logits = model(tokens, patch_lengths=patch_lengths)
-        scores = []
-        for idx in range(2):
-            m = valid[idx, 1:]
-            nll = float(F.cross_entropy(logits[idx, :-1][m].float(), tokens[idx, 1:][m], reduction="sum").item())
-            scores.append((nll / math.log(2.0)) / max(int(m.sum().item()), 1))
-        correct += int(int(np.argmin(scores)) == int(row["label"]))
-    if hook is not None:
-        blt_mod.compute_hash_embeddings = orig_fn
-    return correct / max(len(rows), 1)
-
-
-def _eval_blt_suite(model, tokenizer, patcher, blt_mod, hook: _BLTComputeHashHook | None, data: dict, batch_size: int) -> dict:
-    """
-    Evaluate 4-domain byte BPB and 5-task downstream accuracy for one BLT configuration.
-    """
-    domains = {d: _eval_blt_domain_bpb(model, tokenizer, patcher, blt_mod, hook, txt[:32], batch_size) for d, txt in data["domains"].items()}
-    ds = {
-        "hellaswag_clean": _eval_blt_mc(model, tokenizer, patcher, blt_mod, hook, data["noisy_hellaswag"], batch_size),
-        "noisy_hs_drop": _eval_blt_mc(model, tokenizer, patcher, blt_mod, hook, data["noisy_hellaswag"], batch_size, "drop"),
-        "noisy_hs_antspeak": _eval_blt_mc(model, tokenizer, patcher, blt_mod, hook, data["noisy_hellaswag"], batch_size, "antspeak"),
-        "arc_challenge": _eval_blt_mc(model, tokenizer, patcher, blt_mod, hook, data["arc_challenge"], batch_size),
-        "xwinograd_zh": _eval_blt_xwinograd(model, tokenizer, patcher, blt_mod, hook, data["xwinograd_zh"]),
-    }
-    ds["mean_5task_acc"] = float(np.mean(list(ds.values())))
-    return {"domain_bpb": domains, "downstream": ds}
 
 
 def _save_blt_progress(
     out_path: Path,
     model_id: str,
     bits: int,
+    dataset_counts: dict[str, int],
     training_summary: dict,
     results: dict,
     t0: float,
@@ -366,11 +429,35 @@ def _save_blt_progress(
         "model_id": model_id,
         "backbone_weights_trained": 0,
         "bits": bits,
+        "dataset_counts": dataset_counts,
         "training_summary": training_summary,
         "results": results,
         "elapsed_seconds": time.time() - t0,
     }
     out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def _blt_schedule(train_mix: str) -> list[tuple[str, str, float, float, int | None, str | None]]:
+    """
+    Build ordered `(name, corpus_key, compression_ratio, alpha, fixed_stride, ckpt_name)` schedule.
+    """
+    sched: list[tuple[str, str, float, float, int | None, str | None]] = []
+    if train_mix in ("en", "both"):
+        sched.extend([
+            ("hnet_n2_a05_int4", "en", 2.0, 0.5, None, "blt_hnet_router_n2.pt"),
+            ("hnet_n4_a05_int4", "en", 4.0, 0.5, None, "blt_hnet_router_n4_a05.pt"),
+            ("hnet_n4_a20_int4", "en", 4.0, 2.0, None, "blt_hnet_router_n4_a20.pt"),
+        ])
+    if train_mix in ("multilingual", "both"):
+        sched.extend([
+            ("hnet_multilingual_n4_a05_int4", "multi", 4.0, 0.5, None, "blt_hnet_router_multi_n4_a05.pt"),
+            ("hnet_multilingual_n4_a20_int4", "multi", 4.0, 2.0, None, "blt_hnet_router_multi_n4_a20.pt"),
+        ])
+    sched.extend([
+        ("fixed_stride_n2_int4", "none", 2.0, 0.0, 2, None),
+        ("fixed_stride_n4_int4", "none", 4.0, 0.0, 4, None),
+    ])
+    return sched
 
 
 def main() -> None:
@@ -389,37 +476,45 @@ def main() -> None:
     import bytelatent.model.blt as blt_mod  # noqa: PLC0415
 
     d_model = int(model.local_encoder.tok_embeddings.embedding_dim)
-    data = load_multidomain_and_downstream(args.data_dir, args.max_mc, max_popqa=128)
-    fw_rows = read_jsonl(args.data_dir / "fineweb_edu_stream.jsonl", TRAIN_DOC_START_INDEX + args.train_docs)
-    train_texts = [row["text"][:1000] for row in fw_rows[TRAIN_DOC_START_INDEX:]]
+    hs_cap = None if args.max_hellaswag < 0 else args.max_hellaswag
+    data = load_multidomain_and_downstream(args.data_dir, args.max_mc, args.max_popqa, args.max_domain_docs, hs_cap)
+    counts = {
+        "fineweb_en": len(data["domains"]["fineweb_en"]),
+        "chinese_zh": len(data["domains"]["chinese_zh"]),
+        "python_code": len(data["domains"]["python_code"]),
+        "math_gsm8k": len(data["domains"]["math_gsm8k"]),
+        "arc_challenge": len(data["arc_challenge"]),
+        "xwinograd_zh": len(data["xwinograd_zh"]),
+        "nevir": len(data["nevir"]),
+        "noisy_hellaswag": len(data["noisy_hellaswag"]),
+    }
+    print(f"[blt-hnet] Dataset counts: {counts}", flush=True)
+    en_texts, multi_texts = _build_blt_train_corpora(args.data_dir, args.train_docs, counts["chinese_zh"])
+    corpora = {"en": en_texts, "multi": multi_texts}
 
-    results = {"on": _eval_blt_suite(model, tokenizer, patcher, blt_mod, None, data, args.batch_size)}
+    results = {"on": _eval_blt_suite(model, tokenizer, patcher, blt_mod, None, data, args.eval_batch_size)}
     training_summary = {}
     out_path = args.out_dir / "blt_official_hnet_training.json"
-    schedule = (
-        ("hnet_n2_a05_int4", 2.0, 0.5, None, "blt_hnet_router_n2.pt"),
-        ("hnet_n4_a05_int4", 4.0, 0.5, None, "blt_hnet_router_n4_a05.pt"),
-        ("hnet_n4_a20_int4", 4.0, 2.0, None, "blt_hnet_router_n4_a20.pt"),
-        ("fixed_stride_n2_int4", 2.0, 0.0, 2, None),
-        ("fixed_stride_n4_int4", 4.0, 0.0, 4, None),
-    )
-    for name, ratio, alpha, stride, ckpt in schedule:
+    _save_blt_progress(out_path, args.model_id, args.bits, counts, training_summary, results, t0)
+
+    for name, c_key, ratio, alpha, stride, ckpt in _blt_schedule(args.train_mix):
         mod = OfficialHNetBLTEngram(d_model=d_model, bits=args.bits, fixed_stride=stride).to(dev)
         if stride is None:
             training_summary[name] = train_official_hnet_blt_lm(
-                model, tokenizer, patcher, blt_mod, mod, train_texts, ratio, args.steps, args.batch_size, args.lr, alpha
+                model, tokenizer, patcher, blt_mod, mod, corpora[c_key], ratio, args.steps, args.batch_size, args.lr, alpha
             )
+            assert ckpt is not None
             torch.save(mod.routing_module.state_dict(), args.out_dir / ckpt)
         hook = _BLTComputeHashHook(mod, blt_mod.byte_group_hash_function)
-        results[name] = _eval_blt_suite(model, tokenizer, patcher, blt_mod, hook, data, args.batch_size)
+        results[name] = _eval_blt_suite(model, tokenizer, patcher, blt_mod, hook, data, args.eval_batch_size)
         en, zh = results[name]["domain_bpb"]["fineweb_en"], results[name]["domain_bpb"]["chinese_zh"]
         ds = results[name]["downstream"]
         print(
-            f"[blt-hnet] {name:20s} | rate={en['realized_lookup_rate']:.3f} | EN={en['bpb']:.4f} | "
-            f"ZH={zh['bpb']:.4f} | 5-task={ds['mean_5task_acc']:.3f} (ZH={ds['xwinograd_zh']:.3f})",
+            f"[blt-hnet] {name:30s} | rate={en['realized_lookup_rate']:.3f} | EN={en['bpb']:.4f} | "
+            f"ZH={zh['bpb']:.4f} | 5t={ds['mean_5task_acc']:.3f} | 6t={ds['mean_6task_acc']:.3f} | ARC={ds['arc_challenge']:.3f}",
             flush=True,
         )
-        _save_blt_progress(out_path, args.model_id, args.bits, training_summary, results, t0)
+        _save_blt_progress(out_path, args.model_id, args.bits, counts, training_summary, results, t0)
 
     print(f"[blt-hnet] Saved {out_path} ({time.time() - t0:.1f}s)", flush=True)
     del model

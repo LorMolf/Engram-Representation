@@ -13,8 +13,11 @@ CPU_LAYERS=${CPU_LAYERS:-0}
 CLUSTER_AUTO=${CLUSTER_AUTO:-no}
 HNET_CKPT_N4=${HNET_CKPT_N4:-""}
 HNET_CKPT_N2=${HNET_CKPT_N2:-""}
-MAX_MC=${MAX_MC:-160}
-MAX_POPQA=${MAX_POPQA:-240}
+MAX_MC=${MAX_MC:-0}
+MAX_HELLASWAG=${MAX_HELLASWAG:--1}
+MAX_POPQA=${MAX_POPQA:-0}
+MAX_DOMAIN_DOCS=${MAX_DOMAIN_DOCS:-0}
+MAX_STAB=${MAX_STAB:-256}
 BATCH_SIZE=${BATCH_SIZE:-16}
 
 exec "$PYTHON" -m evaluation.audit_qwen4_reviewer_suite \
@@ -28,5 +31,8 @@ exec "$PYTHON" -m evaluation.audit_qwen4_reviewer_suite \
   --hnet-ckpt-n4 "$HNET_CKPT_N4" \
   --hnet-ckpt-n2 "$HNET_CKPT_N2" \
   --max-mc "$MAX_MC" \
+  --max-hellaswag "$MAX_HELLASWAG" \
   --max-popqa "$MAX_POPQA" \
+  --max-domain-docs "$MAX_DOMAIN_DOCS" \
+  --max-stab "$MAX_STAB" \
   --batch-size "$BATCH_SIZE"
