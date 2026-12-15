@@ -11,6 +11,15 @@ import numpy as np
 import torch
 import torch.nn as nn
 
+from data.eval_splits import (
+    CHINESE_MAX_EVAL_DOCS,
+    CHINESE_TRAIN_START,
+    FINEWEB_CAL_END,
+    FINEWEB_CAL_START,
+    FINEWEB_MAX_EVAL_DOCS,
+    FINEWEB_TRAIN_START,
+    read_jsonl_rows,
+)
 from evaluation.audit_blt_engram import patch_lengths_to_start_mask
 from evaluation.engram_adapters import (
     BLTByteHashEngramController,
@@ -264,3 +273,43 @@ def test_uv_per_model_env_builder() -> None:
     assert cmds[0] == ["uv", "venv", "--python", "3.12", ".venvs/blt"]
     assert ".[dev,blt]" in cmds[1]
     assert "mslk" in cmds[2]
+
+
+def test_blt_valid_mask_and_order_pruning() -> None:
+    """
+    Verify `BLTByteHashEngramController` excludes padding from lookup rates and skips pruned tables (`n > 6`).
+    """
+    torch.manual_seed(31)
+    model = _DummyBLTModel(vocab=64, d_model=16).eval()
+    ctrl = BLTByteHashEngramController(model, byte_offset=4, byte_group_sizes=[3, 4, 5, 6, 7, 8])
+    hash_ids = torch.randint(0, 64, (2, 12))
+
+    valid = torch.ones((2, 12), dtype=torch.bool)
+    valid[1, 6:] = False
+    ctrl.current_valid_mask = valid
+    ctrl.spec = ModeSpec("fixed_stride_n2_ffill_int4", "fixed_stride", "ffill", 4, 0.0, 0.5, max_ngram_order=6)
+    ctrl.reset_stats()
+    out_clean = model(hash_ids)
+    assert abs(ctrl.realized_lookup_rate() - 0.5) < 1e-6
+    assert ctrl.total == 18
+
+    with torch.no_grad():
+        model.encoder_hash_tok_embedding[4].weight.fill_(1e4)
+        model.encoder_hash_tok_embedding[5].weight.fill_(-1e4)
+    ctrl.reset_stats()
+    out_after = model(hash_ids)
+    assert torch.equal(out_clean, out_after)
+
+
+def test_eval_splits_disjoint_boundaries(tmp_path: Path) -> None:
+    """
+    Verify unified eval/calibration/train split boundaries have zero overlap and `read_jsonl_rows` caps cleanly.
+    """
+    assert FINEWEB_MAX_EVAL_DOCS == FINEWEB_CAL_START
+    assert FINEWEB_CAL_END == FINEWEB_TRAIN_START
+    assert CHINESE_MAX_EVAL_DOCS == CHINESE_TRAIN_START
+
+    p = tmp_path / "sample.jsonl"
+    p.write_text("\n".join(f'{{"id": {i}}}' for i in range(10)), encoding="utf-8")
+    assert len(read_jsonl_rows(p, 0)) == 10
+    assert len(read_jsonl_rows(p, 4)) == 4

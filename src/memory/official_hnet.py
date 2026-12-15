@@ -22,11 +22,13 @@ Usage:
 from __future__ import annotations
 
 import importlib.util
+import math
 import sys
 import types
 from pathlib import Path
 
 import torch
+import torch.nn as nn
 
 
 # Official H-Net ratio-loss coefficient from Hwang, Wang & Gu (arXiv:2507.07955, Section 2.3).
@@ -219,18 +221,151 @@ def dechunk_with_official_hnet(
     return restored.view(orig_shape).to(values.dtype)
 
 
+def _is_no_decay_param(name: str, param: nn.Parameter) -> bool:
+    """
+    Match verbatim `third_party/hnet/hnet/utils/train.py:group_params` zero-decay exclusions.
+    """
+    lower = name.lower()
+    return param.ndim <= 1 or lower.endswith(".bias") or lower == "bias" or "norm" in lower
+
+
+def _append_decay_groups(
+    named: list[tuple[str, nn.Parameter]],
+    lr: float,
+    weight_decay: float,
+    groups: list[dict],
+    all_params: list[nn.Parameter],
+) -> None:
+    """
+    Append decay and zero-decay AdamW parameter groups for one named parameter slice.
+    """
+    decay = [p for n, p in named if not _is_no_decay_param(n, p)]
+    no_decay = [p for n, p in named if _is_no_decay_param(n, p)]
+    if decay:
+        groups.append({"params": decay, "lr": float(lr), "weight_decay": float(weight_decay)})
+        all_params.extend(decay)
+    if no_decay:
+        groups.append({"params": no_decay, "lr": float(lr), "weight_decay": 0.0})
+        all_params.extend(no_decay)
+
+
+def build_hnet_param_groups(
+    router_module: nn.Module | None,
+    engram_named_params: list[tuple[str, nn.Parameter]],
+    base_lr: float,
+    router_lr_mult: float = 3.0,
+    weight_decay: float = 0.01,
+) -> tuple[list[dict], list[nn.Parameter]]:
+    """
+    Build AdamW parameter groups following H-Net App. C (`3x` outer router LR, `wd=0` on norms/biases).
+    """
+    groups: list[dict] = []
+    all_params: list[nn.Parameter] = []
+
+    if router_module is not None:
+        _append_decay_groups(list(router_module.named_parameters()), base_lr * router_lr_mult, weight_decay, groups, all_params)
+    if engram_named_params:
+        _append_decay_groups(engram_named_params, base_lr, weight_decay, groups, all_params)
+    assert all_params, "build_hnet_param_groups requires at least one trainable parameter"
+    return groups, all_params
+
+
+def make_wsd_scheduler(
+    optimizer: torch.optim.Optimizer,
+    total_steps: int,
+    warmup_frac: float = 0.10,
+    decay_frac: float = 0.20,
+    min_lr_ratio: float = 0.10,
+) -> torch.optim.lr_scheduler.LambdaLR:
+    """
+    Official H-Net Warmup-Stable-Decay (WSD) schedule: 10% linear warmup, 70% stable, 20% smooth decay.
+    """
+    steps = max(int(total_steps), 1)
+    warmup = max(1, int(round(steps * warmup_frac))) if steps >= 10 else 0
+    decay = max(1, int(round(steps * decay_frac))) if steps >= 10 else 0
+    decay_start = max(warmup, steps - decay)
+
+    def _lr_mult(step: int) -> float:
+        if warmup > 0 and step < warmup:
+            return float(step + 1) / float(warmup)
+        if decay > 0 and step >= decay_start:
+            progress = min(1.0, float(step - decay_start) / float(max(decay, 1)))
+            return float(min_lr_ratio + 0.5 * (1.0 - min_lr_ratio) * (1.0 + math.cos(math.pi * progress)))
+        return 1.0
+
+    return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=_lr_mult)
+
+
+class DualRateController:
+    """
+    Primal-dual multiplier on `official_load_balancing_loss`: held during WSD warmup, updated during
+    the stable plateau to lock realized rate onto `1 / N`, and frozen during final WSD decay.
+    """
+
+    def __init__(
+        self,
+        target_rate: float,
+        init_alpha: float,
+        total_steps: int,
+        warmup_frac: float = 0.10,
+        decay_frac: float = 0.20,
+        lr_dual: float = 0.20,
+        ema_beta: float = 0.90,
+        min_alpha: float = 0.01,
+        max_alpha: float = 10.0,
+    ) -> None:
+        steps = max(int(total_steps), 1)
+        self.target_rate = float(target_rate)
+        self.alpha = float(init_alpha)
+        self.warmup_steps = int(round(steps * warmup_frac))
+        self.freeze_step = max(self.warmup_steps, steps - int(round(steps * decay_frac)))
+        self.lr_dual = float(lr_dual)
+        self.ema_beta = float(ema_beta)
+        self.min_alpha = float(min_alpha)
+        self.max_alpha = float(max_alpha)
+        self.ema_rate: float | None = None
+
+    def update(self, step: int, batch_rate: float) -> float:
+        """
+        Update smoothed rate and adjust `alpha` during the WSD stable phase only.
+        """
+        r = float(batch_rate)
+        self.ema_rate = r if self.ema_rate is None else (self.ema_beta * self.ema_rate + (1.0 - self.ema_beta) * r)
+        if self.warmup_steps <= step < self.freeze_step:
+            err = self.ema_rate - self.target_rate
+            updated = self.alpha * math.exp(self.lr_dual * err)
+            self.alpha = float(min(self.max_alpha, max(self.min_alpha, updated)))
+        return self.alpha
+
+
+def select_rate_feasible_checkpoint(records: list[dict], target_rate: float, tol: float = 0.03) -> dict:
+    """
+    Choose the validation snapshot with lowest `val_loss` within `|val_rate - target_rate| <= tol`,
+    falling back to the checkpoint closest to `target_rate` when none lies inside `tol`.
+    """
+    assert records, "validation records must be non-empty"
+    feasible = [rec for rec in records if abs(float(rec["val_rate"]) - target_rate) <= tol]
+    if feasible:
+        return min(feasible, key=lambda rec: (float(rec["val_loss"]), abs(float(rec["val_rate"]) - target_rate)))
+    return min(records, key=lambda rec: (abs(float(rec["val_rate"]) - target_rate), float(rec["val_loss"])))
+
+
 __all__ = [
     "ChunkLayer",
     "DeChunkLayer",
+    "DualRateController",
     "HNET_DEFAULT_HEADDIM",
     "HNET_RATIO_LOSS_ALPHA",
     "RoutingModule",
     "RoutingModuleOutput",
     "STE",
+    "build_hnet_param_groups",
     "dechunk_with_official_hnet",
     "load_balancing_loss",
     "make_official_dechunk_layer",
+    "make_wsd_scheduler",
     "official_load_balancing_loss",
     "pytorch_mamba_chunk_scan_combined",
+    "select_rate_feasible_checkpoint",
     "ste_func",
 ]

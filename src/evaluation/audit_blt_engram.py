@@ -3,12 +3,12 @@ Byte-level 6-order hashed n-gram Engram audit for official Meta `facebook/blt-1b
 
 Uses verbatim upstream `third_party/blt` and hooks `model.encoder_hash_tok_embedding`
 (6 byte n-gram hash tables, n=3..8, 3.07B-3.84B params) via `BLTByteHashEngramController`:
-1. 16 strictly causal routing, dechunking (`zero`/`ffill`/`ema`), and quantization (`INT4`/`INT2`)
-   modes across 4 domains (`fineweb_en`, `chinese_zh`, `python_code`, `math_gsm8k`) + `popqa`.
-2. Cumulative n-gram order ablation (n<=3 .. n<=8) across English, Chinese (3 bytes/char), & Code.
-3. Downstream `acc_norm` on HellaSwag Clean, Noisy HellaSwag (`drop` & `antspeak`), ARC-Challenge,
-   and XWinograd-ZH.
-4. Byte-level boundary clustering and live CPU-to-GPU sparse gather wall-clock latency.
+1. 11 strictly causal routing, order-pruning, dechunking (`zero`/`ffill`), and quantization
+   (`INT4`/`INT2`) modes across 4 domains (`fineweb_en`, `chinese_zh`, `python_code`, `math_gsm8k`),
+   `popqa`, and all 6 downstream tasks (`HellaSwag Clean`, `Noisy HellaSwag Drop/AntSpeak`,
+   `ARC-Challenge`, `XWinograd-ZH`, `NevIR`).
+2. Cumulative n-gram order ablation (`none`, `n<=3` .. `n<=8`) across English, Chinese, and Code.
+3. Live CPU-to-GPU sparse gather wall-clock latency across 100%, 50%, 25%, and 12.5% lookup rates.
 
 Usage:
     python -m evaluation.audit_blt_engram \
@@ -32,10 +32,31 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from data.eval_splits import (
+    DEFAULT_DOMAIN_DOCS,
+    DEFAULT_HELLASWAG_ROWS,
+    DEFAULT_MC_ROWS,
+    DEFAULT_POPQA_ROWS,
+    DEFAULT_XWINOGRAD_ROWS,
+    load_unified_eval_data,
+)
 from evaluation.audit_qwen4_engram import compute_hnet_cosine_boundary_score
-from evaluation.audit_qwen4_reviewer_suite import load_multidomain_and_downstream
 from evaluation.engram_adapters import BLTByteHashEngramController
 from evaluation.qwen4_router_ops import ModeSpec
+
+
+# Unified UTF-8 byte sequence cap applied across all BLT domain, PopQA, and downstream evaluations.
+BLT_EVAL_MAX_BYTES = 512
+
+# Explicit downstream keys aggregated into 5-task and 6-task averages.
+BLT_FIVE_TASK_KEYS = (
+    "hellaswag_clean",
+    "noisy_hs_drop",
+    "noisy_hs_antspeak",
+    "arc_challenge",
+    "xwinograd_zh",
+)
+BLT_SIX_TASK_KEYS = BLT_FIVE_TASK_KEYS + ("nevir_pairwise",)
 
 
 def patch_lengths_to_start_mask(patch_lengths: torch.Tensor, seq_len: int) -> torch.Tensor:
@@ -115,7 +136,7 @@ def load_blt_model(model_id: str, entropy_repo: str | None, device: torch.device
 
 def _encode_byte_batch(tokenizer, texts: list[str], max_bytes: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor, int]:
     """
-    Encode UTF-8 texts into EOS-padded BLT byte-token tensors (valid IDs in [0, 260)) and byte count.
+    Encode UTF-8 texts into EOS-padded BLT byte-token tensors (valid IDs in `[0, 260)`) and byte count.
     """
     seqs = [tokenizer.encode(t, add_bos=True, add_eos=False)[:max_bytes] for t in texts]
     max_len = max(len(s) for s in seqs)
@@ -130,16 +151,25 @@ def _encode_byte_batch(tokenizer, texts: list[str], max_bytes: int, device: torc
     return tokens, valid, tot_bytes
 
 
-def _prepare_blt_context(model, patcher, controller: BLTByteHashEngramController, tokens: torch.Tensor) -> torch.Tensor:
+def _prepare_blt_context(
+    model,
+    patcher,
+    controller: BLTByteHashEngramController,
+    tokens: torch.Tensor,
+    valid: torch.Tensor,
+    compute_hnet_scores: bool = False,
+) -> torch.Tensor:
     """
-    Compute BLT entropy patch_lengths and populate controller byte IDs, patch mask, and H-Net scores.
+    Compute BLT entropy `patch_lengths` and populate controller byte IDs, valid mask, patch mask, and scores.
     """
-    patch_lengths, _ = patcher.patch(tokens, include_next_token=True)
-    controller.current_byte_ids = tokens
-    controller.current_patch_mask = patch_lengths_to_start_mask(patch_lengths, tokens.shape[1])
     with torch.no_grad():
-        raw_emb = model.local_encoder.tok_embeddings(tokens)
-        controller.current_boundary_scores = compute_hnet_cosine_boundary_score(raw_emb)
+        patch_lengths, _ = patcher.patch(tokens, include_next_token=True)
+        controller.current_byte_ids = tokens
+        controller.current_valid_mask = valid
+        controller.current_patch_mask = patch_lengths_to_start_mask(patch_lengths, tokens.shape[1])
+        if compute_hnet_scores or controller.spec.router == "hnet_zero":
+            raw_emb = model.local_encoder.tok_embeddings(tokens)
+            controller.current_boundary_scores = compute_hnet_cosine_boundary_score(raw_emb)
     return patch_lengths
 
 
@@ -151,10 +181,10 @@ def eval_blt_bpb_stream(
     texts: list[str],
     spec: ModeSpec,
     batch_size: int,
-    max_bytes: int = 384,
+    max_bytes: int = BLT_EVAL_MAX_BYTES,
 ) -> dict:
     """
-    Compute exact UTF-8 Bits-Per-Byte and realized byte-lookup rate on official Meta BLT.
+    Compute exact UTF-8 Bits-Per-Byte and padding-aware realized byte-lookup rate on official Meta BLT.
     """
     controller.spec = spec
     controller.reset_stats()
@@ -163,21 +193,29 @@ def eval_blt_bpb_stream(
 
     for start in range(0, len(texts), batch_size):
         tokens, valid, b_cnt = _encode_byte_batch(tokenizer, texts[start : start + batch_size], max_bytes, dev)
-        patch_lengths = _prepare_blt_context(model, patcher, controller, tokens)
+        patch_lengths = _prepare_blt_context(model, patcher, controller, tokens, valid)
         with torch.no_grad():
             logits = model(tokens, patch_lengths=patch_lengths)
-        targets = tokens[:, 1:]
-        v_pred = valid[:, 1:]
+        targets, v_pred = tokens[:, 1:], valid[:, 1:]
         for i in range(tokens.shape[0]):
             m = v_pred[i]
             if m.any():
                 tot_nats += float(F.cross_entropy(logits[i, :-1][m].float(), targets[i][m], reduction="sum").item())
         tot_bytes += b_cnt
 
+    active_tables = (
+        sum(int(order <= spec.max_ngram_order) for order in controller.table_orders)
+        if controller.table_orders is not None
+        else len(controller.tables)
+    )
+    if spec.router == "off":
+        active_tables = 0
     return {
         "bpb": (tot_nats / math.log(2.0)) / max(tot_bytes, 1),
         "utf8_bytes": tot_bytes,
         "realized_lookup_rate": controller.realized_lookup_rate(),
+        "active_tables": active_tables,
+        "total_tables": len(controller.tables),
     }
 
 
@@ -189,6 +227,7 @@ def eval_blt_popqa_bpb(
     popqa_rows: list[dict],
     spec: ModeSpec,
     batch_size: int,
+    max_bytes: int = BLT_EVAL_MAX_BYTES,
 ) -> dict:
     """
     Score gold-answer UTF-8 BPB on PopQA stratified into rare vs. popular halves for BLT.
@@ -207,8 +246,8 @@ def eval_blt_popqa_bpb(
     per_bpb = []
     for start in range(0, len(texts), batch_size):
         chunk, pl_c = texts[start : start + batch_size], p_lens[start : start + batch_size]
-        tokens, valid, _ = _encode_byte_batch(tokenizer, chunk, 384, dev)
-        patch_lengths = _prepare_blt_context(model, patcher, controller, tokens)
+        tokens, valid, _ = _encode_byte_batch(tokenizer, chunk, max_bytes, dev)
+        patch_lengths = _prepare_blt_context(model, patcher, controller, tokens, valid)
         with torch.no_grad():
             logits = model(tokens, patch_lengths=patch_lengths)
         for i in range(len(chunk)):
@@ -230,6 +269,47 @@ def eval_blt_popqa_bpb(
     }
 
 
+def score_blt_continuations(
+    model,
+    tokenizer,
+    patcher,
+    controller: BLTByteHashEngramController,
+    prompts: list[str],
+    continuations: list[str],
+    spec: ModeSpec,
+    batch_size: int,
+    max_bytes: int = BLT_EVAL_MAX_BYTES,
+) -> list[float]:
+    """
+    Compute length-sorted batched byte-normalized continuation BPB on official Meta BLT.
+    """
+    controller.spec = spec
+    controller.reset_stats()
+    dev = next(model.parameters()).device
+
+    fulls = [f"{p} {c}" if p else c for p, c in zip(prompts, continuations)]
+    p_lens = [len(tokenizer.encode(p, add_bos=True, add_eos=False)) if p else 1 for p in prompts]
+    order = sorted(range(len(fulls)), key=lambda idx: len(fulls[idx]))
+    scores = [0.0] * len(fulls)
+
+    for start in range(0, len(order), batch_size):
+        b_idx = order[start : start + batch_size]
+        chunk = [fulls[j] for j in b_idx]
+        pl = [p_lens[j] for j in b_idx]
+        tokens, valid, _ = _encode_byte_batch(tokenizer, chunk, max_bytes, dev)
+        patch_lengths = _prepare_blt_context(model, patcher, controller, tokens, valid)
+        with torch.no_grad():
+            logits = model(tokens, patch_lengths=patch_lengths)
+        for i, orig_idx in enumerate(b_idx):
+            cm = valid[i, 1:].clone()
+            cm[: max(pl[i] - 1, 0)] = False
+            m_use = cm if cm.any() else valid[i, 1:]
+            nll = float(F.cross_entropy(logits[i, :-1][m_use].float(), tokens[i, 1:][m_use], reduction="sum").item())
+            scores[orig_idx] = (nll / math.log(2.0)) / max(int(m_use.sum().item()), 1)
+
+    return scores
+
+
 def eval_blt_mc_acc(
     model,
     tokenizer,
@@ -237,97 +317,167 @@ def eval_blt_mc_acc(
     controller: BLTByteHashEngramController,
     rows: list[dict],
     spec: ModeSpec,
+    batch_size: int,
     ctx_key: str = "ctx_clean",
     pert_key: str | None = None,
-) -> float:
+) -> tuple[float, float]:
     """
-    Evaluate batched byte-normalized multiple-choice `acc_norm` on Clean/Noisy HellaSwag or ARC.
+    Evaluate length-sorted batched byte-normalized multiple-choice `acc_norm` on HellaSwag or ARC.
     """
-    controller.spec = spec
-    controller.reset_stats()
-    dev = next(model.parameters()).device
-    correct = 0
+    prompts, conts, counts, labels = [], [], [], []
     for row in rows:
         ctx = row["perturbations"][pert_key] if pert_key is not None else row[ctx_key]
-        p_len = len(tokenizer.encode(ctx, add_bos=True, add_eos=False))
-        fulls = [f"{ctx} {end}" for end in row["endings"]]
-        tokens, valid, _ = _encode_byte_batch(tokenizer, fulls, 512, dev)
-        patch_lengths = _prepare_blt_context(model, patcher, controller, tokens)
-        with torch.no_grad():
-            logits = model(tokens, patch_lengths=patch_lengths)
-        scores = []
-        for i in range(len(fulls)):
-            m = valid[i, 1:].clone()
-            m[: max(p_len - 1, 0)] = False
-            if not m.any():
-                m = valid[i, 1:]
-            loss_sum = float(F.cross_entropy(logits[i, :-1][m].float(), tokens[i, 1:][m], reduction="sum").item())
-            scores.append((loss_sum / math.log(2.0)) / max(int(m.sum().item()), 1))
-        correct += int(int(np.argmin(scores)) == int(row["label"]))
-    return correct / max(len(rows), 1)
+        for end in row["endings"]:
+            prompts.append(ctx)
+            conts.append(end)
+        counts.append(len(row["endings"]))
+        labels.append(int(row["label"]))
+
+    scores = score_blt_continuations(model, tokenizer, patcher, controller, prompts, conts, spec, batch_size)
+    correct, pos = 0, 0
+    for cnt, gold in zip(counts, labels):
+        correct += int(int(np.argmin(scores[pos : pos + cnt])) == gold)
+        pos += cnt
+    return correct / max(len(rows), 1), controller.realized_lookup_rate()
 
 
-def eval_blt_xwinograd_zh(model, tokenizer, patcher, controller: BLTByteHashEngramController, rows: list[dict], spec: ModeSpec) -> float:
+def eval_blt_xwinograd_zh(
+    model,
+    tokenizer,
+    patcher,
+    controller: BLTByteHashEngramController,
+    rows: list[dict],
+    spec: ModeSpec,
+    batch_size: int,
+) -> tuple[float, float]:
     """
-    Evaluate XWinograd-ZH pairwise accuracy using byte-normalized sequence BPB on BLT.
+    Evaluate batched XWinograd-ZH pairwise accuracy using byte-normalized sequence BPB on BLT.
     """
-    controller.spec = spec
-    controller.reset_stats()
-    dev = next(model.parameters()).device
-    correct = 0
+    prompts = ["" for row in rows for _ in row["sentences"]]
+    conts = [sent for row in rows for sent in row["sentences"]]
+    scores = score_blt_continuations(model, tokenizer, patcher, controller, prompts, conts, spec, batch_size)
+    correct = sum(int(int(np.argmin(scores[2 * i : 2 * i + 2])) == int(row["label"])) for i, row in enumerate(rows))
+    return correct / max(len(rows), 1), controller.realized_lookup_rate()
+
+
+def eval_blt_nevir(
+    model,
+    tokenizer,
+    patcher,
+    controller: BLTByteHashEngramController,
+    rows: list[dict],
+    spec: ModeSpec,
+    batch_size: int,
+) -> tuple[float, float]:
+    """
+    Evaluate batched NevIR paired negation retrieval accuracy on BLT.
+    """
+    prompts, conts = [], []
     for row in rows:
-        tokens, valid, _ = _encode_byte_batch(tokenizer, row["sentences"], 384, dev)
-        patch_lengths = _prepare_blt_context(model, patcher, controller, tokens)
-        with torch.no_grad():
-            logits = model(tokens, patch_lengths=patch_lengths)
-        scores = []
-        for i in range(2):
-            m = valid[i, 1:]
-            loss_sum = float(F.cross_entropy(logits[i, :-1][m].float(), tokens[i, 1:][m], reduction="sum").item())
-            scores.append((loss_sum / math.log(2.0)) / max(int(m.sum().item()), 1))
-        correct += int(int(np.argmin(scores)) == int(row["label"]))
-    return correct / max(len(rows), 1)
+        prompts.extend([f"Document: {row['doc1'][:300]}\nQuery:", f"Document: {row['doc2'][:300]}\nQuery:"])
+        conts.extend([row["q1"], row["q1"]])
+        prompts.extend([f"Document: {row['doc2'][:300]}\nQuery:", f"Document: {row['doc1'][:300]}\nQuery:"])
+        conts.extend([row["q2"], row["q2"]])
+    scores = score_blt_continuations(model, tokenizer, patcher, controller, prompts, conts, spec, batch_size)
+    correct = sum(
+        int((scores[4 * i] < scores[4 * i + 1]) and (scores[4 * i + 2] < scores[4 * i + 3]))
+        for i in range(len(rows))
+    )
+    return correct / max(len(rows), 1), controller.realized_lookup_rate()
 
 
-class _OrderMaskHook:
+def eval_blt_downstream_mode(
+    model,
+    tokenizer,
+    patcher,
+    controller: BLTByteHashEngramController,
+    data: dict,
+    spec: ModeSpec,
+    batch_size: int,
+) -> dict:
     """
-    Temporarily zeros byte n-gram tables beyond `max_idx` for cumulative order ablation (n=3..8).
+    Evaluate all 6 downstream tasks for one BLT routing/quantization/order-pruning condition.
     """
+    hs_c, r_hsc = eval_blt_mc_acc(model, tokenizer, patcher, controller, data["noisy_hellaswag"], spec, batch_size, "ctx_clean")
+    hs_d, r_hsd = eval_blt_mc_acc(model, tokenizer, patcher, controller, data["noisy_hellaswag"], spec, batch_size, "ctx_clean", "drop")
+    hs_a, r_hsa = eval_blt_mc_acc(model, tokenizer, patcher, controller, data["noisy_hellaswag"], spec, batch_size, "ctx_clean", "antspeak")
+    arc, r_arc = eval_blt_mc_acc(model, tokenizer, patcher, controller, data["arc_challenge"], spec, batch_size, "ctx")
+    xw, r_xw = eval_blt_xwinograd_zh(model, tokenizer, patcher, controller, data["xwinograd_zh"], spec, batch_size)
+    nev, r_nev = eval_blt_nevir(model, tokenizer, patcher, controller, data["nevir"], spec, batch_size)
 
-    def __init__(self, orig_fn, enabled: bool) -> None:
-        self.orig_fn = orig_fn
-        self.enabled = enabled
+    scores = {
+        "hellaswag_clean": hs_c,
+        "noisy_hs_drop": hs_d,
+        "noisy_hs_antspeak": hs_a,
+        "arc_challenge": arc,
+        "xwinograd_zh": xw,
+        "nevir_pairwise": nev,
+    }
+    rates = {
+        "hellaswag_clean": r_hsc,
+        "noisy_hs_drop": r_hsd,
+        "noisy_hs_antspeak": r_hsa,
+        "arc_challenge": r_arc,
+        "xwinograd_zh": r_xw,
+        "nevir_pairwise": r_nev,
+    }
+    return {
+        **scores,
+        "mean_5task_acc": float(np.mean([scores[k] for k in BLT_FIVE_TASK_KEYS])),
+        "mean_6task_acc": float(np.mean([scores[k] for k in BLT_SIX_TASK_KEYS])),
+        "mean_6task_lookup_rate": float(np.mean([rates[k] for k in BLT_SIX_TASK_KEYS])),
+        "lookup_rate_by_task": rates,
+    }
 
-    def __call__(self, hash_ids: torch.Tensor) -> torch.Tensor:
-        out = self.orig_fn(hash_ids)
-        return out if self.enabled else torch.zeros_like(out)
 
-
-def eval_cumulative_ngram_orders(model, tokenizer, patcher, controller: BLTByteHashEngramController, data: dict, batch_size: int) -> dict:
+def eval_cumulative_ngram_orders(
+    model,
+    tokenizer,
+    patcher,
+    controller: BLTByteHashEngramController,
+    data: dict,
+    batch_size: int,
+) -> dict:
     """
-    Measure cumulative byte n-gram order contribution (n<=3 through n<=8) across EN, ZH, and Code.
+    Measure cumulative byte n-gram order contribution (`none`, `n<=3` .. `n<=8`) across EN, ZH, and Code.
     """
-    orders = list(model.encoder_hash_byte_group_size)
-    saved = [tbl.forward for tbl in controller.tables]
+    orders = sorted({int(order) for order in model.encoder_hash_byte_group_size})
+    specs = [ModeSpec("none", "off", "zero", 8, 0.0, 0.0, max_ngram_order=0)] + [
+        ModeSpec(f"n_le_{order}", "all", "zero", 8, 0.0, 1.0, max_ngram_order=order)
+        for order in orders
+    ]
     out = {}
-    for k in range(len(orders) + 1):
-        label = "none" if k == 0 else f"n_le_{orders[k - 1]}"
-        for idx, tbl in enumerate(controller.tables):
-            tbl.forward = _OrderMaskHook(saved[idx], idx < k)
+    for spec in specs:
         row = {}
         for d_name in ("fineweb_en", "chinese_zh", "python_code"):
-            row[d_name] = eval_blt_bpb_stream(model, tokenizer, patcher, controller, data["domains"][d_name][:32], ModeSpec("on"), batch_size)["bpb"]
-        out[label] = row
-        print(f"[blt] Order {label:8s} | EN={row['fineweb_en']:.4f} | ZH={row['chinese_zh']:.4f} | CODE={row['python_code']:.4f}", flush=True)
-    for idx, tbl in enumerate(controller.tables):
-        tbl.forward = saved[idx]
+            row[d_name] = eval_blt_bpb_stream(
+                model,
+                tokenizer,
+                patcher,
+                controller,
+                data["domains"][d_name],
+                spec,
+                batch_size,
+            )["bpb"]
+        out[spec.name] = row
+        print(
+            f"[blt] Order {spec.name:8s} | EN={row['fineweb_en']:.4f} | "
+            f"ZH={row['chinese_zh']:.4f} | CODE={row['python_code']:.4f}",
+            flush=True,
+        )
     return out
 
 
-def benchmark_blt_cpu_gather(vocab_size: int = 500002, dim: int = 1024, num_tables: int = 6, batch_bytes: int = 2048, repeats: int = 20) -> list[dict]:
+def benchmark_blt_cpu_gather(
+    vocab_size: int = 500002,
+    dim: int = 1024,
+    num_tables: int = 6,
+    batch_bytes: int = 2048,
+    repeats: int = 20,
+) -> list[dict]:
     """
     Measure real wall-clock CPU gather + PCIe transfer latency for 6-order BLT byte hash tables
-    (simulating CPU-offloaded 3.07B BF16 tables across 100%, 50%, 25%, and 12.5% byte rates).
+    across 100%, 50%, 25%, and 12.5% byte lookup rates.
     """
     cpu_tbl = torch.empty((vocab_size, dim), dtype=torch.bfloat16)
     cpu_tbl.normal_(0.0, 0.02)
@@ -361,25 +511,20 @@ def benchmark_blt_cpu_gather(vocab_size: int = 500002, dim: int = 1024, num_tabl
 
 def build_blt_mode_specs(tau_25: float) -> list[ModeSpec]:
     """
-    Construct the 16 byte-level Engram routing, dechunking, and quantization modes for BLT.
+    Construct the 11 unified byte-level Engram routing, order-pruning, and quantization modes for BLT.
     """
     return [
-        ModeSpec("on", "all", "zero", 8, 0.0, 1.0),
-        ModeSpec("int4_all", "all", "zero", 4, 0.0, 1.0),
-        ModeSpec("int2_all", "all", "zero", 2, 0.0, 1.0),
-        ModeSpec("blt_patch_zero", "blt_patch", "zero", 8, 0.0, 0.20),
-        ModeSpec("blt_patch_ffill", "blt_patch", "ffill", 8, 0.0, 0.20),
-        ModeSpec("blt_patch_ema", "blt_patch", "ema", 8, 0.0, 0.20),
-        ModeSpec("blt_patch_ema_int4", "blt_patch", "ema", 4, 0.0, 0.20),
-        ModeSpec("spacebyte_zero", "spacebyte", "zero", 8, 0.0, 0.20),
-        ModeSpec("spacebyte_ffill", "spacebyte", "ffill", 8, 0.0, 0.20),
-        ModeSpec("spacebyte_ema_int4", "spacebyte", "ema", 4, 0.0, 0.20),
-        ModeSpec("hnet_zero_25", "hnet_zero", "zero", 8, tau_25, 0.25),
-        ModeSpec("hnet_zero_ffill_25", "hnet_zero", "ffill", 8, tau_25, 0.25),
-        ModeSpec("hnet_zero_ema_25_int4", "hnet_zero", "ema", 4, tau_25, 0.25),
-        ModeSpec("fixed_stride_ffill_25", "fixed_stride", "ffill", 8, 0.0, 0.25),
-        ModeSpec("random_causal_ffill_25", "random_causal", "ffill", 8, 0.0, 0.25),
-        ModeSpec("off", "off", "zero", 8, 0.0, 0.0),
+        ModeSpec("on", "all", "zero", 8, 0.0, 1.0, max_ngram_order=8),
+        ModeSpec("int4_all", "all", "zero", 4, 0.0, 1.0, max_ngram_order=8),
+        ModeSpec("int2_all", "all", "zero", 2, 0.0, 1.0, max_ngram_order=8),
+        ModeSpec("orders_n6_int4", "all", "zero", 4, 0.0, 1.0, max_ngram_order=6),
+        ModeSpec("fixed_stride_n2_ffill_int4", "fixed_stride", "ffill", 4, 0.0, 0.50, max_ngram_order=8),
+        ModeSpec("fixed_stride_n4_ffill_int4", "fixed_stride", "ffill", 4, 0.0, 0.25, max_ngram_order=8),
+        ModeSpec("spacebyte_ffill_int4", "spacebyte", "ffill", 4, 0.0, 0.20, max_ngram_order=8),
+        ModeSpec("blt_patch_zero", "blt_patch", "zero", 8, 0.0, 0.20, max_ngram_order=8),
+        ModeSpec("blt_patch_ffill_int4", "blt_patch", "ffill", 4, 0.0, 0.20, max_ngram_order=8),
+        ModeSpec("hnet_zero_ffill_25_int4", "hnet_zero", "ffill", 4, tau_25, 0.25, max_ngram_order=8),
+        ModeSpec("off", "off", "zero", 8, 0.0, 0.0, max_ngram_order=8),
     ]
 
 
@@ -392,98 +537,162 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--entropy-repo", default="facebook/blt-entropy")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument("--max-mc", type=int, default=100)
-    parser.add_argument("--max-popqa", type=int, default=128)
-    parser.add_argument("--batch-size", type=int, default=4)
+    parser.add_argument("--max-domain-docs", type=int, default=DEFAULT_DOMAIN_DOCS)
+    parser.add_argument("--max-popqa", type=int, default=DEFAULT_POPQA_ROWS)
+    parser.add_argument("--max-mc", type=int, default=DEFAULT_MC_ROWS)
+    parser.add_argument("--max-hellaswag", type=int, default=DEFAULT_HELLASWAG_ROWS)
+    parser.add_argument("--max-xwinograd", type=int, default=DEFAULT_XWINOGRAD_ROWS)
+    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--resume", choices=("yes", "no"), default="yes")
     return parser.parse_args()
 
 
-def _run_blt_downstream(model, tokenizer, patcher, controller: BLTByteHashEngramController, data: dict, spec_map: dict[str, ModeSpec]) -> dict:
+def _save_audit_payload(out_path: Path, payload: dict, t0: float) -> None:
     """
-    Run 5 downstream benchmarks across 8 key byte-level Engram routing/compression conditions.
+    Persist progressive BLT audit JSON after each completed mode or diagnostic block.
     """
-    ds_names = ("on", "int4_all", "blt_patch_zero", "blt_patch_ema_int4", "spacebyte_ema_int4", "hnet_zero_ema_25_int4", "fixed_stride_ffill_25", "off")
-    out = {}
-    for m in ds_names:
-        t0 = time.time()
-        hs_c = eval_blt_mc_acc(model, tokenizer, patcher, controller, data["noisy_hellaswag"], spec_map[m], "ctx_clean")
-        r_hsc = controller.realized_lookup_rate()
-        hs_d = eval_blt_mc_acc(model, tokenizer, patcher, controller, data["noisy_hellaswag"], spec_map[m], "ctx_clean", "drop")
-        r_hsd = controller.realized_lookup_rate()
-        hs_a = eval_blt_mc_acc(model, tokenizer, patcher, controller, data["noisy_hellaswag"], spec_map[m], "ctx_clean", "antspeak")
-        r_hsa = controller.realized_lookup_rate()
-        arc = eval_blt_mc_acc(model, tokenizer, patcher, controller, data["arc_challenge"], spec_map[m], "ctx")
-        r_arc = controller.realized_lookup_rate()
-        xw = eval_blt_xwinograd_zh(model, tokenizer, patcher, controller, data["xwinograd_zh"], spec_map[m])
-        r_xw = controller.realized_lookup_rate()
-        out[m] = {
-            "hellaswag_clean": hs_c,
-            "noisy_hs_drop": hs_d,
-            "noisy_hs_antspeak": hs_a,
-            "arc_challenge": arc,
-            "xwinograd_zh": xw,
-            "mean_5task_acc": float(np.mean([hs_c, hs_d, hs_a, arc, xw])),
-            "mean_5task_lookup_rate": float(np.mean([r_hsc, r_hsd, r_hsa, r_arc, r_xw])),
-            "lookup_rate_by_task": {
-                "hellaswag_clean": r_hsc,
-                "noisy_hs_drop": r_hsd,
-                "noisy_hs_antspeak": r_hsa,
-                "arc_challenge": r_arc,
-                "xwinograd_zh": r_xw,
-            },
-        }
-        print(f"[blt] DS {m:22s} | mean={out[m]['mean_5task_acc']:.3f} | HS={hs_c:.3f} | Drop={hs_d:.3f} | Ant={hs_a:.3f} | ARC={arc:.3f} | ZH={xw:.3f} | {time.time()-t0:.1f}s", flush=True)
-    return out
+    payload["elapsed_seconds"] = time.time() - t0
+    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def _calibrate_blt_hnet_threshold(
+    model,
+    tokenizer,
+    patcher,
+    controller: BLTByteHashEngramController,
+    fw_cal: list[str],
+    batch_size: int,
+    dev: torch.device,
+) -> float:
+    """
+    Calibrate the zero-shot H-Net cosine boundary threshold (`q=0.75`) on disjoint FineWeb-Edu docs.
+    """
+    cal_scores = []
+    for start in range(0, min(64, len(fw_cal)), batch_size):
+        tokens, valid, _ = _encode_byte_batch(tokenizer, fw_cal[start : start + batch_size], BLT_EVAL_MAX_BYTES, dev)
+        _prepare_blt_context(model, patcher, controller, tokens, valid, compute_hnet_scores=True)
+        cal_scores.append(controller.current_boundary_scores[:, 1:][valid[:, 1:]].float().cpu().numpy())
+    return float(np.quantile(np.concatenate(cal_scores), 0.75))
+
+
+def _init_audit_payload(
+    args: argparse.Namespace,
+    model,
+    data: dict,
+    tau_25: float,
+    out_path: Path,
+) -> dict:
+    """
+    Initialize or resume the progressive BLT audit payload dictionary.
+    """
+    prior = json.loads(out_path.read_text(encoding="utf-8")) if (args.resume == "yes" and out_path.is_file()) else {}
+    return {
+        "model_id": args.model_id,
+        "max_bytes": BLT_EVAL_MAX_BYTES,
+        "tau_zero_25": tau_25,
+        "byte_ngram_orders": list(model.encoder_hash_byte_group_size),
+        "table_vocab_size": int(model.encoder_hash_byte_group_vocab),
+        "table_dim": int(model.local_encoder.dim),
+        "dataset_counts": data["counts"],
+        "domain_bpb_by_mode": {
+            d_name: dict(prior.get("domain_bpb_by_mode", {}).get(d_name, {}))
+            for d_name in data["domains"]
+        },
+        "popqa_bpb_by_mode": dict(prior.get("popqa_bpb_by_mode", {})),
+        "downstream_by_mode": dict(prior.get("downstream_by_mode", {})),
+        "cumulative_order_ablation": dict(prior.get("cumulative_order_ablation", {})),
+        "cpu_sparse_gather_benchmark": list(prior.get("cpu_sparse_gather_benchmark", [])),
+    }
+
+
+def _run_blt_mode_loop(
+    model,
+    tokenizer,
+    patcher,
+    controller: BLTByteHashEngramController,
+    data: dict,
+    specs: list[ModeSpec],
+    payload: dict,
+    out_path: Path,
+    batch_size: int,
+    t0: float,
+) -> None:
+    """
+    Evaluate all 11 BLT audit modes across 4 domains, PopQA, and 6 downstream tasks with resume.
+    """
+    domain_bpb = payload["domain_bpb_by_mode"]
+    popqa_bpb = payload["popqa_bpb_by_mode"]
+    downstream_by_mode = payload["downstream_by_mode"]
+
+    for spec in specs:
+        done_domains = all(spec.name in domain_bpb[d_name] for d_name in data["domains"])
+        if done_domains and spec.name in popqa_bpb and spec.name in downstream_by_mode:
+            print(f"[blt] Skipping completed mode: {spec.name}", flush=True)
+            continue
+
+        t_m = time.time()
+        for d_name, d_texts in data["domains"].items():
+            domain_bpb[d_name][spec.name] = eval_blt_bpb_stream(model, tokenizer, patcher, controller, d_texts, spec, batch_size)
+        popqa_bpb[spec.name] = eval_blt_popqa_bpb(model, tokenizer, patcher, controller, data["popqa"], spec, batch_size)
+        downstream_by_mode[spec.name] = eval_blt_downstream_mode(model, tokenizer, patcher, controller, data, spec, batch_size)
+
+        en = domain_bpb["fineweb_en"][spec.name]
+        ds = downstream_by_mode[spec.name]
+        print(
+            f"[blt] {spec.name:28s} | rate={en['realized_lookup_rate']:.3f} | "
+            f"EN={en['bpb']:.4f} | ZH={domain_bpb['chinese_zh'][spec.name]['bpb']:.4f} | "
+            f"PopQA={popqa_bpb[spec.name]['all_bpb']:.4f} | 6t={ds['mean_6task_acc']:.3f} | "
+            f"{time.time() - t_m:.1f}s",
+            flush=True,
+        )
+        _save_audit_payload(out_path, payload, t0)
 
 
 def main() -> None:
     """
-    Load official Meta BLT, calibrate H-Net byte threshold, and execute full 6-order Engram audit.
+    Load official Meta BLT, calibrate H-Net byte threshold on disjoint `fw_cal`, and execute full audit.
     """
     args = parse_args()
     t0 = time.time()
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, tokenizer, patcher = load_blt_model(args.model_id, args.entropy_repo, dev)
-    controller = BLTByteHashEngramController(model, byte_offset=int(getattr(tokenizer, "offsetting_special_char", 4)))
-    data = load_multidomain_and_downstream(args.data_dir, args.max_mc, args.max_popqa)
+    controller = BLTByteHashEngramController(
+        model,
+        byte_offset=int(getattr(tokenizer, "offsetting_special_char", 4)),
+        byte_group_sizes=list(model.encoder_hash_byte_group_size),
+    )
+    data = load_unified_eval_data(
+        args.data_dir,
+        max_domain_docs=args.max_domain_docs,
+        max_popqa=args.max_popqa,
+        max_mc=args.max_mc,
+        max_hellaswag=args.max_hellaswag,
+        max_xwinograd=args.max_xwinograd,
+        max_probe=-1,
+    )
+    print(f"[blt] Unified dataset counts: {data['counts']}", flush=True)
 
-    cal_scores = []
-    for start in range(0, 32, args.batch_size):
-        tokens, valid, _ = _encode_byte_batch(tokenizer, data["fw_cal"][start : start + args.batch_size], 384, dev)
-        _prepare_blt_context(model, patcher, controller, tokens)
-        cal_scores.append(controller.current_boundary_scores[:, 1:][valid[:, 1:]].float().cpu().numpy())
-    tau_25 = float(np.quantile(np.concatenate(cal_scores), 0.75))
+    tau_25 = _calibrate_blt_hnet_threshold(model, tokenizer, patcher, controller, data["fw_cal"], args.batch_size, dev)
     specs = build_blt_mode_specs(tau_25)
-
     args.out_dir.mkdir(parents=True, exist_ok=True)
     out_path = args.out_dir / "blt_engram_audit.json"
-    domain_bpb = {d: {} for d in data["domains"]}
-    popqa_bpb = {}
-    for spec in specs:
-        for d_name, d_texts in data["domains"].items():
-            cap = 64 if d_name == "fineweb_en" else 32
-            domain_bpb[d_name][spec.name] = eval_blt_bpb_stream(model, tokenizer, patcher, controller, d_texts[:cap], spec, args.batch_size)
-        popqa_bpb[spec.name] = eval_blt_popqa_bpb(model, tokenizer, patcher, controller, data["popqa"][:128], spec, args.batch_size)
-        en = domain_bpb["fineweb_en"][spec.name]
-        print(f"[blt] {spec.name:24s} | rate={en['realized_lookup_rate']:.3f} | EN={en['bpb']:.4f} | ZH={domain_bpb['chinese_zh'][spec.name]['bpb']:.4f} | CODE={domain_bpb['python_code'][spec.name]['bpb']:.4f} | PopQA={popqa_bpb[spec.name]['all_bpb']:.4f}", flush=True)
+    payload = _init_audit_payload(args, model, data, tau_25, out_path)
 
-    payload = {
-        "model_id": args.model_id,
-        "tau_zero_25": tau_25,
-        "byte_ngram_orders": list(model.encoder_hash_byte_group_size),
-        "table_vocab_size": int(model.encoder_hash_byte_group_vocab),
-        "table_dim": int(model.local_encoder.dim),
-        "domain_bpb_by_mode": domain_bpb,
-        "popqa_bpb_by_mode": popqa_bpb,
-        "cumulative_order_ablation": eval_cumulative_ngram_orders(model, tokenizer, patcher, controller, data, args.batch_size),
-        "cpu_sparse_gather_benchmark": benchmark_blt_cpu_gather(int(model.encoder_hash_byte_group_vocab), int(model.local_encoder.dim), len(controller.tables)),
-    }
-    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    _run_blt_mode_loop(model, tokenizer, patcher, controller, data, specs, payload, out_path, args.batch_size, t0)
 
-    payload["downstream_by_mode"] = _run_blt_downstream(model, tokenizer, patcher, controller, data, {s.name: s for s in specs})
-    payload["elapsed_seconds"] = time.time() - t0
-    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    print(f"[blt] Wrote complete audit to {out_path} in {time.time()-t0:.1f}s", flush=True)
+    if not payload["cumulative_order_ablation"]:
+        payload["cumulative_order_ablation"] = eval_cumulative_ngram_orders(model, tokenizer, patcher, controller, data, args.batch_size)
+        _save_audit_payload(out_path, payload, t0)
+
+    if not payload["cpu_sparse_gather_benchmark"]:
+        payload["cpu_sparse_gather_benchmark"] = benchmark_blt_cpu_gather(
+            int(model.encoder_hash_byte_group_vocab),
+            int(model.local_encoder.dim),
+            len(controller.tables),
+        )
+        _save_audit_payload(out_path, payload, t0)
+
+    print(f"[blt] Wrote complete audit to {out_path} in {time.time() - t0:.1f}s", flush=True)
     del model
     gc.collect()
     if torch.cuda.is_available():

@@ -4,7 +4,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../environment.sh"
 
 OUTPUT_DIR=${OUTPUT_DIR:-.cache/data}
-STREAM_BYTES=${STREAM_BYTES:-5000000}
+STREAM_BYTES=${STREAM_BYTES:-8000000}
 MAX_EVAL_ROWS=${MAX_EVAL_ROWS:-500}
 SEED=${SEED:-42}
 

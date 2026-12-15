@@ -1,14 +1,14 @@
 """
-Publication-grade diagnostic plots for the Qwen4-35B-A3B-FP8 reviewer-grounding suite.
+Publication-grade diagnostic plots for the Qwen4-35B-A3B-FP8 unified reviewer-grounding suite.
 
 Reads `qwen4_reviewer_suite.json` and renders four figures:
 1. `qwen4_rev_5domain_anatomy.png`: Cross-domain gate means, 4-stream HC specialization across
    EN/ZH/Code/Math/PopQA, PopQA exact entity vs. boilerplate across `s_pop` quartiles, and
-   zero-shot vs. trained H-Net boundary correlation across domains.
-2. `qwen4_rev_causal_dechunk_and_router.png`: Strictly causal routing & dechunking (`zero`,
-   `ffill`, `ema`) on cross-domain BPB and 40-layer Noisy HellaSwag stability.
+   zero-shot vs. BRM boundary correlation across domains.
+2. `qwen4_rev_causal_dechunk_and_router.png`: Strictly causal Pre-Gate routing & dechunking
+   (`zero`, `ffill`, `ema`) on cross-domain BPB and 40-layer Noisy HellaSwag stability.
 3. `qwen4_rev_pareto_ram_bandwidth.png`: Table RAM and lookup bandwidth (KB/UTF-8 byte + live
-   CPU->GPU ms) Pareto curves comparing FP8, INT4, INT2, GateRQ, H-Net, and stacked H-Net x INT4.
+   CPU->GPU ms) Pareto curves comparing FP8, INT4, INT2, GateRQ, BRM, and controls.
 4. `qwen4_rev_downstream_transfer.png`: Real downstream accuracy (`acc_norm` / pairwise acc)
    across HellaSwag, Noisy HellaSwag (drop & antspeak), ARC-Challenge, NevIR, and XWinograd-zh.
 
@@ -37,49 +37,33 @@ MODE_RAM_BITS = {
     "int4_all": (10.24, 4.125),
     "int2_all": (5.12, 2.125),
     "gaterq_mixed_25": (20.48, 3.625),
-    "hnet_official_50": (20.48, 8.0),
-    "hnet_official_50_int4": (10.24, 4.125),
-    "hnet_official_ffill_50": (20.48, 8.0),
-    "hnet_official_ema_50": (20.48, 8.0),
-    "hnet_official_ema_50_int4": (10.24, 4.125),
-    "gate_oracle_causal_25": (20.48, 8.0),
-    "hnet_official_25": (20.48, 8.0),
-    "hnet_official_25_int4": (10.24, 4.125),
-    "hnet_official_ffill_25": (20.48, 8.0),
-    "hnet_official_ema_25": (20.48, 8.0),
-    "hnet_official_ema_25_int4": (10.24, 4.125),
-    "hnet_zero_25": (20.48, 8.0),
-    "hnet_zero_ffill_25": (20.48, 8.0),
-    "fixed_stride_25": (20.48, 8.0),
-    "fixed_stride_ffill_25": (20.48, 8.0),
-    "random_causal_25": (20.48, 8.0),
-    "random_causal_ffill_25": (20.48, 8.0),
+    "fixed_stride_n2_ffill_int4": (10.24, 4.125),
+    "brm_n2_int4": (10.24, 4.125),
+    "random_causal_n4_ffill_int4": (10.24, 4.125),
+    "fixed_stride_n4_ffill_int4": (10.24, 4.125),
+    "hnet_zero_n4_ema_int4": (10.24, 4.125),
+    "gate_oracle_n4_ema_int4": (10.24, 4.125),
+    "brm_n4_int4": (10.24, 4.125),
+    "brm_n4_hardzero_int4": (10.24, 4.125),
+    "brm_n4_ffill_int4": (10.24, 4.125),
     "off": (0.0, 0.0),
 }
 
-# Display labels and colors for key modes.
+# Display labels, colors, and line styles for canonical modes.
 MODE_META = {
     "on": ("Engram ON (FP8)", "#1f77b4", "-"),
     "int4_all": ("INT4 All (100%)", "#17becf", "--"),
     "int2_all": ("INT2 All (100%)", "#bcbd22", ":"),
     "gaterq_mixed_25": ("GateRQ Mixed", "#e377c2", "--"),
-    "hnet_official_50": ("Official H-Net N=2", "#9467bd", "-"),
-    "hnet_official_50_int4": ("Official H-Net N=2 + INT4", "#6b21a8", "-."),
-    "hnet_official_ffill_50": ("Official H-Net N=2 FFill", "#7c3aed", "--"),
-    "hnet_official_ema_50": ("Official H-Net N=2 EMA", "#a855f7", ":"),
-    "hnet_official_ema_50_int4": ("Official H-Net N=2 EMA+INT4", "#581c87", "-"),
-    "gate_oracle_causal_25": ("Gate Oracle 25%", "#2ca02c", "--"),
-    "hnet_official_25": ("Official H-Net N=4", "#ff7f0e", "-"),
-    "hnet_official_25_int4": ("Official H-Net N=4 + INT4", "#c2410c", "-."),
-    "hnet_official_ffill_25": ("Official H-Net N=4 FFill", "#f59e0b", "--"),
-    "hnet_official_ema_25": ("Official H-Net N=4 EMA", "#ea580c", "-"),
-    "hnet_official_ema_25_int4": ("Official H-Net N=4 EMA+INT4", "#9a3412", "-."),
-    "hnet_zero_25": ("Zero-Shot H-Net 25%", "#8c564b", ":"),
-    "hnet_zero_ffill_25": ("Zero-Shot H-Net FFill", "#a16207", "--"),
-    "fixed_stride_25": ("Fixed Stride 25%", "#7f7f7f", ":"),
-    "fixed_stride_ffill_25": ("Fixed Stride FFill", "#52525b", "--"),
-    "random_causal_25": ("Random Causal 25%", "#9ca3af", ":"),
-    "random_causal_ffill_25": ("Random Causal FFill", "#6b7280", "--"),
+    "fixed_stride_n2_ffill_int4": ("Stride N=2 FFill+INT4", "#64748b", "--"),
+    "brm_n2_int4": ("BRM N=2 (Pre-Gate+INT4)", "#581c87", "-"),
+    "random_causal_n4_ffill_int4": ("Random N=4 FFill+INT4", "#9ca3af", ":"),
+    "fixed_stride_n4_ffill_int4": ("Stride N=4 FFill+INT4", "#475569", "--"),
+    "hnet_zero_n4_ema_int4": ("Zero-Shot H-Net N=4+INT4", "#a16207", "--"),
+    "gate_oracle_n4_ema_int4": ("Gate Oracle N=4+INT4", "#2ca02c", "--"),
+    "brm_n4_int4": ("BRM N=4 (Pre-Gate+INT4)", "#15803d", "-"),
+    "brm_n4_hardzero_int4": ("BRM N=4 Hard-Zero+INT4", "#ea580c", ":"),
+    "brm_n4_ffill_int4": ("BRM N=4 FFill+INT4", "#f59e0b", "-."),
     "off": ("Engram OFF (0%)", "#d62728", "-"),
 }
 
@@ -112,7 +96,7 @@ def _plot_popqa_quartiles_and_means(ax_q, ax_m, dom: dict, pq: dict, d_keys: lis
 def plot_5domain_anatomy(audit: dict, out_path: Path) -> None:
     """
     Plot cross-domain Layer-2 gate means, 4-stream HC breakdown, PopQA entity quartiles,
-    and zero-shot vs. trained H-Net boundary correlation across domains.
+    and zero-shot vs. BRM boundary correlation across domains.
     """
     dom, pq = audit["domain_anatomy"], audit["popqa_entity_anatomy"]
     d_keys = ["fineweb_en", "chinese_zh", "python_code", "math_gsm8k"]
@@ -134,10 +118,10 @@ def plot_5domain_anatomy(audit: dict, out_path: Path) -> None:
     r_z = [dom[k]["gate_summary"]["pearson_zero_hnet"] for k in d_keys]
     r_l = [dom[k]["gate_summary"].get("pearson_official_hnet", 0.0) for k in d_keys]
     axes[0, 1].bar(x4 - 0.18, r_z, width=0.34, color="#94a3b8", label="Zero-Shot H-Net (W=I)")
-    axes[0, 1].bar(x4 + 0.18, r_l, width=0.34, color="#ea580c", label="Official H-Net (Unsupervised)")
+    axes[0, 1].bar(x4 + 0.18, r_l, width=0.34, color="#15803d", label="BRM Official H-Net (Unsupervised)")
     axes[0, 1].set_xticks(x4)
     axes[0, 1].set_xticklabels(d_labels[:4], fontsize=9)
-    axes[0, 1].set_title("Out-of-Sample Gate Prediction: Zero-Shot vs. Trained H-Net")
+    axes[0, 1].set_title("Out-of-Sample Gate Alignment: Zero-Shot vs. BRM")
     axes[0, 1].set_ylabel("Pearson r With Qwen4 Trained Gate")
     axes[0, 1].legend(fontsize=8)
     axes[0, 1].grid(axis="y", alpha=0.3)
@@ -151,36 +135,13 @@ def plot_5domain_anatomy(audit: dict, out_path: Path) -> None:
 def plot_causal_dechunk_and_router(audit: dict, out_path: Path) -> None:
     """
     Plot strictly causal router gains (FineWeb EN, Chinese ZH, Python Code) and 40-layer
-    Noisy HellaSwag stability comparing hard zeroing vs. forward-fill vs. H-Net EMA dechunking.
+    Noisy HellaSwag stability comparing hard zeroing vs. forward-fill vs. Pre-Gate EMA.
     """
     dbpb = audit["domain_bpb_by_mode"]
     stab = audit["dechunk_noisy_stability"]
 
-    fig, axes = plt.subplots(1, 3, figsize=(16.2, 4.8))
-
-    # Panel 1: FineWeb EN delta-BPB across causal 25% & 50% routing/dechunking modes
-    modes_p1 = [
-        m
-        for m in (
-            "on",
-            "int4_all",
-            "gaterq_mixed_25",
-            "hnet_official_ema_50_int4",
-            "hnet_official_ffill_50",
-            "hnet_official_50",
-            "hnet_official_ema_25_int4",
-            "hnet_official_ema_25",
-            "hnet_official_ffill_25",
-            "hnet_zero_ffill_25",
-            "fixed_stride_ffill_25",
-            "random_causal_ffill_25",
-            "gate_oracle_causal_25",
-            "hnet_official_25",
-            "fixed_stride_25",
-            "off",
-        )
-        if m in dbpb["fineweb_en"]
-    ]
+    fig, axes = plt.subplots(1, 3, figsize=(16.4, 4.9))
+    modes_p1 = [m for m in MODE_META if m in dbpb["fineweb_en"]]
     base_en = dbpb["fineweb_en"]["on"]["bpb"]
     y = np.arange(len(modes_p1))
     deltas = [dbpb["fineweb_en"][m]["bpb"] - base_en for m in modes_p1]
@@ -191,16 +152,16 @@ def plot_causal_dechunk_and_router(audit: dict, out_path: Path) -> None:
     axes[0].set_title(f"Strictly Causal FineWeb-Edu Penalty (ON={base_en:.3f})")
     axes[0].grid(axis="x", alpha=0.3)
 
-    # Panel 2: Out-of-domain generalization (Chinese ZH & Python Code delta BPB)
     modes_p2 = [
         m
         for m in (
-            "hnet_official_ema_50_int4",
-            "hnet_official_ema_25_int4",
-            "hnet_zero_ffill_25",
-            "fixed_stride_ffill_25",
-            "random_causal_ffill_25",
-            "hnet_official_25",
+            "brm_n2_int4",
+            "brm_n4_int4",
+            "brm_n4_ffill_int4",
+            "brm_n4_hardzero_int4",
+            "hnet_zero_n4_ema_int4",
+            "fixed_stride_n4_ffill_int4",
+            "random_causal_n4_ffill_int4",
             "off",
         )
         if m in dbpb["chinese_zh"]
@@ -211,17 +172,18 @@ def plot_causal_dechunk_and_router(audit: dict, out_path: Path) -> None:
     axes[1].barh(y2 - 0.18, zh_d, height=0.34, color="#dc2626", alpha=0.85, label="Chinese ZH")
     axes[1].barh(y2 + 0.18, cd_d, height=0.34, color="#2563eb", alpha=0.85, label="Python Code")
     axes[1].set_yticks(y2)
-    axes[1].set_yticklabels([MODE_META[m][0] for m in modes_p2], fontsize=8.5)
+    axes[1].set_yticklabels([MODE_META[m][0] for m in modes_p2], fontsize=8.3)
     axes[1].set_xlabel("Cross-Domain Delta BPB vs. ON (Lower = Better)")
-    axes[1].set_title("Zero-Shot Router Generalization to Chinese & Code")
+    axes[1].set_title("Cross-Domain Generalization to Chinese & Code")
     axes[1].legend(fontsize=8)
     axes[1].grid(axis="x", alpha=0.3)
 
-    # Panel 3: 40-layer Noisy HellaSwag stability (Hard Zero vs FFill vs EMA vs INT4 vs GateRQ)
     for m_name, rows in stab.items():
+        if m_name not in MODE_META:
+            continue
         lbl, col, ls = MODE_META[m_name]
         axes[2].plot([r["norm_depth"] for r in rows], [r["cos_mean"] for r in rows], color=col, ls=ls, lw=1.7, label=lbl)
-    axes[2].set_title("Noisy HellaSwag Stability: Zeroing vs. FFill vs. EMA")
+    axes[2].set_title("Noisy HellaSwag Stability Across 40 Layers")
     axes[2].set_xlabel("Normalized Depth (l / 41)")
     axes[2].set_ylabel("Mean Clean-vs-Noisy Cosine (5 Corruptions)")
     axes[2].legend(fontsize=7.2, ncol=2, loc="lower left")
@@ -251,42 +213,29 @@ def plot_pareto_ram_bandwidth(audit: dict, out_path: Path) -> None:
     toks_per_byte = fw["on"]["pred_tokens"] / max(fw["on"]["utf8_bytes"], 1)
 
     fig, axes = plt.subplots(1, 3, figsize=(16.0, 4.7))
-    p1_modes = [
-        m
-        for m in (
-            "on",
-            "int4_all",
-            "int2_all",
-            "gaterq_mixed_25",
-            "hnet_official_ema_50_int4",
-            "hnet_official_ema_25_int4",
-            "hnet_official_50",
-            "hnet_official_25",
-            "fixed_stride_ffill_25",
-            "random_causal_ffill_25",
-            "off",
-        )
-        if m in fw
-    ]
-    for m in p1_modes:
+    for m in MODE_META:
+        if m not in fw:
+            continue
         ram_gb, _ = MODE_RAM_BITS[m]
         x_io = _kb_per_utf8_byte(m, fw[m]["realized_lookup_rate"], toks_per_byte)
         y_bpb = fw[m]["bpb"]
         lbl, col, _ = MODE_META[m]
         axes[0].scatter(x_io, y_bpb, s=max(ram_gb * 10.0, 45.0), color=col, alpha=0.88, edgecolors="black", lw=0.7)
-        axes[0].annotate(lbl, (x_io, y_bpb), fontsize=7.2, xytext=(4, 3), textcoords="offset points")
+        axes[0].annotate(lbl, (x_io, y_bpb), fontsize=7.0, xytext=(4, 3), textcoords="offset points")
     axes[0].set_title("RAM & Lookup Bandwidth Pareto (FineWeb BPB)")
     axes[0].set_xlabel("CPU->GPU Lookup Bandwidth (KB / UTF-8 Byte)")
     axes[0].set_ylabel("FineWeb-Edu BPB (Lower = Better)")
     axes[0].grid(alpha=0.3)
 
     for m, res in ds.items():
+        if m not in MODE_META:
+            continue
         ram_gb, _ = MODE_RAM_BITS[m]
         x_io = _kb_per_utf8_byte(m, res["realized_lookup_rate"], toks_per_byte)
         y_acc = res["mean_6task_acc"] * 100.0
         lbl, col, _ = MODE_META[m]
         axes[1].scatter(x_io, y_acc, s=max(ram_gb * 10.0, 45.0), color=col, alpha=0.88, edgecolors="black", lw=0.7)
-        axes[1].annotate(lbl, (x_io, y_acc), fontsize=7.2, xytext=(4, 3), textcoords="offset points")
+        axes[1].annotate(lbl, (x_io, y_acc), fontsize=7.0, xytext=(4, 3), textcoords="offset points")
     axes[1].set_title("RAM & Lookup Bandwidth Pareto (6-Task Downstream Acc)")
     axes[1].set_xlabel("CPU->GPU Lookup Bandwidth (KB / UTF-8 Byte)")
     axes[1].set_ylabel("Mean 6-Task Accuracy (%) (Higher = Better)")
@@ -294,7 +243,7 @@ def plot_pareto_ram_bandwidth(audit: dict, out_path: Path) -> None:
 
     rates = [f"{int(r['lookup_rate'] * 100)}%" for r in bench]
     ms = [r["cpu_gather_pcie_ms"] for r in bench]
-    axes[2].bar(rates, ms, color=["#1f77b4", "#9467bd", "#ff7f0e", "#16a34a"], alpha=0.88)
+    axes[2].bar(rates, ms, color=["#1f77b4", "#581c87", "#15803d", "#0284c7"], alpha=0.88)
     for i, val in enumerate(ms):
         axes[2].text(i, val + 0.03 * max(ms), f"{val:.2f} ms", ha="center", fontsize=8.5, fontweight="bold")
     axes[2].set_title("Live Wall-Clock CPU Gather + PCIe (20.48 GB FP8 Table)")
@@ -320,7 +269,7 @@ def plot_downstream_transfer(audit: dict, out_path: Path) -> None:
         ("xwinograd_zh", "XWinograd-ZH"),
         ("nevir_pairwise", "NevIR Negation"),
     ]
-    modes = list(ds.keys())
+    modes = [m for m in MODE_META if m in ds]
     fig, axes = plt.subplots(2, 3, figsize=(15.6, 8.2))
     y = np.arange(len(modes))
     labels = [MODE_META[m][0] for m in modes]

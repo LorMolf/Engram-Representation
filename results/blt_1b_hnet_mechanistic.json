@@ -1,0 +1,1399 @@
+{
+  "model": "blt",
+  "model_id": "facebook/blt-1b",
+  "variants": {
+    "brm_n2_multi_int4": {
+      "fineweb_en": {
+        "chunk_lengths": {
+          "num_chunks": 53347,
+          "realized_rate": 0.5228457738748628,
+          "mean_len": 1.9126098937147356,
+          "std_len": 1.1924854796996043,
+          "median_len": 1.0,
+          "p25_len": 1.0,
+          "p75_len": 3.0,
+          "iqr_len": 2.0,
+          "p90_len": 3.0,
+          "entropy_bits": 1.875274847578502,
+          "histogram": {
+            "1": 27266,
+            "2": 11463,
+            "3": 9339,
+            "4": 3695,
+            "5": 990,
+            "6": 346,
+            "7": 129,
+            "8": 58,
+            "9+": 61
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 53147,
+            "total": 101832,
+            "rate": 0.5219086338282661,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 83,
+            "total": 19046,
+            "rate": 0.004357870418985613,
+            "enrichment": 0.008349872250665946
+          },
+          "ascii_word_mid": {
+            "hits": 49826,
+            "total": 65322,
+            "rate": 0.7627751752855088,
+            "enrichment": 1.4615109347597028
+          },
+          "ascii_word_start": {
+            "hits": 3172,
+            "total": 16897,
+            "rate": 0.18772563176895307,
+            "enrichment": 0.35969060406600617
+          },
+          "utf8_continuation": {
+            "hits": 6,
+            "total": 372,
+            "rate": 0.016129032258064516,
+            "enrichment": 0.030903938376638868
+          },
+          "utf8_lead": {
+            "hits": 60,
+            "total": 195,
+            "rate": 0.3076923076923077,
+            "enrichment": 0.5895520551851108
+          }
+        }
+      },
+      "chinese_zh": {
+        "chunk_lengths": {
+          "num_chunks": 61883,
+          "realized_rate": 0.612666574262915,
+          "mean_len": 1.6322091689155342,
+          "std_len": 0.7630075868656163,
+          "median_len": 2.0,
+          "p25_len": 1.0,
+          "p75_len": 2.0,
+          "iqr_len": 1.0,
+          "p90_len": 2.0,
+          "entropy_bits": 1.407514704172974,
+          "histogram": {
+            "1": 29647,
+            "2": 27616,
+            "3": 3272,
+            "4": 841,
+            "5": 280,
+            "6": 127,
+            "7": 54,
+            "8": 24,
+            "9+": 22
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 61683,
+            "total": 100806,
+            "rate": 0.6118981013034939,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 94,
+            "total": 2611,
+            "rate": 0.03600153198008426,
+            "enrichment": 0.05883582887966496
+          },
+          "ascii_word_mid": {
+            "hits": 2969,
+            "total": 4364,
+            "rate": 0.6803391384051329,
+            "enrichment": 1.111850383186094
+          },
+          "ascii_word_start": {
+            "hits": 457,
+            "total": 1433,
+            "rate": 0.3189113747383112,
+            "enrichment": 0.5211837952413176
+          },
+          "utf8_continuation": {
+            "hits": 30529,
+            "total": 61528,
+            "rate": 0.49618060070211933,
+            "enrichment": 0.8108876292394637
+          },
+          "utf8_lead": {
+            "hits": 27634,
+            "total": 30870,
+            "rate": 0.8951733074182053,
+            "enrichment": 1.4629450647277142
+          }
+        }
+      },
+      "python_code": {
+        "chunk_lengths": {
+          "num_chunks": 20012,
+          "realized_rate": 0.38294615178537256,
+          "mean_len": 2.611333200079952,
+          "std_len": 3.473802973292058,
+          "median_len": 2.0,
+          "p25_len": 1.0,
+          "p75_len": 3.0,
+          "iqr_len": 2.0,
+          "p90_len": 5.0,
+          "entropy_bits": 2.2350698455007754,
+          "histogram": {
+            "1": 9400,
+            "2": 4193,
+            "3": 2712,
+            "4": 1481,
+            "5": 571,
+            "6": 421,
+            "7": 164,
+            "8": 185,
+            "9+": 885
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 19812,
+            "total": 52058,
+            "rate": 0.38057551192900224,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 797,
+            "total": 20927,
+            "rate": 0.038084770870167726,
+            "enrichment": 0.10007152240860043
+          },
+          "ascii_word_mid": {
+            "hits": 17197,
+            "total": 22650,
+            "rate": 0.7592494481236203,
+            "enrichment": 1.9950034206753193
+          },
+          "ascii_word_start": {
+            "hits": 1818,
+            "total": 8475,
+            "rate": 0.2145132743362832,
+            "enrichment": 0.5636549583786711
+          },
+          "utf8_continuation": {
+            "hits": 0,
+            "total": 4,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "utf8_lead": {
+            "hits": 0,
+            "total": 2,
+            "rate": 0.0,
+            "enrichment": 0.0
+          }
+        }
+      },
+      "math_gsm8k": {
+        "chunk_lengths": {
+          "num_chunks": 41270,
+          "realized_rate": 0.46626972918620285,
+          "mean_len": 2.1446813666101283,
+          "std_len": 1.7127149435408762,
+          "median_len": 2.0,
+          "p25_len": 1.0,
+          "p75_len": 3.0,
+          "iqr_len": 2.0,
+          "p90_len": 4.0,
+          "entropy_bits": 2.0649522560745455,
+          "histogram": {
+            "1": 20305,
+            "2": 7781,
+            "3": 6944,
+            "4": 3898,
+            "5": 947,
+            "6": 540,
+            "7": 303,
+            "8": 153,
+            "9+": 399
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 41070,
+            "total": 88311,
+            "rate": 0.46506097768114957,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 197,
+            "total": 22680,
+            "rate": 0.008686067019400353,
+            "enrichment": 0.018677264780868386
+          },
+          "ascii_word_mid": {
+            "hits": 36661,
+            "total": 47973,
+            "rate": 0.7642006962249599,
+            "enrichment": 1.6432268732486592
+          },
+          "ascii_word_start": {
+            "hits": 4195,
+            "total": 17519,
+            "rate": 0.23945430675266854,
+            "enrichment": 0.514887978661673
+          },
+          "utf8_continuation": {
+            "hits": 0,
+            "total": 90,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "utf8_lead": {
+            "hits": 17,
+            "total": 49,
+            "rate": 0.3469387755102041,
+            "enrichment": 0.7460070660842861
+          }
+        }
+      },
+      "popqa": {
+        "chunk_lengths": {
+          "num_chunks": 11039,
+          "realized_rate": 0.5588235294117647,
+          "mean_len": 1.7894736842105263,
+          "std_len": 1.0159849698782475,
+          "median_len": 1.0,
+          "p25_len": 1.0,
+          "p75_len": 2.0,
+          "iqr_len": 1.0,
+          "p90_len": 3.0,
+          "entropy_bits": 1.739427572009988,
+          "histogram": {
+            "1": 5735,
+            "2": 2979,
+            "3": 1425,
+            "4": 770,
+            "5": 99,
+            "6": 16,
+            "7": 9,
+            "8": 4,
+            "9+": 2
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 10739,
+            "total": 19454,
+            "rate": 0.5520201500976663,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 0,
+            "total": 3456,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "ascii_word_mid": {
+            "hits": 9364,
+            "total": 13110,
+            "rate": 0.7142639206712433,
+            "enrichment": 1.2939091454267966
+          },
+          "ascii_word_start": {
+            "hits": 1371,
+            "total": 2840,
+            "rate": 0.48274647887323946,
+            "enrichment": 0.8745087997020208
+          },
+          "utf8_continuation": {
+            "hits": 0,
+            "total": 24,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "utf8_lead": {
+            "hits": 4,
+            "total": 24,
+            "rate": 0.16666666666666666,
+            "enrichment": 0.3019213458732967
+          }
+        }
+      },
+      "hs_clean": {
+        "chunk_lengths": {
+          "num_chunks": 7152,
+          "realized_rate": 0.5134611242730993,
+          "mean_len": 1.9475671140939597,
+          "std_len": 1.1952400040142241,
+          "median_len": 1.0,
+          "p25_len": 1.0,
+          "p75_len": 3.0,
+          "iqr_len": 2.0,
+          "p90_len": 4.0,
+          "entropy_bits": 1.8737071844036242,
+          "histogram": {
+            "1": 3718,
+            "2": 1219,
+            "3": 1412,
+            "4": 594,
+            "5": 112,
+            "6": 78,
+            "7": 19,
+            "8": 0,
+            "9+": 0
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 7032,
+            "total": 13809,
+            "rate": 0.5092331088420595,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 0,
+            "total": 2830,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "ascii_word_mid": {
+            "hits": 6576,
+            "total": 8239,
+            "rate": 0.7981551159121253,
+            "enrichment": 1.5673668935765839
+          },
+          "ascii_word_start": {
+            "hits": 456,
+            "total": 2740,
+            "rate": 0.16642335766423358,
+            "enrichment": 0.3268117386213597
+          }
+        }
+      },
+      "hs_drop": {
+        "chunk_lengths": {
+          "num_chunks": 6520,
+          "realized_rate": 0.5188191294660619,
+          "mean_len": 1.9274539877300614,
+          "std_len": 1.195125948659364,
+          "median_len": 1.0,
+          "p25_len": 1.0,
+          "p75_len": 3.0,
+          "iqr_len": 2.0,
+          "p90_len": 4.0,
+          "entropy_bits": 1.8734729310270177,
+          "histogram": {
+            "1": 3416,
+            "2": 1188,
+            "3": 1216,
+            "4": 486,
+            "5": 127,
+            "6": 62,
+            "7": 24,
+            "8": 1,
+            "9+": 0
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 6400,
+            "total": 12447,
+            "rate": 0.5141801237245923,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 1,
+            "total": 2549,
+            "rate": 0.00039231071008238524,
+            "enrichment": 0.0007629830325617888
+          },
+          "ascii_word_mid": {
+            "hits": 5898,
+            "total": 7430,
+            "rate": 0.7938088829071333,
+            "enrichment": 1.5438342446164197
+          },
+          "ascii_word_start": {
+            "hits": 501,
+            "total": 2468,
+            "rate": 0.20299837925445705,
+            "enrichment": 0.39480012915316043
+          }
+        }
+      },
+      "hs_antspeak": {
+        "chunk_lengths": {
+          "num_chunks": 4654,
+          "realized_rate": 0.16851328843507857,
+          "mean_len": 5.934250107434465,
+          "std_len": 4.390086317063327,
+          "median_len": 6.0,
+          "p25_len": 2.0,
+          "p75_len": 8.0,
+          "iqr_len": 6.0,
+          "p90_len": 12.0,
+          "entropy_bits": 2.5006170858875265,
+          "histogram": {
+            "1": 167,
+            "2": 1290,
+            "3": 53,
+            "4": 736,
+            "5": 10,
+            "6": 981,
+            "7": 5,
+            "8": 575,
+            "9+": 837
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 4534,
+            "total": 27498,
+            "rate": 0.16488471888864645,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 186,
+            "total": 16519,
+            "rate": 0.011259761486772808,
+            "enrichment": 0.06828869019922335
+          },
+          "ascii_word_start": {
+            "hits": 4348,
+            "total": 10979,
+            "rate": 0.39602878222060295,
+            "enrichment": 2.4018525481919144
+          }
+        }
+      }
+    },
+    "brm_n4_multi_int4": {
+      "fineweb_en": {
+        "chunk_lengths": {
+          "num_chunks": 27915,
+          "realized_rate": 0.27359063823114316,
+          "mean_len": 3.6550958266165146,
+          "std_len": 3.106280653058221,
+          "median_len": 3.0,
+          "p25_len": 1.0,
+          "p75_len": 5.0,
+          "iqr_len": 4.0,
+          "p90_len": 8.0,
+          "entropy_bits": 2.7473408623397177,
+          "histogram": {
+            "1": 10907,
+            "2": 2950,
+            "3": 1929,
+            "4": 3328,
+            "5": 2030,
+            "6": 1625,
+            "7": 1470,
+            "8": 1204,
+            "9+": 2472
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 27715,
+            "total": 101832,
+            "rate": 0.2721639563202137,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 16062,
+            "total": 19046,
+            "rate": 0.8433266827680352,
+            "enrichment": 3.0985979707607636
+          },
+          "ascii_word_mid": {
+            "hits": 0,
+            "total": 65322,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "ascii_word_start": {
+            "hits": 11641,
+            "total": 16897,
+            "rate": 0.6889388648872581,
+            "enrichment": 2.5313376326609873
+          },
+          "utf8_continuation": {
+            "hits": 6,
+            "total": 372,
+            "rate": 0.016129032258064516,
+            "enrichment": 0.05926219061530672
+          },
+          "utf8_lead": {
+            "hits": 6,
+            "total": 195,
+            "rate": 0.03076923076923077,
+            "enrichment": 0.11305402517381591
+          }
+        }
+      },
+      "chinese_zh": {
+        "chunk_lengths": {
+          "num_chunks": 29658,
+          "realized_rate": 0.29362612122052156,
+          "mean_len": 3.4056915503405487,
+          "std_len": 1.6114257481329965,
+          "median_len": 3.0,
+          "p25_len": 3.0,
+          "p75_len": 3.0,
+          "iqr_len": 0.0,
+          "p90_len": 5.0,
+          "entropy_bits": 1.0583418898902908,
+          "histogram": {
+            "1": 370,
+            "2": 653,
+            "3": 24877,
+            "4": 571,
+            "5": 301,
+            "6": 1859,
+            "7": 386,
+            "8": 151,
+            "9+": 490
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 29458,
+            "total": 100806,
+            "rate": 0.29222466916651785,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 859,
+            "total": 2611,
+            "rate": 0.32899272309459976,
+            "enrichment": 1.1258211842037553
+          },
+          "ascii_word_mid": {
+            "hits": 0,
+            "total": 4364,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "ascii_word_start": {
+            "hits": 465,
+            "total": 1433,
+            "rate": 0.3244940683879972,
+            "enrichment": 1.1104266772326854
+          },
+          "utf8_continuation": {
+            "hits": 28134,
+            "total": 61528,
+            "rate": 0.4572552333896762,
+            "enrichment": 1.5647386467879592
+          },
+          "utf8_lead": {
+            "hits": 0,
+            "total": 30870,
+            "rate": 0.0,
+            "enrichment": 0.0
+          }
+        }
+      },
+      "python_code": {
+        "chunk_lengths": {
+          "num_chunks": 12835,
+          "realized_rate": 0.24560832791151593,
+          "mean_len": 4.071523178807947,
+          "std_len": 4.469786392564874,
+          "median_len": 3.0,
+          "p25_len": 1.0,
+          "p75_len": 6.0,
+          "iqr_len": 5.0,
+          "p90_len": 9.0,
+          "entropy_bits": 2.839820566860048,
+          "histogram": {
+            "1": 4251,
+            "2": 2020,
+            "3": 1283,
+            "4": 1078,
+            "5": 744,
+            "6": 887,
+            "7": 604,
+            "8": 567,
+            "9+": 1401
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 12635,
+            "total": 52058,
+            "rate": 0.24271005417034847,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 7878,
+            "total": 20927,
+            "rate": 0.37645147417212216,
+            "enrichment": 1.5510337033994726
+          },
+          "ascii_word_mid": {
+            "hits": 0,
+            "total": 22650,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "ascii_word_start": {
+            "hits": 4757,
+            "total": 8475,
+            "rate": 0.5612979351032449,
+            "enrichment": 2.3126274559243942
+          },
+          "utf8_continuation": {
+            "hits": 0,
+            "total": 4,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "utf8_lead": {
+            "hits": 0,
+            "total": 2,
+            "rate": 0.0,
+            "enrichment": 0.0
+          }
+        }
+      },
+      "math_gsm8k": {
+        "chunk_lengths": {
+          "num_chunks": 27767,
+          "realized_rate": 0.31371241992520704,
+          "mean_len": 3.1876328015269926,
+          "std_len": 2.4220362715098624,
+          "median_len": 2.0,
+          "p25_len": 1.0,
+          "p75_len": 5.0,
+          "iqr_len": 4.0,
+          "p90_len": 7.0,
+          "entropy_bits": 2.721954025358959,
+          "histogram": {
+            "1": 10278,
+            "2": 3807,
+            "3": 2792,
+            "4": 3702,
+            "5": 2419,
+            "6": 1743,
+            "7": 1144,
+            "8": 1042,
+            "9+": 840
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 27567,
+            "total": 88311,
+            "rate": 0.3121581682916058,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 16876,
+            "total": 22680,
+            "rate": 0.7440917107583774,
+            "enrichment": 2.3837009130040654
+          },
+          "ascii_word_mid": {
+            "hits": 0,
+            "total": 47973,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "ascii_word_start": {
+            "hits": 10690,
+            "total": 17519,
+            "rate": 0.6101946458131172,
+            "enrichment": 1.9547611044510536
+          },
+          "utf8_continuation": {
+            "hits": 0,
+            "total": 90,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "utf8_lead": {
+            "hits": 1,
+            "total": 49,
+            "rate": 0.02040816326530612,
+            "enrichment": 0.06537763652637026
+          }
+        }
+      },
+      "popqa": {
+        "chunk_lengths": {
+          "num_chunks": 4508,
+          "realized_rate": 0.22820694542877393,
+          "mean_len": 4.381987577639752,
+          "std_len": 3.428190241209718,
+          "median_len": 2.0,
+          "p25_len": 1.0,
+          "p75_len": 7.0,
+          "iqr_len": 6.0,
+          "p90_len": 10.0,
+          "entropy_bits": 2.5675103020965477,
+          "histogram": {
+            "1": 1453,
+            "2": 877,
+            "3": 16,
+            "4": 65,
+            "5": 101,
+            "6": 717,
+            "7": 175,
+            "8": 468,
+            "9+": 636
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 4208,
+            "total": 19454,
+            "rate": 0.21630513005037524,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 2211,
+            "total": 3456,
+            "rate": 0.6397569444444444,
+            "enrichment": 2.957659600100338
+          },
+          "ascii_word_mid": {
+            "hits": 0,
+            "total": 13110,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "ascii_word_start": {
+            "hits": 1997,
+            "total": 2840,
+            "rate": 0.703169014084507,
+            "enrichment": 3.250819866920152
+          },
+          "utf8_continuation": {
+            "hits": 0,
+            "total": 24,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "utf8_lead": {
+            "hits": 0,
+            "total": 24,
+            "rate": 0.0,
+            "enrichment": 0.0
+          }
+        }
+      },
+      "hs_clean": {
+        "chunk_lengths": {
+          "num_chunks": 4658,
+          "realized_rate": 0.3344102232751813,
+          "mean_len": 2.9903392013739802,
+          "std_len": 2.278701074789883,
+          "median_len": 2.0,
+          "p25_len": 1.0,
+          "p75_len": 4.0,
+          "iqr_len": 3.0,
+          "p90_len": 6.0,
+          "entropy_bits": 2.5693577158175493,
+          "histogram": {
+            "1": 1978,
+            "2": 498,
+            "3": 381,
+            "4": 696,
+            "5": 411,
+            "6": 292,
+            "7": 198,
+            "8": 97,
+            "9+": 107
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 4538,
+            "total": 13809,
+            "rate": 0.3286262582373814,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 2611,
+            "total": 2830,
+            "rate": 0.9226148409893993,
+            "enrichment": 2.807489717766112
+          },
+          "ascii_word_mid": {
+            "hits": 0,
+            "total": 8239,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "ascii_word_start": {
+            "hits": 1927,
+            "total": 2740,
+            "rate": 0.7032846715328467,
+            "enrichment": 2.1400744885846366
+          }
+        }
+      },
+      "hs_drop": {
+        "chunk_lengths": {
+          "num_chunks": 4206,
+          "realized_rate": 0.3346860825972786,
+          "mean_len": 2.9878744650499285,
+          "std_len": 2.464217609204866,
+          "median_len": 2.0,
+          "p25_len": 1.0,
+          "p75_len": 4.0,
+          "iqr_len": 3.0,
+          "p90_len": 6.0,
+          "entropy_bits": 2.5661737840863212,
+          "histogram": {
+            "1": 1840,
+            "2": 464,
+            "3": 416,
+            "4": 516,
+            "5": 332,
+            "6": 228,
+            "7": 186,
+            "8": 83,
+            "9+": 141
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 4086,
+            "total": 12447,
+            "rate": 0.32827187274041936,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 2326,
+            "total": 2549,
+            "rate": 0.9125147116516281,
+            "enrichment": 2.779752965229519
+          },
+          "ascii_word_mid": {
+            "hits": 0,
+            "total": 7430,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "ascii_word_start": {
+            "hits": 1760,
+            "total": 2468,
+            "rate": 0.713128038897893,
+            "enrichment": 2.1723702154092206
+          }
+        }
+      },
+      "hs_antspeak": {
+        "chunk_lengths": {
+          "num_chunks": 19928,
+          "realized_rate": 0.7215584039394598,
+          "mean_len": 1.3858892011240467,
+          "std_len": 0.858299272793496,
+          "median_len": 1.0,
+          "p25_len": 1.0,
+          "p75_len": 1.0,
+          "iqr_len": 0.0,
+          "p90_len": 3.0,
+          "entropy_bits": 1.0349127737076935,
+          "histogram": {
+            "1": 16007,
+            "2": 1310,
+            "3": 1491,
+            "4": 1096,
+            "5": 10,
+            "6": 14,
+            "7": 0,
+            "8": 0,
+            "9+": 0
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 19808,
+            "total": 27498,
+            "rate": 0.7203432976943778,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 11248,
+            "total": 16519,
+            "rate": 0.6809128881893577,
+            "enrichment": 0.9452616417321767
+          },
+          "ascii_word_start": {
+            "hits": 8560,
+            "total": 10979,
+            "rate": 0.7796702796247381,
+            "enrichment": 1.082359316898276
+          }
+        }
+      }
+    },
+    "brm_n4_en_only_int4": {
+      "fineweb_en": {
+        "chunk_lengths": {
+          "num_chunks": 27996,
+          "realized_rate": 0.2743845068213894,
+          "mean_len": 3.644520645806544,
+          "std_len": 2.7628324133476534,
+          "median_len": 3.0,
+          "p25_len": 2.0,
+          "p75_len": 5.0,
+          "iqr_len": 3.0,
+          "p90_len": 7.0,
+          "entropy_bits": 2.871586779481341,
+          "histogram": {
+            "1": 5564,
+            "2": 6174,
+            "3": 5519,
+            "4": 3289,
+            "5": 2209,
+            "6": 1566,
+            "7": 1161,
+            "8": 731,
+            "9+": 1783
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 27796,
+            "total": 101832,
+            "rate": 0.27295938408358866,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 11400,
+            "total": 19046,
+            "rate": 0.5985508768245301,
+            "enrichment": 2.192820293883852
+          },
+          "ascii_word_mid": {
+            "hits": 16121,
+            "total": 65322,
+            "rate": 0.24679281099782616,
+            "enrichment": 0.904137484873026
+          },
+          "ascii_word_start": {
+            "hits": 265,
+            "total": 16897,
+            "rate": 0.01568325738296739,
+            "enrichment": 0.05745637738603882
+          },
+          "utf8_continuation": {
+            "hits": 0,
+            "total": 372,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "utf8_lead": {
+            "hits": 10,
+            "total": 195,
+            "rate": 0.05128205128205128,
+            "enrichment": 0.1878742929253794
+          }
+        }
+      },
+      "chinese_zh": {
+        "chunk_lengths": {
+          "num_chunks": 5766,
+          "realized_rate": 0.057085717680137815,
+          "mean_len": 17.517516475893167,
+          "std_len": 21.873694325379862,
+          "median_len": 9.0,
+          "p25_len": 3.0,
+          "p75_len": 24.0,
+          "iqr_len": 21.0,
+          "p90_len": 44.0,
+          "entropy_bits": 2.315686455489698,
+          "histogram": {
+            "1": 827,
+            "2": 401,
+            "3": 489,
+            "4": 272,
+            "5": 200,
+            "6": 252,
+            "7": 159,
+            "8": 153,
+            "9+": 3013
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 5566,
+            "total": 100806,
+            "rate": 0.055214967363053785,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 1215,
+            "total": 2611,
+            "rate": 0.4653389505936423,
+            "enrichment": 8.427768281268902
+          },
+          "ascii_word_mid": {
+            "hits": 776,
+            "total": 4364,
+            "rate": 0.1778185151237397,
+            "enrichment": 3.220476686231352
+          },
+          "ascii_word_start": {
+            "hits": 107,
+            "total": 1433,
+            "rate": 0.07466852756454989,
+            "enrichment": 1.3523240369514942
+          },
+          "utf8_continuation": {
+            "hits": 2291,
+            "total": 61528,
+            "rate": 0.03723507996359381,
+            "enrichment": 0.6743656972350051
+          },
+          "utf8_lead": {
+            "hits": 1177,
+            "total": 30870,
+            "rate": 0.03812763200518302,
+            "enrichment": 0.6905307351625009
+          }
+        }
+      },
+      "python_code": {
+        "chunk_lengths": {
+          "num_chunks": 15784,
+          "realized_rate": 0.3020398790615791,
+          "mean_len": 3.310821084642676,
+          "std_len": 3.2660294375270333,
+          "median_len": 2.0,
+          "p25_len": 1.0,
+          "p75_len": 4.0,
+          "iqr_len": 3.0,
+          "p90_len": 8.0,
+          "entropy_bits": 2.6253532174509684,
+          "histogram": {
+            "1": 6482,
+            "2": 2344,
+            "3": 1850,
+            "4": 1308,
+            "5": 1003,
+            "6": 597,
+            "7": 564,
+            "8": 441,
+            "9+": 1195
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 15584,
+            "total": 52058,
+            "rate": 0.299358407929617,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 10624,
+            "total": 20927,
+            "rate": 0.5076695178477565,
+            "enrichment": 1.695858557502471
+          },
+          "ascii_word_mid": {
+            "hits": 4772,
+            "total": 22650,
+            "rate": 0.21068432671081677,
+            "enrichment": 0.7037862345939232
+          },
+          "ascii_word_start": {
+            "hits": 188,
+            "total": 8475,
+            "rate": 0.022182890855457226,
+            "enrichment": 0.07410144585173205
+          },
+          "utf8_continuation": {
+            "hits": 0,
+            "total": 4,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "utf8_lead": {
+            "hits": 0,
+            "total": 2,
+            "rate": 0.0,
+            "enrichment": 0.0
+          }
+        }
+      },
+      "math_gsm8k": {
+        "chunk_lengths": {
+          "num_chunks": 23338,
+          "realized_rate": 0.26367344171910834,
+          "mean_len": 3.792570057417088,
+          "std_len": 3.460010098180052,
+          "median_len": 3.0,
+          "p25_len": 2.0,
+          "p75_len": 5.0,
+          "iqr_len": 3.0,
+          "p90_len": 8.0,
+          "entropy_bits": 2.8653850847033007,
+          "histogram": {
+            "1": 5715,
+            "2": 4443,
+            "3": 4405,
+            "4": 2292,
+            "5": 1851,
+            "6": 1135,
+            "7": 961,
+            "8": 667,
+            "9+": 1869
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 23138,
+            "total": 88311,
+            "rate": 0.26200586563395273,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 11282,
+            "total": 22680,
+            "rate": 0.4974426807760141,
+            "enrichment": 1.8985936806124377
+          },
+          "ascii_word_mid": {
+            "hits": 11473,
+            "total": 47973,
+            "rate": 0.2391553582223334,
+            "enrichment": 0.9127862753899423
+          },
+          "ascii_word_start": {
+            "hits": 383,
+            "total": 17519,
+            "rate": 0.021861978423425996,
+            "enrichment": 0.0834407976727104
+          },
+          "utf8_continuation": {
+            "hits": 0,
+            "total": 90,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "utf8_lead": {
+            "hits": 0,
+            "total": 49,
+            "rate": 0.0,
+            "enrichment": 0.0
+          }
+        }
+      },
+      "popqa": {
+        "chunk_lengths": {
+          "num_chunks": 6592,
+          "realized_rate": 0.33370456616381494,
+          "mean_len": 2.9966626213592233,
+          "std_len": 2.043516512213742,
+          "median_len": 2.0,
+          "p25_len": 2.0,
+          "p75_len": 4.0,
+          "iqr_len": 2.0,
+          "p90_len": 6.0,
+          "entropy_bits": 2.570593586544114,
+          "histogram": {
+            "1": 1504,
+            "2": 2081,
+            "3": 1200,
+            "4": 302,
+            "5": 754,
+            "6": 209,
+            "7": 373,
+            "8": 49,
+            "9+": 120
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 6292,
+            "total": 19454,
+            "rate": 0.3234296288680991,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 2104,
+            "total": 3456,
+            "rate": 0.6087962962962963,
+            "enrichment": 1.8823145499281861
+          },
+          "ascii_word_mid": {
+            "hits": 3883,
+            "total": 13110,
+            "rate": 0.296186117467582,
+            "enrichment": 0.9157668037530737
+          },
+          "ascii_word_start": {
+            "hits": 304,
+            "total": 2840,
+            "rate": 0.10704225352112676,
+            "enrichment": 0.3309599491417673
+          },
+          "utf8_continuation": {
+            "hits": 0,
+            "total": 24,
+            "rate": 0.0,
+            "enrichment": 0.0
+          },
+          "utf8_lead": {
+            "hits": 1,
+            "total": 24,
+            "rate": 0.041666666666666664,
+            "enrichment": 0.12882761178215724
+          }
+        }
+      },
+      "hs_clean": {
+        "chunk_lengths": {
+          "num_chunks": 3812,
+          "realized_rate": 0.2736736305549573,
+          "mean_len": 3.65398740818468,
+          "std_len": 2.6539982207944215,
+          "median_len": 3.0,
+          "p25_len": 2.0,
+          "p75_len": 5.0,
+          "iqr_len": 3.0,
+          "p90_len": 8.0,
+          "entropy_bits": 2.905848506023747,
+          "histogram": {
+            "1": 847,
+            "2": 683,
+            "3": 749,
+            "4": 472,
+            "5": 313,
+            "6": 212,
+            "7": 138,
+            "8": 174,
+            "9+": 224
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 3692,
+            "total": 13809,
+            "rate": 0.2673618654500688,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 1709,
+            "total": 2830,
+            "rate": 0.603886925795053,
+            "enrichment": 2.258687583505928
+          },
+          "ascii_word_mid": {
+            "hits": 1863,
+            "total": 8239,
+            "rate": 0.22611967471780556,
+            "enrichment": 0.8457439296257251
+          },
+          "ascii_word_start": {
+            "hits": 120,
+            "total": 2740,
+            "rate": 0.043795620437956206,
+            "enrichment": 0.16380653375615853
+          }
+        }
+      },
+      "hs_drop": {
+        "chunk_lengths": {
+          "num_chunks": 3538,
+          "realized_rate": 0.2815309938728416,
+          "mean_len": 3.552006783493499,
+          "std_len": 2.6045645647648286,
+          "median_len": 3.0,
+          "p25_len": 2.0,
+          "p75_len": 5.0,
+          "iqr_len": 3.0,
+          "p90_len": 7.0,
+          "entropy_bits": 2.868279588801868,
+          "histogram": {
+            "1": 815,
+            "2": 651,
+            "3": 700,
+            "4": 460,
+            "5": 272,
+            "6": 193,
+            "7": 139,
+            "8": 112,
+            "9+": 196
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 3418,
+            "total": 12447,
+            "rate": 0.27460432232666504,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 1550,
+            "total": 2549,
+            "rate": 0.6080816006276971,
+            "enrichment": 2.2143919493893933
+          },
+          "ascii_word_mid": {
+            "hits": 1738,
+            "total": 7430,
+            "rate": 0.23391655450874832,
+            "enrichment": 0.8518312913898158
+          },
+          "ascii_word_start": {
+            "hits": 130,
+            "total": 2468,
+            "rate": 0.0526742301458671,
+            "enrichment": 0.19181864910052893
+          }
+        }
+      },
+      "hs_antspeak": {
+        "chunk_lengths": {
+          "num_chunks": 12601,
+          "realized_rate": 0.45626040987761607,
+          "mean_len": 2.1917308150146813,
+          "std_len": 1.2376772441920278,
+          "median_len": 2.0,
+          "p25_len": 1.0,
+          "p75_len": 3.0,
+          "iqr_len": 2.0,
+          "p90_len": 4.0,
+          "entropy_bits": 1.918195439543845,
+          "histogram": {
+            "1": 4483,
+            "2": 4549,
+            "3": 822,
+            "4": 2442,
+            "5": 28,
+            "6": 276,
+            "7": 1,
+            "8": 0,
+            "9+": 0
+          }
+        },
+        "utf8_enrichment": {
+          "overall": {
+            "hits": 12481,
+            "total": 27498,
+            "rate": 0.4538875554585788,
+            "enrichment": 1.0
+          },
+          "ascii_space_punct": {
+            "hits": 12361,
+            "total": 16519,
+            "rate": 0.7482898480537563,
+            "enrichment": 1.6486238475909136
+          },
+          "ascii_word_start": {
+            "hits": 120,
+            "total": 10979,
+            "rate": 0.010929957191001002,
+            "enrichment": 0.024080759781920164
+          }
+        }
+      }
+    }
+  },
+  "elapsed_seconds": 30.11226987838745
+}

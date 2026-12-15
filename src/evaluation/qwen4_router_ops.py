@@ -1,9 +1,10 @@
 """
-Official H-Net dynamic chunking routing, dechunking, sparse CPU table lookup, and low-bit
-quantization operators for Qwen4 / Qwen3.8 Layer-2 Engram modules.
+Official H-Net dynamic chunking routing, Pre-/Post-Gate dechunking, sparse CPU table lookup,
+and low-bit quantization operators for Qwen4 / Qwen3.8 Layer-2 Engram modules.
 
 Uses verbatim `RoutingModule`, `ChunkLayer`, and `DeChunkLayer` from `third_party/hnet` via
-`memory.official_hnet` — no manual router rewrites or supervised gate distillation.
+`memory.official_hnet`. Supports both Pre-Gate EMA/FFill (carrying retrieved memory vectors
+before the model's native context gate) and Post-Gate EMA/FFill ablations.
 """
 
 from __future__ import annotations
@@ -11,8 +12,10 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import torch
+import torch.nn as nn
 from transformers.models.qwen4_moe import Qwen4MoeForConditionalGeneration
 from transformers.models.qwen4_moe.modeling_qwen4_moe import apply_mask_to_padding_states
 
@@ -47,6 +50,27 @@ def forward_fill_chunk(x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
     view_shape = (bsz, seq_len) + (1,) * (x.ndim - 2)
     gather_idx = idx.view(view_shape).expand_as(x)
     return x.gather(dim=1, index=gather_idx) * has_prev.view(view_shape).to(x.dtype)
+
+
+def expand_chunked_ffill(chunk_vals: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    """
+    Expand `ChunkLayer`-packed boundary vectors across skipped positions via exact causal forward-fill.
+    """
+    has_prev = mask.int().cumsum(dim=1) > 0
+    plug_idx = (mask.int().cumsum(dim=1) - 1).clamp_min(0)
+    gather_idx = plug_idx.unsqueeze(-1).expand(-1, -1, chunk_vals.shape[-1])
+    return torch.gather(chunk_vals, dim=1, index=gather_idx) * has_prev.unsqueeze(-1).to(chunk_vals.dtype)
+
+
+def scatter_chunked_zero(chunk_vals: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    """
+    Scatter `ChunkLayer`-packed boundary vectors back to their sequence positions with zeros elsewhere.
+    """
+    bsz, seq_len = mask.shape
+    out = chunk_vals.new_zeros((bsz, seq_len, chunk_vals.shape[-1]))
+    plug_idx = (mask.int().cumsum(dim=1) - 1).clamp_min(0)
+    gathered = torch.gather(chunk_vals, dim=1, index=plug_idx.unsqueeze(-1).expand(-1, -1, chunk_vals.shape[-1]))
+    return torch.where(mask.unsqueeze(-1), gathered, out)
 
 
 def hnet_ema_dechunk(
@@ -146,10 +170,20 @@ def sparse_gather_qwen4_engram(
     return gathered.to(target_device)
 
 
+def _to_boundary_prob_pair(p_score: torch.Tensor) -> torch.Tensor:
+    """
+    Convert scalar boundary scores `(B, L)` into 2-class probabilities `(B, L, 2)` for `DeChunkLayer`.
+    """
+    if p_score.ndim == 3:
+        return p_score
+    p_pos = p_score.float().clamp(0.0, 1.0)
+    return torch.stack((1.0 - p_pos, p_pos), dim=-1)
+
+
 @dataclass
 class ModeSpec:
     """
-    Configuration for one strictly causal Engram routing, dechunking, and bitwidth condition.
+    Configuration for one strictly causal Engram routing, dechunking, order-pruning, and bitwidth condition.
     """
 
     name: str
@@ -158,12 +192,15 @@ class ModeSpec:
     bits: int = 8
     threshold: float = 0.0
     target_rate: float = 1.0
+    dechunk_pos: str = "pre"
+    max_ngram_order: int = 8
 
 
 class Qwen4ExtendedEngramController:
     """
     Non-invasive Layer-2 PLE wrapper supporting official `goombalab/hnet` `RoutingModule` +
-    `DeChunkLayer`, forward-fill/zero controls, INT4/INT2/GateRQ quantization, and gate logging.
+    `DeChunkLayer`, Pre-/Post-Gate EMA and forward-fill, sparse CPU gather, INT4/INT2/GateRQ
+    quantization, and gate logging.
     """
 
     def __init__(self, model: Qwen4MoeForConditionalGeneration, ple_layer_idx: int | None = None) -> None:
@@ -181,7 +218,9 @@ class Qwen4ExtendedEngramController:
         self.spec = ModeSpec(name="on")
         self.official_router: RoutingModule | None = None
         self.chunk_layer = ChunkLayer()
-        self.dechunk_layer = make_official_dechunk_layer(
+        ple_embed_dim = int(self.ple.value_proj.in_features)
+        self.pre_dechunk_layer = make_official_dechunk_layer(d_model=ple_embed_dim, dtype=torch.float32)
+        self.post_dechunk_layer = make_official_dechunk_layer(
             d_model=int(self.ple.hc_count * self.ple.hidden_size),
             dtype=torch.float32,
         )
@@ -232,45 +271,86 @@ class Qwen4ExtendedEngramController:
     def _select_causal_mask(
         self,
         p_zero: torch.Tensor,
-        h0_mean: torch.Tensor,
-        alpha_mean: torch.Tensor,
+        bpred_official,
+        alpha_mean: torch.Tensor | None,
         valid_mask: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """
-        Produce a strictly causal boolean lookup mask and boundary probability tensor.
+        Produce a strictly causal boolean lookup mask and boundary probability tensor without control leakage.
         """
         spec = self.spec
         bsz, seq_len = valid_mask.shape
         dev = valid_mask.device
 
         if spec.router == "all":
-            return valid_mask, p_zero
+            return valid_mask, valid_mask.float()
         if spec.router == "off":
-            return torch.zeros_like(valid_mask), p_zero
+            return torch.zeros_like(valid_mask), torch.zeros_like(valid_mask, dtype=torch.float32)
         if spec.router == "fixed_stride":
             stride = max(1, int(round(1.0 / max(spec.target_rate, 1e-4))))
-            mask = ((torch.arange(seq_len, device=dev) % stride) == 0).unsqueeze(0).expand(bsz, -1)
-            return mask & valid_mask, p_zero
+            mask = ((torch.arange(seq_len, device=dev) % stride) == 0).unsqueeze(0).expand(bsz, -1) & valid_mask
+            return mask, mask.float()
         if spec.router == "random_causal":
             gen = torch.Generator(device="cpu").manual_seed(self.seed + self.lookup_total)
             mask = (torch.rand((bsz, seq_len), generator=gen).to(dev) < spec.target_rate) & valid_mask
             mask[:, 0] = valid_mask[:, 0]
-            return mask, p_zero
+            return mask, mask.float()
         if spec.router == "hnet_zero":
             mask = (p_zero >= spec.threshold) & valid_mask
             mask[:, 0] = valid_mask[:, 0]
             return mask, p_zero
         if spec.router == "hnet_official":
-            assert self.official_router is not None, "official_router must be attached before hnet_official mode"
-            bpred = self.official_router(h0_mean.float(), mask=valid_mask)
-            return bpred.boundary_mask, bpred.boundary_prob
+            assert bpred_official is not None, "official_router must be attached before hnet_official mode"
+            return bpred_official.boundary_mask, bpred_official.boundary_prob
         if spec.router == "gate_oracle":
+            assert alpha_mean is not None, "gate_oracle requires dense Layer-2 gate scores"
             mask = (alpha_mean >= spec.threshold) & valid_mask
             mask[:, 0] = valid_mask[:, 0]
             return mask, alpha_mean
         raise ValueError(f"unknown router: {spec.router}")
 
-    def _compute_gated_value(
+    def _gated_value_from_sparse_chunks(
+        self,
+        embs_chunk: torch.Tensor,
+        q_norm: torch.Tensor,
+        mask: torch.Tensor,
+        p_score: torch.Tensor,
+        valid_mask: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Apply quantization and Pre-/Post-Gate dechunking directly on sparsely gathered boundary chunks.
+        """
+        spec = self.spec
+        embs_q = quantize_engram_rows(embs_chunk, spec.bits).to(q_norm.dtype)
+
+        if spec.dechunk == "zero":
+            embs_zero = scatter_chunked_zero(embs_q, mask)
+            alpha_q = self._signed_gate(embs_zero, q_norm)
+            gv = alpha_q * self.ple.value_proj(embs_zero).unsqueeze(-2)
+            return gv * mask.unsqueeze(-1).unsqueeze(-1).to(gv.dtype)
+
+        if spec.dechunk_pos == "pre":
+            if spec.dechunk == "ffill":
+                embs_carried = expand_chunked_ffill(embs_q, mask)
+            else:
+                b_prob = _to_boundary_prob_pair(p_score)
+                embs_carried = self.pre_dechunk_layer(embs_q.float(), mask, b_prob, mask=valid_mask).to(q_norm.dtype)
+            alpha_q = self._signed_gate(embs_carried, q_norm)
+            return alpha_q * self.ple.value_proj(embs_carried).unsqueeze(-2)
+
+        q_flat = q_norm.flatten(-2)
+        q_chunk, _, _, _ = self.chunk_layer(q_flat, mask, mask=valid_mask)
+        q_chunk_4d = q_chunk.unflatten(-1, (self.ple.hc_count, self.ple.hidden_size))
+        alpha_c = self._signed_gate(embs_q, q_chunk_4d)
+        gv_chunk = (alpha_c * self.ple.value_proj(embs_q).unsqueeze(-2)).flatten(-2)
+        if spec.dechunk == "ffill":
+            gv_out = expand_chunked_ffill(gv_chunk, mask)
+        else:
+            b_prob = _to_boundary_prob_pair(p_score)
+            gv_out = self.post_dechunk_layer(gv_chunk.float(), mask, b_prob, mask=valid_mask).to(q_norm.dtype)
+        return gv_out.unflatten(-1, (self.ple.hc_count, self.ple.hidden_size))
+
+    def _compute_gated_value_dense(
         self,
         embs: torch.Tensor,
         q_norm: torch.Tensor,
@@ -280,7 +360,7 @@ class Qwen4ExtendedEngramController:
         valid_mask: torch.Tensor,
     ) -> torch.Tensor:
         """
-        Compute per-stream gated value under quantization, GateRQ mixed precision, and official dechunking.
+        Compute per-stream gated value from dense embeddings (used for full-rate, GateRQ, oracle, or logging).
         """
         spec = self.spec
         if spec.router == "gaterq_mixed":
@@ -294,21 +374,42 @@ class Qwen4ExtendedEngramController:
         embs_q = quantize_engram_rows(embs, spec.bits)
         if spec.router == "all" and spec.bits >= 8:
             return alpha_full * self.ple.value_proj(embs_q).unsqueeze(-2)
+        if spec.router == "all":
+            alpha_q = self._signed_gate(embs_q, q_norm)
+            return alpha_q * self.ple.value_proj(embs_q).unsqueeze(-2)
+
+        if spec.dechunk == "zero":
+            alpha_q = alpha_full if spec.bits >= 8 else self._signed_gate(embs_q, q_norm)
+            gv_all = alpha_q * self.ple.value_proj(embs_q).unsqueeze(-2)
+            return gv_all * mask.unsqueeze(-1).unsqueeze(-1).to(gv_all.dtype)
+
+        if spec.dechunk_pos == "pre":
+            if spec.dechunk == "ffill":
+                embs_carried = forward_fill_chunk(embs_q, mask)
+            else:
+                embs_carried = dechunk_with_official_hnet(
+                    embs_q,
+                    mask,
+                    p_score,
+                    valid_mask=valid_mask,
+                    chunk_layer=self.chunk_layer,
+                    dechunk_layer=self.pre_dechunk_layer,
+                )
+            alpha_q = self._signed_gate(embs_carried, q_norm)
+            return alpha_q * self.ple.value_proj(embs_carried).unsqueeze(-2)
 
         alpha_q = alpha_full if spec.bits >= 8 else self._signed_gate(embs_q, q_norm)
         gv_all = alpha_q * self.ple.value_proj(embs_q).unsqueeze(-2)
         if spec.dechunk == "ffill":
             return forward_fill_chunk(gv_all, mask)
-        if spec.dechunk == "ema":
-            return dechunk_with_official_hnet(
-                gv_all,
-                mask,
-                p_score,
-                valid_mask=valid_mask,
-                chunk_layer=self.chunk_layer,
-                dechunk_layer=self.dechunk_layer,
-            )
-        return gv_all * mask.unsqueeze(-1).unsqueeze(-1).to(gv_all.dtype)
+        return dechunk_with_official_hnet(
+            gv_all,
+            mask,
+            p_score,
+            valid_mask=valid_mask,
+            chunk_layer=self.chunk_layer,
+            dechunk_layer=self.post_dechunk_layer,
+        )
 
     def _record_gate_batch(
         self,
@@ -323,7 +424,7 @@ class Qwen4ExtendedEngramController:
         hidden_states: torch.Tensor,
     ) -> None:
         """
-        Append one batch of gate, boundary, and optional Layer-0 hidden state records.
+        Append one batch of gate, boundary, and optional pre-memory hidden state records.
         """
         out_n = output.float().norm(dim=-1)
         hid_n = hidden_states.float().norm(dim=-1).clamp_min(EPS)
@@ -337,7 +438,7 @@ class Qwen4ExtendedEngramController:
             "mask_official": bpred_official.boundary_mask.detach().cpu().numpy() if bpred_official is not None else None,
             "norm_ratio": (out_n / hid_n).detach().cpu().numpy(),
         }
-        if self.record_hidden and len(self.gate_records) < 2:
+        if self.record_hidden and len(self.gate_records) < 4:
             rec["h0_mean"] = h0_mean.detach().float().cpu().numpy()
         self.gate_records.append(rec)
 
@@ -350,7 +451,7 @@ class Qwen4ExtendedEngramController:
         **kwargs,
     ) -> torch.Tensor:
         """
-        Run official Layer-2 PLE with strictly causal routing, official dechunking, and logging.
+        Run official Layer-2 PLE with strictly causal routing, sparse CPU gather, dechunking, and logging.
         """
         ple = self.ple
         valid_mask = (
@@ -358,9 +459,37 @@ class Qwen4ExtendedEngramController:
             if conv_mask is not None
             else torch.ones(input_ids.shape, device=hidden_states.device, dtype=torch.bool)
         )
+
+        # Short-circuit table-off mode without touching the 20.48 GB CPU table when not logging gates.
+        if self.spec.router == "off" and not self.record_gate:
+            self.lookup_total += int(valid_mask.sum().item())
+            return torch.zeros_like(hidden_states)
+
         h0_mean = hidden_states.unflatten(-1, (ple.hc_count, ple.hidden_size)).mean(dim=-2)
         p_zero = compute_hnet_cosine_boundary_score(h0_mean)
         bpred_official = self.official_router(h0_mean.float(), mask=valid_mask) if self.official_router is not None else None
+
+        # True sparse CPU gather path when gate logging and dense oracle scores are not needed.
+        can_sparse_gather = (
+            not self.record_gate
+            and self.spec.router in ("hnet_official", "hnet_zero", "fixed_stride", "random_causal")
+            and hasattr(ple.ple_embedding, "ngram_embedding")
+        )
+        if can_sparse_gather:
+            lookup_mask, p_score = self._select_causal_mask(p_zero, bpred_official, None, valid_mask)
+            embs_chunk = sparse_gather_qwen4_engram(
+                ple.ple_embedding,
+                input_ids,
+                lookup_mask,
+                valid_mask,
+                self.chunk_layer,
+                hidden_states.device,
+            )
+            q_norm = ple.norm_query(hidden_states).unflatten(-1, (ple.hc_count, ple.hidden_size))
+            gv = self._gated_value_from_sparse_chunks(embs_chunk, q_norm, lookup_mask, p_score, valid_mask)
+            self.lookup_hits += int(lookup_mask.sum().item())
+            self.lookup_total += int(valid_mask.sum().item())
+            return self._finish_ple(gv, cache, conv_mask, kwargs)
 
         ple_dev = ple.ple_embedding.ngram_embedding.weight.device
         embs = ple.ple_embedding(input_ids.to(ple_dev), cache, **kwargs).to(hidden_states.device)
@@ -373,11 +502,11 @@ class Qwen4ExtendedEngramController:
             output = torch.zeros_like(hidden_states)
         elif self.spec.router == "gaterq_mixed":
             lookup_mask = valid_mask
-            gv = self._compute_gated_value(embs, q_norm, alpha, lookup_mask, p_zero, valid_mask)
+            gv = self._compute_gated_value_dense(embs, q_norm, alpha, lookup_mask, p_zero, valid_mask)
             output = self._finish_ple(gv, cache, conv_mask, kwargs)
         else:
-            lookup_mask, p_score = self._select_causal_mask(p_zero, h0_mean, alpha_mean, valid_mask)
-            gv = self._compute_gated_value(embs, q_norm, alpha, lookup_mask, p_score, valid_mask)
+            lookup_mask, p_score = self._select_causal_mask(p_zero, bpred_official, alpha_mean, valid_mask)
+            gv = self._compute_gated_value_dense(embs, q_norm, alpha, lookup_mask, p_score, valid_mask)
             output = self._finish_ple(gv, cache, conv_mask, kwargs)
 
         self.lookup_hits += int(lookup_mask.sum().item())
@@ -441,3 +570,94 @@ def benchmark_sparse_cpu_lookup(
             "output_shape_last": int(gathered.shape[-1]),
         })
     return results
+
+
+def engram_projection_params(ple: nn.Module) -> list[nn.Parameter]:
+    """
+    Return the existing GPU-resident Layer-2 PLE projection parameters, excluding the giant LUT.
+    """
+    return [param for name, param in ple.named_parameters() if not name.startswith("ple_embedding.")]
+
+
+def snapshot_engram_projections(ple: nn.Module) -> dict[str, torch.Tensor]:
+    """
+    Copy existing Layer-2 PLE projection weights to CPU so every experiment starts from clean weights.
+    """
+    return {
+        name: param.detach().cpu().clone()
+        for name, param in ple.named_parameters()
+        if not name.startswith("ple_embedding.")
+    }
+
+
+def restore_engram_projections(ple: nn.Module, snapshot: dict[str, torch.Tensor]) -> None:
+    """
+    Restore Layer-2 PLE projection weights from a CPU snapshot without touching `ple_embedding`.
+    """
+    with torch.no_grad():
+        for name, param in ple.named_parameters():
+            if name in snapshot:
+                param.copy_(snapshot[name].to(device=param.device, dtype=param.dtype))
+
+
+def save_brm_checkpoint(
+    path: Path,
+    routing_module: RoutingModule | None,
+    ple: nn.Module | None,
+    metadata: dict[str, str | int | float],
+) -> None:
+    """
+    Save a BRM checkpoint containing `routing_module` weights, optional adapted PLE projections,
+    and run metadata (`compression_ratio`, `dechunk_pos`, `train_scope`, `bits`).
+    """
+    payload = {
+        "metadata": metadata,
+        "routing_module": (
+            {k: v.detach().cpu() for k, v in routing_module.state_dict().items()}
+            if routing_module is not None
+            else None
+        ),
+        "ple_projections": snapshot_engram_projections(ple) if ple is not None else None,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(payload, path)
+
+
+def load_brm_checkpoint(
+    ckpt_path: str | Path,
+    hidden_size: int,
+    device: torch.device,
+) -> tuple[RoutingModule | None, dict[str, torch.Tensor] | None, dict]:
+    """
+    Load a BRM checkpoint (supporting both full `{routing_module, ple_projections}` dicts and
+    raw `RoutingModule` state dicts) onto `device`.
+
+    Args:
+        ckpt_path: Path to `.pt` checkpoint file (empty string returns `(None, None, {})`).
+        hidden_size: Per-stream model hidden dimension `D`.
+        device: Target device for the loaded `RoutingModule`.
+
+    Returns:
+        Tuple `(router, ple_projections, metadata)`.
+    """
+    if not ckpt_path:
+        return None, None, {}
+    path = Path(ckpt_path)
+    assert path.is_file(), f"BRM checkpoint not found: {path}"
+    raw = torch.load(path, map_location="cpu", weights_only=True)
+
+    if isinstance(raw, dict) and "routing_module" in raw:
+        router_sd = raw["routing_module"]
+        ple_proj = raw.get("ple_projections")
+        meta = dict(raw.get("metadata", {}))
+    else:
+        router_sd = raw
+        ple_proj = None
+        meta = {}
+
+    router: RoutingModule | None = None
+    if router_sd is not None:
+        router = RoutingModule(d_model=hidden_size).to(device)
+        router.load_state_dict(router_sd)
+        router.eval()
+    return router, ple_proj, meta

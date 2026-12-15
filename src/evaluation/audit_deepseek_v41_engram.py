@@ -30,10 +30,10 @@ import numpy as np
 import torch
 from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
+from data.eval_splits import load_unified_eval_data
 from evaluation.audit_qwen4_engram import accumulate_batch_bpb
 from evaluation.audit_qwen4_reviewer_suite import (
     _eval_mc_acc_norm,
-    load_multidomain_and_downstream,
     score_continuations_bpb,
 )
 from evaluation.engram_adapters import DeepSeekV41MultiLayerEngramController, input_device
@@ -214,7 +214,7 @@ def main() -> None:
     )
     model.eval()
     controller = DeepSeekV41MultiLayerEngramController(model, layer_ids=engram_ids)
-    data = load_multidomain_and_downstream(args.data_dir, args.max_mc, args.max_popqa)
+    data = load_unified_eval_data(args.data_dir, max_popqa=args.max_popqa, max_mc=args.max_mc, max_hellaswag=args.max_mc)
 
     cal_summary, modes = calibrate_deepseek_thresholds(model, tokenizer, controller, data["fw_cal"][:64], args.batch_size)
     domain_bpb = {d: {} for d in data["domains"]}

@@ -5,12 +5,14 @@ anisotropic ratio-loss convergence, and frozen-backbone unsupervised LM training
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import torch
 import torch.nn as nn
 import torch.utils.checkpoint as ckpt
 
+from evaluation.qwen4_router_ops import load_brm_checkpoint, save_brm_checkpoint
 from evaluation.train_hnet_blt import OfficialHNetBLTEngram
 from evaluation.train_hnet_engram import (
     OfficialHNetQwenEngram,
@@ -294,3 +296,157 @@ def test_official_hnet_blt_engram_sparse_and_differentiable() -> None:
     out_s, bpred_s = stride_mod.combine_hash_tables(base_emb, tables, hash_ids, valid)
     assert out_s.shape == (bsz, seq_len, d_model)
     assert abs(float(bpred_s.boundary_mask[valid].float().mean().item()) - 0.25) < 0.05
+
+
+def test_pregate_vs_postgate_and_brm_checkpoint_roundtrip(tmp_path: Path) -> None:
+    """
+    Verify Pre-Gate vs. Post-Gate `DeChunkLayer` widths, gradient flow, and full router+PLE checkpoint round-trip.
+    """
+    torch.manual_seed(23)
+    ple = _ToyPLE(vocab=64, hidden_size=16, ple_embed_dim=16, hc_count=4)
+    base_snap = snapshot_engram_projections(ple)
+
+    pre_mod = OfficialHNetQwenEngram(hidden_size=16, hc_count=4, bits=4, dechunk_pos="pre", ple_embed_dim=16)
+    post_mod = OfficialHNetQwenEngram(hidden_size=16, hc_count=4, bits=4, dechunk_pos="post", ple_embed_dim=16)
+    assert pre_mod.dechunk_layer.d_model == 16
+    assert post_mod.dechunk_layer.d_model == 64
+
+    h = torch.randn(2, 12, 64)
+    embs = torch.randn(2, 12, 16)
+    valid = torch.ones((2, 12), dtype=torch.bool)
+    out_pre, _ = pre_mod.forward_from_full_embs(ple, h, embs, valid, conv_mask=valid)
+    out_post, _ = post_mod.forward_from_full_embs(ple, h, embs, valid, conv_mask=valid)
+    assert out_pre.shape == h.shape and out_post.shape == h.shape
+    (out_pre.pow(2).mean() + out_post.pow(2).mean()).backward()
+    assert pre_mod.routing_module.q_proj_layer.weight.grad is not None
+    assert post_mod.routing_module.q_proj_layer.weight.grad is not None
+
+    with torch.no_grad():
+        ple.value_proj.weight.add_(0.5)
+    ckpt_path = tmp_path / "brm_n4_int4.pt"
+    save_brm_checkpoint(ckpt_path, pre_mod.routing_module, ple, {"name": "brm_n4_int4", "dechunk_pos": "pre"})
+
+    restore_engram_projections(ple, base_snap)
+    assert torch.equal(ple.value_proj.weight, base_snap["value_proj.weight"])
+
+    router, ple_proj, meta = load_brm_checkpoint(ckpt_path, hidden_size=16, device=torch.device("cpu"))
+    assert router is not None and ple_proj is not None
+    assert meta["dechunk_pos"] == "pre"
+    assert torch.equal(router.q_proj_layer.weight, pre_mod.routing_module.q_proj_layer.weight)
+    restore_engram_projections(ple, ple_proj)
+    assert torch.allclose(ple.value_proj.weight, base_snap["value_proj.weight"] + 0.5)
+
+
+def test_blt_order_pruning_ignores_high_order_tables() -> None:
+    """
+    Verify `OfficialHNetBLTEngram(max_ngram_order=6)` completely ignores `n=7, 8` byte hash tables.
+    """
+    torch.manual_seed(29)
+    bsz, seq_len, d_model = 2, 14, 16
+    base_emb = torch.randn(bsz, seq_len, d_model)
+    valid = torch.ones((bsz, seq_len), dtype=torch.bool)
+    sizes = [3, 4, 5, 6, 7, 8]
+    tables = nn.ModuleList([nn.Embedding(64, d_model) for _ in sizes])
+    hash_ids = [torch.randint(0, 64, (bsz, seq_len)) for _ in sizes]
+
+    mod = OfficialHNetBLTEngram(d_model=d_model, bits=4, fixed_stride=2, max_ngram_order=6, byte_group_sizes=sizes)
+    out_clean, _ = mod.combine_hash_tables(base_emb, tables, hash_ids, valid)
+
+    with torch.no_grad():
+        tables[4].weight.fill_(1e4)
+        tables[5].weight.fill_(-1e4)
+    out_after, _ = mod.combine_hash_tables(base_emb, tables, hash_ids, valid)
+    assert torch.equal(out_clean, out_after)
+
+
+def test_hnet_wsd_param_groups_and_dual_rate_controller() -> None:
+    """
+    Verify H-Net App. C `3x/1x` param groups (`wd=0` on norms/biases), WSD schedule phases,
+    primal-dual rate controller freeze during decay, and rate-feasible checkpoint selection.
+    """
+    from memory.official_hnet import (
+        DualRateController,
+        RoutingModule,
+        build_hnet_param_groups,
+        make_wsd_scheduler,
+        select_rate_feasible_checkpoint,
+    )
+
+    ple = _ToyPLE(vocab=32, hidden_size=16, ple_embed_dim=16, hc_count=4)
+    rm = RoutingModule(d_model=16)
+    engram_named = [(n, p) for n, p in ple.named_parameters() if not n.startswith("ple_embedding.")]
+    groups, params = build_hnet_param_groups(rm, engram_named, base_lr=3e-4, router_lr_mult=3.0, weight_decay=0.01)
+    assert len(params) > 0
+    router_lrs = {g["lr"] for g in groups if any(p is rm.q_proj_layer.weight for p in g["params"])}
+    assert router_lrs == {9e-4}
+    norm_wds = {g["weight_decay"] for g in groups if any(p is ple.norm_conv.weight for p in g["params"])}
+    assert norm_wds == {0.0}
+
+    opt = torch.optim.AdamW(groups, betas=(0.9, 0.95))
+    sched = make_wsd_scheduler(opt, total_steps=100, warmup_frac=0.10, decay_frac=0.20, min_lr_ratio=0.10)
+    lrs = []
+    for _ in range(100):
+        lrs.append(opt.param_groups[0]["lr"])
+        opt.step()
+        sched.step()
+    assert lrs[0] < lrs[9] and abs(lrs[9] - 9e-4) < 1e-7
+    assert abs(lrs[40] - 9e-4) < 1e-7
+    assert lrs[-1] < 2e-4
+
+    dual = DualRateController(target_rate=0.25, init_alpha=0.1, total_steps=100, warmup_frac=0.10, decay_frac=0.20)
+    assert dual.update(5, 0.90) == 0.1
+    a_stable = dual.update(20, 0.60)
+    assert a_stable > 0.1
+    a_frozen = dual.update(85, 0.95)
+    assert a_frozen == dual.update(90, 0.05)
+
+    recs = [
+        {"step": 1, "val_loss": 0.10, "val_rate": 0.60},
+        {"step": 2, "val_loss": 0.35, "val_rate": 0.26},
+        {"step": 3, "val_loss": 0.25, "val_rate": 0.24},
+    ]
+    assert select_rate_feasible_checkpoint(recs, target_rate=0.25, tol=0.03)["step"] == 3
+
+
+def test_mechanistic_hnet_routing_metrics() -> None:
+    """
+    Verify Pre-Gate boundary-vs-carried gate suppression, router->gate AUROC/Spearman,
+    subword/PopQA entity enrichment, UTF-8 byte enrichment, and chunk-length stats.
+    """
+    import numpy as np
+
+    from evaluation.analyze_hnet_routing import (
+        compute_boundary_vs_carried_gate,
+        compute_chunk_length_stats,
+        compute_router_gate_alignment,
+        compute_token_class_enrichment,
+        compute_utf8_byte_enrichment,
+    )
+
+    bm = np.array([[1, 0, 1, 0, 0, 1, 1, 0]], dtype=bool)
+    vm = np.ones_like(bm, dtype=bool)
+    alpha = np.array([[0.8, 0.05, 0.90, 0.12, 0.08, 0.88, 0.85, 0.15]], dtype=np.float32)
+    p = np.array([[1.0, 0.06, 0.92, 0.14, 0.10, 0.90, 0.86, 0.17]], dtype=np.float32)
+
+    sup = compute_boundary_vs_carried_gate(alpha, bm, vm)
+    assert sup["boundary_alpha_mean"] > 0.8 and sup["carried_alpha_mean"] < 0.2
+    assert sup["carried_to_boundary_ratio"] < 0.25
+
+    align = compute_router_gate_alignment(
+        np.tile(p, (4, 1)), np.tile(alpha, (4, 1)), np.tile(vm, (4, 1)), top_frac=0.25,
+    )
+    assert align["auroc_top25_gate"] > 0.95 and align["spearman_rho"] > 0.7
+
+    cl = compute_chunk_length_stats([bm], [vm])
+    assert cl["num_chunks"] == 4 and abs(cl["mean_len"] - 2.0) < 1e-6
+
+    toks = [["The", " novel", " Dune", " is", " by", " Frank", " Herb", "ert"]]
+    ent = [np.array([0, 0, 1, 0, 0, 1, 1, 1], dtype=bool)]
+    enr = compute_token_class_enrichment(toks, [bm[0]], entity_rows=ent)
+    assert enr["popqa_entity"]["enrichment"] > enr["popqa_boilerplate"]["enrichment"]
+
+    # Chinese UTF-8 bytes ("中" = E4 B8 AD) shifted by byte_offset=4.
+    zh_bytes = np.array([[4 + 0xE4, 4 + 0xB8, 4 + 0xAD, 4 + 0xE6, 4 + 0x96, 4 + 0x87]])
+    zh_mask = np.array([[1, 0, 0, 1, 0, 0]], dtype=bool)
+    zh_enr = compute_utf8_byte_enrichment([zh_bytes], [zh_mask], [np.ones_like(zh_mask)], byte_offset=4)
+    assert zh_enr["utf8_lead"]["enrichment"] > zh_enr["utf8_continuation"]["enrichment"]

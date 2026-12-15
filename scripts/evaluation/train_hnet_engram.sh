@@ -1,5 +1,5 @@
 #!/bin/bash
-# Train and evaluate verbatim official goombalab/hnet dynamic chunking on frozen Qwen4 / Qwen3.8 Engram models.
+# Train and evaluate verbatim official goombalab/hnet (BRM) on frozen Qwen4 / Qwen3.8 Engram models.
 set -euo pipefail
 UV_ENV=${UV_ENV:-qwen4}
 source "$(dirname "${BASH_SOURCE[0]}")/../environment.sh"
@@ -12,21 +12,23 @@ GPU_LAYERS=${GPU_LAYERS:-40}
 CPU_LAYERS=${CPU_LAYERS:-0}
 CLUSTER_AUTO=${CLUSTER_AUTO:-no}
 OBJECTIVE=${OBJECTIVE:-lm}
-TRAIN_SCOPE=${TRAIN_SCOPE:-router+engram}
+SCHEDULE=${SCHEDULE:-full}
 BITS=${BITS:-4}
-STEPS=${STEPS:-200}
-TRAIN_DOCS=${TRAIN_DOCS:-400}
-TRAIN_BATCH_SIZE=${TRAIN_BATCH_SIZE:-4}
+STEPS=${STEPS:-1200}
+TRAIN_DOCS=${TRAIN_DOCS:-800}
+TRAIN_BATCH_SIZE=${TRAIN_BATCH_SIZE:-8}
 EVAL_BATCH_SIZE=${EVAL_BATCH_SIZE:-16}
 LR=${LR:-3e-4}
 RATIO_ALPHA=${RATIO_ALPHA:-0.03}
-MAX_MC=${MAX_MC:-0}
-MAX_HELLASWAG=${MAX_HELLASWAG:--1}
-MAX_POPQA=${MAX_POPQA:-0}
-MAX_DOMAIN_DOCS=${MAX_DOMAIN_DOCS:-0}
-MAX_STAB=${MAX_STAB:-256}
-SKIP_HELLASWAG=${SKIP_HELLASWAG:-no}
-SKIP_POPQA=${SKIP_POPQA:-no}
+MAX_DOMAIN_DOCS=${MAX_DOMAIN_DOCS:-200}
+MAX_POPQA=${MAX_POPQA:-300}
+MAX_MC=${MAX_MC:-300}
+MAX_HELLASWAG=${MAX_HELLASWAG:-300}
+MAX_XWINOGRAD=${MAX_XWINOGRAD:-0}
+MAX_STAB=${MAX_STAB:-160}
+RESUME=${RESUME:-yes}
+SMOKE_ONLY=${SMOKE_ONLY:-no}
+TRAIN_ONLY=${TRAIN_ONLY:-no}
 
 exec "$PYTHON" -m evaluation.train_hnet_engram \
   --model-id "$MODEL_ID" \
@@ -37,7 +39,7 @@ exec "$PYTHON" -m evaluation.train_hnet_engram \
   --cpu-layers "$CPU_LAYERS" \
   --cluster-auto "$CLUSTER_AUTO" \
   --objective "$OBJECTIVE" \
-  --train-scope "$TRAIN_SCOPE" \
+  --schedule "$SCHEDULE" \
   --bits "$BITS" \
   --steps "$STEPS" \
   --train-docs "$TRAIN_DOCS" \
@@ -45,10 +47,12 @@ exec "$PYTHON" -m evaluation.train_hnet_engram \
   --eval-batch-size "$EVAL_BATCH_SIZE" \
   --lr "$LR" \
   --ratio-alpha "$RATIO_ALPHA" \
+  --max-domain-docs "$MAX_DOMAIN_DOCS" \
+  --max-popqa "$MAX_POPQA" \
   --max-mc "$MAX_MC" \
   --max-hellaswag "$MAX_HELLASWAG" \
-  --max-popqa "$MAX_POPQA" \
-  --max-domain-docs "$MAX_DOMAIN_DOCS" \
+  --max-xwinograd "$MAX_XWINOGRAD" \
   --max-stab "$MAX_STAB" \
-  --skip-hellaswag "$SKIP_HELLASWAG" \
-  --skip-popqa "$SKIP_POPQA"
+  --resume "$RESUME" \
+  --smoke-only "$SMOKE_ONLY" \
+  --train-only "$TRAIN_ONLY"

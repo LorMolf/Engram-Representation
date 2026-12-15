@@ -230,13 +230,13 @@ class DeepSeekV41MultiLayerEngramController:
             return torch.zeros_like(valid), p_zero
         if spec.router == "fixed_stride":
             stride = max(1, int(round(1.0 / max(spec.target_rate, 1e-4))))
-            m = ((torch.arange(seq_len, device=dev) % stride) == 0).unsqueeze(0).expand(bsz, -1)
-            return m & valid, p_zero
+            mask = ((torch.arange(seq_len, device=dev) % stride) == 0).unsqueeze(0).expand(bsz, -1) & valid
+            return mask, mask.float()
         if spec.router == "random_causal":
             gen = torch.Generator(device="cpu").manual_seed(42 + lid * 997 + self.totals[lid])
             mask = (torch.rand((bsz, seq_len), generator=gen).to(dev) < spec.target_rate) & valid
             mask[:, 0] = valid[:, 0]
-            return mask, p_zero
+            return mask, mask.float()
         if spec.router == "hnet_official":
             assert lid in self.routers, f"missing official H-Net router for DeepSeek layer {lid}"
             return (p_zero > 0.5) & valid, p_zero
@@ -307,10 +307,16 @@ class BLTByteHashEngramController:
     """
     Non-invasive controller for Meta BLT's 6-order byte hash n-gram tables
     (`encoder_hash_tok_embedding`, n=3..8, 3.07B-3.84B params), supporting BLT entropy
-    patch boundaries, SpaceByte, H-Net boundary, Fixed-Stride, Random, EMA/FFill, and INT4/INT2.
+    patch boundaries, SpaceByte, H-Net boundary, Fixed-Stride, Random, order pruning,
+    EMA/FFill dechunking, and INT4/INT2 quantization with padding-aware lookup accounting.
     """
 
-    def __init__(self, model: nn.Module, byte_offset: int = 0) -> None:
+    def __init__(
+        self,
+        model: nn.Module,
+        byte_offset: int = 0,
+        byte_group_sizes: list[int] | None = None,
+    ) -> None:
         """
         Attach to `encoder_hash_tok_embedding` on a ByteLatentTransformer or local_encoder.
         """
@@ -318,10 +324,15 @@ class BLTByteHashEngramController:
         assert owner is not None and getattr(owner, "encoder_hash_tok_embedding", None) is not None, "expected encoder_hash_tok_embedding on BLT model"
         self.tables: nn.ModuleList = owner.encoder_hash_tok_embedding
         self.byte_offset = int(byte_offset)
+        sizes = byte_group_sizes if byte_group_sizes is not None else getattr(owner, "encoder_hash_byte_group_size", None)
+        self.table_orders: list[int] | None = (
+            [int(sizes[idx % len(sizes)]) for idx in range(len(self.tables))] if sizes else None
+        )
         self.spec = ModeSpec("on")
         self.current_byte_ids: torch.Tensor | None = None
         self.current_patch_mask: torch.Tensor | None = None
         self.current_boundary_scores: torch.Tensor | None = None
+        self.current_valid_mask: torch.Tensor | None = None
         self.hits = 0
         self.total = 0
         self._orig_forwards = [tbl.forward for tbl in self.tables]
@@ -337,23 +348,40 @@ class BLTByteHashEngramController:
 
     def realized_lookup_rate(self) -> float:
         """
-        Return empirical fraction of byte positions that queried the 6-order hash tables.
+        Return empirical fraction of valid byte positions that queried active hash tables.
         """
         return self.hits / max(self.total, 1)
 
-    def _byte_mask(self, bsz: int, seq_len: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+    def _valid_mask(self, bsz: int, seq_len: int, device: torch.device) -> torch.Tensor:
+        """
+        Return boolean non-padding mask aligned to `(bsz, seq_len)`.
+        """
+        if self.current_valid_mask is None:
+            return torch.ones((bsz, seq_len), device=device, dtype=torch.bool)
+        vm = self.current_valid_mask.to(device=device, dtype=torch.bool)
+        if vm.shape[1] == seq_len:
+            return vm
+        if vm.shape[1] > seq_len:
+            return vm[:, :seq_len]
+        pad = torch.zeros((bsz, seq_len - vm.shape[1]), device=device, dtype=torch.bool)
+        return torch.cat((vm, pad), dim=1)
+
+    def _byte_mask(self, valid: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """
         Compute strictly causal byte-level lookup mask for BLT-patch, SpaceByte, H-Net, Stride, or Random.
         """
         spec = self.spec
-        p_def = torch.full((bsz, seq_len), 0.5, device=device)
+        bsz, seq_len = valid.shape
+        device = valid.device
+
         if spec.router == "all":
-            return torch.ones((bsz, seq_len), device=device, dtype=torch.bool), p_def
+            return valid, valid.float()
         if spec.router == "off":
-            return torch.zeros((bsz, seq_len), device=device, dtype=torch.bool), p_def
+            return torch.zeros_like(valid), torch.zeros_like(valid, dtype=torch.float32)
         if spec.router == "blt_patch":
             assert self.current_patch_mask is not None, "current_patch_mask required for blt_patch mode"
-            pm = self.current_patch_mask[:, :seq_len].to(device=device, dtype=torch.bool)
+            pm = self.current_patch_mask[:, :seq_len].to(device=device, dtype=torch.bool) & valid
+            pm[:, 0] = valid[:, 0]
             return pm, pm.float()
         if spec.router == "spacebyte":
             assert self.current_byte_ids is not None, "current_byte_ids required for spacebyte mode"
@@ -361,41 +389,48 @@ class BLTByteHashEngramController:
             is_delim = torch.zeros_like(b_ids, dtype=torch.bool)
             for dval in SPACEBYTE_DELIMS:
                 is_delim |= b_ids == dval
-            is_delim[:, 0] = True
+            is_delim = is_delim & valid
+            is_delim[:, 0] = valid[:, 0]
             return is_delim, is_delim.float()
         if spec.router == "fixed_stride":
             stride = max(1, int(round(1.0 / max(spec.target_rate, 1e-4))))
-            return ((torch.arange(seq_len, device=device) % stride) == 0).unsqueeze(0).expand(bsz, -1), p_def
+            mask = ((torch.arange(seq_len, device=device) % stride) == 0).unsqueeze(0).expand(bsz, -1) & valid
+            return mask, mask.float()
         if spec.router == "random_causal":
             gen = torch.Generator(device="cpu").manual_seed(42 + self.total)
-            mask = torch.rand((bsz, seq_len), generator=gen).to(device) < spec.target_rate
-            mask[:, 0] = True
-            return mask, p_def
+            mask = (torch.rand((bsz, seq_len), generator=gen).to(device) < spec.target_rate) & valid
+            mask[:, 0] = valid[:, 0]
+            return mask, mask.float()
+
         assert self.current_boundary_scores is not None, "current_boundary_scores required for H-Net BLT mode"
         p_b = self.current_boundary_scores[:, :seq_len].to(device)
-        mask = p_b >= spec.threshold
-        mask[:, 0] = True
+        mask = (p_b >= spec.threshold) & valid
+        mask[:, 0] = valid[:, 0]
         return mask, p_b
 
     def run_table(self, idx: int, orig_fn, hash_ids: torch.Tensor) -> torch.Tensor:
         """
-        Execute one BLT byte hash table with quantization, sparse masking, and dechunking.
+        Execute one BLT byte hash table with order pruning, quantization, sparse masking, and dechunking.
         """
-        out = orig_fn(hash_ids)
-        bsz, seq_len = out.shape[:2]
-        mask, p_b = self._byte_mask(bsz, seq_len, out.device)
+        bsz, seq_len = hash_ids.shape[:2]
+        valid = self._valid_mask(bsz, seq_len, hash_ids.device)
+        mask, p_b = self._byte_mask(valid)
         if idx == 0:
             self.hits += int(mask.sum().item())
-            self.total += int(bsz * seq_len)
+            self.total += int(valid.sum().item())
 
-        if self.spec.router == "off":
-            return torch.zeros_like(out)
+        order_pruned = self.table_orders is not None and self.table_orders[idx] > self.spec.max_ngram_order
+        if self.spec.router == "off" or order_pruned:
+            tbl = self.tables[idx]
+            return torch.zeros((bsz, seq_len, tbl.embedding_dim), device=hash_ids.device, dtype=tbl.weight.dtype)
+
+        out = orig_fn(hash_ids)
         if self.spec.bits < 8:
             out = quantize_engram_rows(out, self.spec.bits, num_heads=1)
         if self.spec.dechunk == "ffill":
             return forward_fill_chunk(out, mask)
         if self.spec.dechunk == "ema":
-            return hnet_ema_dechunk(out, mask, p_b)
+            return hnet_ema_dechunk(out, mask, p_b, valid_mask=valid)
         return out * mask.unsqueeze(-1).to(out.dtype)
 
 
