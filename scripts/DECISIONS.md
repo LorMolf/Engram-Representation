@@ -81,3 +81,33 @@
 - evidence: `third_party/hnet/hnet/modules/dc.py`; `third_party/hnet/hnet/utils/train.py`; `src/memory/official_hnet.py`; `src/evaluation/train_hnet_engram.py`
 - keywords: hnet, routingmodule, dechunklayer, ste, load_balancing_loss, unsupervised, ratio loss, stage 2, gate distillation
 - guard: forbid `train_hnet_router|EngramHNetResidualAdapter` in src/**/*.py
+
+## wsd-primal-dual-hnet: Train verbatim H-Net routers with WSD, 3x/1x LR, and primal-dual rate control
+- status: active
+- decided by: user (approved `acl_training_and_analysis_plan.md`, 2026-12-14)
+- applies to: every unsupervised BRM training run on Meta BLT-1B (`train_hnet_blt.py`) and Qwen4-35B-A3B (`train_hnet_engram.py`)
+- not to: zero-shot cosine boundary controls (`W = I`) or non-learned baselines
+- chosen: 10%/70%/20% warmup-stable-decay (WSD) schedule with AdamW (`betas=(0.9, 0.95)`), `3x` base LR on fresh router projections vs. `1x` on pretrained Qwen4 Layer-2 PLE projections, exponential primal-dual ascent on `alpha_dual` during the stable plateau (held fixed in warmup and cosine decay), and constrained validation selection choosing the lowest held-out loss checkpoint within `+/- 0.03` of `1/N` under native `p_t > 0.5`
+- rejected: fixed scalar `alpha` without dual rate control (which drifted `N=2` to `0.744-0.79` lookup rate) and post-hoc threshold hacking (`tau_25`/`tau_50`) at inference time
+- evidence: `results/blt_1b_official_hnet_training.json` (`rEN=0.523` at `N=2`, `0.274` at `N=4`); `results/qwen4_official_hnet_training.json` (`val_loss=0.0449` Pre-Gate vs `0.0531` Post-Gate, `0.0586` stride, `0.0620` router-only); `results/qwen4_reviewer_suite.json` (`rEN=0.501` at `N=2`, `0.239` at `N=4`)
+- keywords: wsd, primal-dual, dualratecontroller, learning rate, rate matching, checkpoint selection
+
+## storage-bandwidth-pareto: Factorize storage (4/2-bit rows) from bandwidth (Pre-Gate EMA sparse routing) and score unified 6-task accuracy
+- status: active
+- decided by: user (approved `acl_training_and_analysis_plan.md`, 2026-12-14)
+- applies to: all main Pareto tables, downstream benchmarks, and zero-training INT2 transfer evaluations across BLT-1B and Qwen4-35B-A3B
+- not to: single-metric microbenchmarks or non-memory baseline probes
+- chosen: evaluate table RAM (GB, orthogonal 4-bit symmetric and 2-bit variance-normalized Gaussian row quantization transferred zero-training under the router) separately from lookup bandwidth (realized lookup rate and measured CPU-to-GPU sparse gather ms) under Pre-Gate EMA, reporting a unified 6-task `acc_norm` mean (HellaSwag Clean, Drop, AntSpeak, ARC-Challenge, XWinograd-ZH, NevIR) alongside 4-domain + PopQA UTF-8 BPB
+- rejected: reporting only BPB without unified downstream accuracy, Post-Gate EMA placement (`-4.1 pp` 6-task mean and `+0.357` Code BPB worse on Qwen4), and hard-zero masking (which collapses Layer-20 orthographic healing from `0.558` to `0.344`)
+- evidence: `results/blt_1b_official_hnet_training.json` (`brm_n2_multi_int2` `0.77 GB` `40.3%` beats `fixed_stride_n2_int4` `1.54 GB` `39.2%`); `results/qwen4_reviewer_suite.json` (`brm_n2_int4` `59.4%` vs `59.6%` dense; `brm_n4_int4` `58.3%` beats `fixed_stride_n2` `57.2%` and `brm_n4_postgate_int4` `54.2%`; `brm_n4_int2` `5.12 GB` `55.1%` beats `fixed_stride_n4` `10.24 GB` `54.5%`)
+- keywords: pareto, int2, int4, pre-gate, post-gate, 6-task, bandwidth, storage, cpu gather
+
+## qwen4-fast-unified-eval: Evaluate all 16 Qwen4 modes on one L4 GPU via 20-21 GPU layers, chunked lm_head, and unified 96-160 splits
+- status: active
+- decided by: user (approved `implementation_plan.md` and Colab-only scope excluding multi-GPU cluster models, 2026-12-14)
+- applies to: single-L4 Colab execution of `audit_qwen4_reviewer_suite.py` and `train_hnet_engram.py`
+- not to: BLT-1B full-split evaluations (200-504 items) or mechanistic Layer-2 early-exit analyses (200-300 items)
+- chosen: load Qwen4-35B-A3B-FP8 with 20-21 GPU / 19-20 CPU layers (`OMP_NUM_THREADS=12`), reuse SSD-cached Layer-2 targets for WSD training, score multiple-choice continuations via bounded 256-token chunked `lm_head` batches (`BATCH_SIZE=16`, `expandable_segments:True`), and evaluate unified 96-doc / 160-PopQA / 120-MC / 160-XWinograd-ZH / 120-stability / 160-probe splits with incremental per-mode resume
+- rejected: running unbatched per-row `lm_head` at 17 GPU / 23 CPU layers across 200-504 item splits (>30h wall time, exceeding Colab's 12h cap) and running multi-GPU cluster models (`BLT-7B`, `Qwen3.8-Flash-Next`, `DeepSeek-V4.1-Flash`) on Colab
+- evidence: `results/qwen4_reviewer_suite.json` (`16/16` BPB modes, `11` headline downstream modes, `6/6` geometry/stability/PAWS/WiC probes, `4` CPU gather points completed cleanly inside one L4 session)
+- keywords: qwen4, offload, gpu_layers, lm_head, batch_size, colab, splits
