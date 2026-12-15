@@ -49,20 +49,22 @@ from evaluation.qwen4_router_ops import quantize_engram_rows
 from evaluation.train_hnet_engram import (
     _attach_val_summary,
     _fixed_stride_routing_output,
+    _maybe_trigger_decay,
     _record_val_check,
+    _should_eval_step,
     _split_train_val_items,
     _summarize_train_history,
     mirror_output_dir,
 )
 from memory.official_hnet import (
     ChunkLayer,
+    ConvergenceWSDScheduler,
     DualRateController,
     HNET_RATIO_LOSS_ALPHA,
     RoutingModule,
     RoutingModuleOutput,
     build_hnet_param_groups,
     make_official_dechunk_layer,
-    make_wsd_scheduler,
     official_load_balancing_loss,
     select_rate_feasible_checkpoint,
     ste_func,
@@ -312,43 +314,49 @@ def _run_blt_train_loop(
     val_texts: list[str],
     trainable: list[nn.Parameter],
     opt: torch.optim.Optimizer,
-    sched: torch.optim.lr_scheduler.LRScheduler,
+    sched: ConvergenceWSDScheduler,
     dual: DualRateController,
     compression_ratio: float,
     steps: int,
     batch_size: int,
+    eval_batch_size: int,
     grad_accum: int,
     max_bytes: int,
+    eval_every: int,
+    patience: int,
     dev: torch.device,
-) -> tuple[list[float], list[float], list[float], list[dict]]:
+) -> tuple[list[float], list[float], list[float], list[dict], int]:
     """
-    Run WSD + primal-dual training steps on BLT with periodic 10% validation snapshots.
+    Run convergence-triggered WSD + deadband primal-dual steps on BLT with a full cosine decay tail.
     """
-    eval_every = max(1, min(50, max(steps // 6, 1)))
     lm_hist, ratio_hist, rate_hist, val_records = [], [], [], []
-    best_feasible, stagnant = float("inf"), 0
+    best_feasible, stagnant, stopped_step = float("inf"), 0, 0
     for step in range(steps):
+        sched.step(step)
+        if sched.in_decay(step):
+            dual.freeze()
         opt.zero_grad(set_to_none=True)
         lm_v, rat_v, rate = _blt_accum_step(
             model, tokenizer, patcher, hook, tr_texts, step, batch_size, grad_accum, compression_ratio, dual.alpha, max_bytes, dev,
         )
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
         opt.step()
-        sched.step()
         dual.update(step, rate)
         lm_hist.append(lm_v)
         ratio_hist.append(rat_v)
         rate_hist.append(rate)
+        stopped_step = step + 1
 
-        if (step + 1) % eval_every == 0 or step == steps - 1:
-            v_loss, v_rate = _eval_blt_val_lm(model, tokenizer, patcher, hook, val_texts, batch_size, max_bytes, dev)
+        if _should_eval_step(step, sched, eval_every):
+            v_loss, v_rate = _eval_blt_val_lm(model, tokenizer, patcher, hook, val_texts, eval_batch_size, max_bytes, dev)
             snap = {k: v.detach().cpu().clone() for k, v in hook.module.routing_module.state_dict().items()}
             best_feasible, stagnant = _record_val_check(
                 val_records, step, v_loss, v_rate, dual.alpha, snap, dual.target_rate, best_feasible, stagnant,
             )
-            if step >= dual.freeze_step and stagnant >= 4:
-                break
-    return lm_hist, ratio_hist, rate_hist, val_records
+            _maybe_trigger_decay("blt-brm", step, v_loss, v_rate, best_feasible, stagnant, patience, sched, dual)
+        if sched.is_finished(step + 1):
+            break
+    return lm_hist, ratio_hist, rate_hist, val_records, stopped_step
 
 
 def train_official_hnet_blt_lm(
@@ -359,32 +367,40 @@ def train_official_hnet_blt_lm(
     module: OfficialHNetBLTEngram,
     train_texts: list[str],
     compression_ratio: float,
-    steps: int = 600,
+    steps: int = 5000,
     batch_size: int = 4,
     lr: float = 1e-3,
     ratio_alpha: float = HNET_RATIO_LOSS_ALPHA,
     max_bytes: int = BLT_TRAIN_MAX_BYTES,
     grad_accum: int = 2,
+    eval_batch_size: int = 16,
+    warmup_steps: int = 60,
+    decay_steps: int = 200,
+    patience: int = 6,
+    eval_every: int = 50,
 ) -> dict[str, object]:
     """
     Train verbatim official `RoutingModule` on frozen BLT-1B/7B via next-byte CE + `load_balancing_loss`
-    with H-Net WSD schedule, `AdamW(beta2=0.95)`, primal-dual rate control, and 10% val checkpointing.
+    with convergence-triggered WSD, `AdamW(beta2=0.95)`, deadband dual control, and 10% val checkpointing.
     """
     model.requires_grad_(False)
     module.routing_module.requires_grad_(True)
     groups, trainable = build_hnet_param_groups(module.routing_module, [], base_lr=lr, router_lr_mult=1.0, weight_decay=0.01)
     opt = torch.optim.AdamW(groups, betas=(0.9, 0.95), eps=1e-8)
-    sched = make_wsd_scheduler(opt, total_steps=steps)
-    dual = DualRateController(1.0 / float(compression_ratio), ratio_alpha, total_steps=steps)
+    eff_warmup = min(warmup_steps, max(1, steps // 10)) if steps >= 10 else 0
+    eff_decay = min(decay_steps, max(1, steps // 4))
+    eff_eval = min(eval_every, max(1, steps // 2))
+    sched = ConvergenceWSDScheduler(opt, max_steps=steps, warmup_steps=eff_warmup, decay_steps=eff_decay)
+    dual = DualRateController(1.0 / float(compression_ratio), ratio_alpha, total_steps=steps, warmup_steps=eff_warmup)
 
     tr_texts, val_texts = _split_train_val_items(train_texts, val_frac=0.10)
     dev, orig_fn = next(model.parameters()).device, blt_mod.compute_hash_embeddings
     hook = _BLTComputeHashHook(module, blt_mod.byte_group_hash_function)
     blt_mod.compute_hash_embeddings = hook
     module.train()
-    lm_hist, ratio_hist, rate_hist, val_records = _run_blt_train_loop(
+    lm_hist, ratio_hist, rate_hist, val_records, stopped_step = _run_blt_train_loop(
         model, tokenizer, patcher, hook, tr_texts, val_texts, trainable, opt, sched, dual,
-        compression_ratio, steps, batch_size, grad_accum, max_bytes, dev,
+        compression_ratio, steps, batch_size, eval_batch_size, grad_accum, max_bytes, eff_eval, patience, dev,
     )
 
     best = select_rate_feasible_checkpoint(val_records, target_rate=dual.target_rate, tol=0.03)
@@ -394,7 +410,7 @@ def train_official_hnet_blt_lm(
     stats = _summarize_train_history("lm", "lm_loss", "router", compression_ratio, trainable, lm_hist, ratio_hist, rate_hist)
     stats["ratio_alpha"] = float(ratio_alpha)
     stats["max_ngram_order"] = int(module.max_ngram_order)
-    return _attach_val_summary(stats, best, val_records, dual.alpha)
+    return _attach_val_summary(stats, best, val_records, dual.alpha, sched.decay_start_step, stopped_step)
 
 
 def _eval_blt_domain_bpb(
@@ -711,8 +727,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--bits", type=int, default=4)
-    parser.add_argument("--steps", type=int, default=600)
-    parser.add_argument("--train-docs", type=int, default=800)
+    parser.add_argument("--steps", type=int, default=5000)
+    parser.add_argument("--warmup-steps", type=int, default=60)
+    parser.add_argument("--decay-steps", type=int, default=200)
+    parser.add_argument("--patience", type=int, default=6)
+    parser.add_argument("--eval-every", type=int, default=50)
+    parser.add_argument("--train-docs", type=int, default=3200)
     parser.add_argument("--schedule", choices=("full", "canonical"), default="full")
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--grad-accum", type=int, default=2)
@@ -844,6 +864,7 @@ def _run_blt_schedule_loop(
             training_summary[name] = train_official_hnet_blt_lm(
                 model, tokenizer, patcher, blt_mod, mod, corpora[c_key], ratio,
                 args.steps, args.batch_size, args.lr, alpha, BLT_TRAIN_MAX_BYTES, args.grad_accum,
+                args.eval_batch_size, args.warmup_steps, args.decay_steps, args.patience, args.eval_every,
             )
             assert ckpt is not None
             _save_blt_router_ckpt(args.out_dir / ckpt, mod.routing_module, name, c_key, ratio, alpha, max_order, args.bits)

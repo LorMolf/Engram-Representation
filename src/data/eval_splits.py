@@ -200,7 +200,7 @@ def load_unified_eval_data(
     return data
 
 
-def build_multilingual_train_corpora(data_dir: Path, train_docs: int = 400) -> tuple[list[str], list[str]]:
+def build_multilingual_train_corpora(data_dir: Path, train_docs: int = 3200) -> tuple[list[str], list[str]]:
     """
     Build strictly disjoint English-only and balanced 50% EN / 25% ZH / 25% Code training corpora.
 
@@ -213,19 +213,25 @@ def build_multilingual_train_corpora(data_dir: Path, train_docs: int = 400) -> t
     """
     fw_rows = read_jsonl_rows(data_dir / "fineweb_edu_stream.jsonl", 0)
     en_texts = [row["text"][:FINEWEB_CHAR_CAP] for row in fw_rows[FINEWEB_TRAIN_START : FINEWEB_TRAIN_START + train_docs]]
-    assert len(en_texts) >= 64, (
-        f"expected >=64 unlabeled EN training docs starting at {FINEWEB_TRAIN_START}, got {len(en_texts)}; "
-        "run STREAM_BYTES=8000000 bash scripts/data/prepare_streams.sh"
+    min_needed = min(train_docs, 64) if train_docs < 64 else train_docs
+    assert len(en_texts) >= min_needed, (
+        f"expected >={min_needed} unlabeled EN training docs starting at {FINEWEB_TRAIN_START}, got {len(en_texts)}; "
+        "run STREAM_BYTES=25000000 bash scripts/data/prepare_streams.sh"
     )
 
+    zh_count = max(CHINESE_TRAIN_DOCS, train_docs // 2)
     zh_stream = load_dataset("HuggingFaceFW/fineweb-2", name="cmn_Hani", split="train", streaming=True)
     zh_train = [
         ex["text"][:CHINESE_CHAR_CAP]
-        for idx, ex in zip(range(CHINESE_TRAIN_START + CHINESE_TRAIN_DOCS), zh_stream)
+        for idx, ex in zip(range(CHINESE_TRAIN_START + zh_count), zh_stream)
         if idx >= CHINESE_TRAIN_START
     ]
     mbpp_train = load_dataset("google-research-datasets/mbpp", "full", split="train")
-    code_train = [f"# {row['text']}\n{row['code']}"[:CODE_MATH_CHAR_CAP] for row in mbpp_train]
+    mbpp_val = load_dataset("google-research-datasets/mbpp", "full", split="validation")
+    code_train = [
+        f"# {row['text']}\n{row['code']}"[:CODE_MATH_CHAR_CAP]
+        for row in (*mbpp_train, *mbpp_val)
+    ]
 
     # Interleave 50% EN / 25% ZH / 25% Code so every batch of 4 sees all three domains.
     half = max(len(en_texts) // 2, 1)

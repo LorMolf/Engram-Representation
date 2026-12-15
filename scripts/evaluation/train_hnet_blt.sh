@@ -8,8 +8,12 @@ MODEL_ID=${MODEL_ID:-facebook/blt-1b}
 DATA_DIR=${DATA_DIR:-.cache/data}
 OUT_DIR=${OUT_DIR:-.cache/runs/blt_1b_hnet}
 BITS=${BITS:-4}
-STEPS=${STEPS:-600}
-TRAIN_DOCS=${TRAIN_DOCS:-800}
+STEPS=${STEPS:-5000}
+WARMUP_STEPS=${WARMUP_STEPS:-60}
+DECAY_STEPS=${DECAY_STEPS:-200}
+PATIENCE=${PATIENCE:-6}
+EVAL_EVERY=${EVAL_EVERY:-50}
+TRAIN_DOCS=${TRAIN_DOCS:-3200}
 SCHEDULE=${SCHEDULE:-full}
 BATCH_SIZE=${BATCH_SIZE:-4}
 GRAD_ACCUM=${GRAD_ACCUM:-2}
@@ -29,6 +33,10 @@ exec "$PYTHON" -m evaluation.train_hnet_blt \
   --out-dir "$OUT_DIR" \
   --bits "$BITS" \
   --steps "$STEPS" \
+  --warmup-steps "$WARMUP_STEPS" \
+  --decay-steps "$DECAY_STEPS" \
+  --patience "$PATIENCE" \
+  --eval-every "$EVAL_EVERY" \
   --train-docs "$TRAIN_DOCS" \
   --schedule "$SCHEDULE" \
   --batch-size "$BATCH_SIZE" \

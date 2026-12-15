@@ -14,8 +14,12 @@ CLUSTER_AUTO=${CLUSTER_AUTO:-no}
 OBJECTIVE=${OBJECTIVE:-lm}
 SCHEDULE=${SCHEDULE:-full}
 BITS=${BITS:-4}
-STEPS=${STEPS:-1200}
-TRAIN_DOCS=${TRAIN_DOCS:-800}
+STEPS=${STEPS:-10000}
+WARMUP_STEPS=${WARMUP_STEPS:-100}
+DECAY_STEPS=${DECAY_STEPS:-400}
+PATIENCE=${PATIENCE:-6}
+EVAL_EVERY=${EVAL_EVERY:-100}
+TRAIN_DOCS=${TRAIN_DOCS:-3200}
 TRAIN_BATCH_SIZE=${TRAIN_BATCH_SIZE:-8}
 EVAL_BATCH_SIZE=${EVAL_BATCH_SIZE:-16}
 LR=${LR:-3e-4}
@@ -42,6 +46,10 @@ exec "$PYTHON" -m evaluation.train_hnet_engram \
   --schedule "$SCHEDULE" \
   --bits "$BITS" \
   --steps "$STEPS" \
+  --warmup-steps "$WARMUP_STEPS" \
+  --decay-steps "$DECAY_STEPS" \
+  --patience "$PATIENCE" \
+  --eval-every "$EVAL_EVERY" \
   --train-docs "$TRAIN_DOCS" \
   --train-batch-size "$TRAIN_BATCH_SIZE" \
   --eval-batch-size "$EVAL_BATCH_SIZE" \

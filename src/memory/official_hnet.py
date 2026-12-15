@@ -296,10 +296,82 @@ def make_wsd_scheduler(
     return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=_lr_mult)
 
 
+class ConvergenceWSDScheduler:
+    """
+    Warmup-Stable-Decay scheduler whose cosine decay tail starts when validation converges
+    (or at `max_steps - decay_steps`) and always runs the full decay length before stopping.
+    """
+
+    def __init__(
+        self,
+        optimizer: torch.optim.Optimizer,
+        max_steps: int,
+        warmup_steps: int,
+        decay_steps: int,
+        min_lr_ratio: float = 0.10,
+    ) -> None:
+        self.optimizer = optimizer
+        self.max_steps = max(int(max_steps), 1)
+        self.warmup_steps = max(0, min(int(warmup_steps), self.max_steps))
+        self.decay_steps = max(1, min(int(decay_steps), self.max_steps))
+        self.min_lr_ratio = float(min_lr_ratio)
+        self.base_lrs = [float(group["lr"]) for group in optimizer.param_groups]
+        self.latest_decay_start = max(self.warmup_steps, self.max_steps - self.decay_steps)
+        self.decay_start_step: int | None = None
+
+    def trigger_decay(self, step: int) -> None:
+        """
+        Lock the start of the cosine decay phase at `max(step, warmup_steps)` if not yet decaying.
+        """
+        if self.decay_start_step is None:
+            self.decay_start_step = min(max(int(step), self.warmup_steps), self.latest_decay_start)
+
+    def in_decay(self, step: int) -> bool:
+        """
+        Return True once `step` has entered the cosine decay tail.
+        """
+        start = self.decay_start_step if self.decay_start_step is not None else self.latest_decay_start
+        return int(step) >= start
+
+    def is_finished(self, completed_steps: int) -> bool:
+        """
+        Return True once the full cosine decay tail or `max_steps` ceiling has completed.
+        """
+        if int(completed_steps) >= self.max_steps:
+            return True
+        if self.decay_start_step is None:
+            return False
+        return int(completed_steps) >= self.decay_start_step + self.decay_steps
+
+    def lr_multiplier(self, step: int) -> float:
+        """
+        Compute the WSD learning-rate multiplier for zero-indexed `step`.
+        """
+        idx = int(step)
+        if self.warmup_steps > 0 and idx < self.warmup_steps:
+            return float(idx + 1) / float(self.warmup_steps)
+        if self.decay_start_step is None and idx >= self.latest_decay_start:
+            self.decay_start_step = self.latest_decay_start
+        if self.decay_start_step is not None and idx >= self.decay_start_step:
+            progress = min(1.0, float(idx - self.decay_start_step) / float(self.decay_steps))
+            return float(self.min_lr_ratio + 0.5 * (1.0 - self.min_lr_ratio) * (1.0 + math.cos(math.pi * progress)))
+        return 1.0
+
+    def step(self, step_idx: int) -> float:
+        """
+        Apply the WSD learning rate for `step_idx` to every optimizer parameter group.
+        """
+        mult = self.lr_multiplier(step_idx)
+        for group, base_lr in zip(self.optimizer.param_groups, self.base_lrs):
+            group["lr"] = base_lr * mult
+        return mult
+
+
 class DualRateController:
     """
-    Primal-dual multiplier on `official_load_balancing_loss`: held during WSD warmup, updated during
-    the stable plateau to lock realized rate onto `1 / N`, and frozen during final WSD decay.
+    Primal-dual multiplier on `official_load_balancing_loss`: held during WSD warmup, updated
+    with a deadband during the stable plateau to lock realized rate onto `1 / N`, and frozen
+    throughout cosine decay.
     """
 
     def __init__(
@@ -309,32 +381,43 @@ class DualRateController:
         total_steps: int,
         warmup_frac: float = 0.10,
         decay_frac: float = 0.20,
-        lr_dual: float = 0.20,
+        lr_dual: float = 0.10,
         ema_beta: float = 0.90,
         min_alpha: float = 0.01,
-        max_alpha: float = 10.0,
+        max_alpha: float = 20.0,
+        deadband: float = 0.01,
+        warmup_steps: int | None = None,
     ) -> None:
         steps = max(int(total_steps), 1)
         self.target_rate = float(target_rate)
         self.alpha = float(init_alpha)
-        self.warmup_steps = int(round(steps * warmup_frac))
+        self.warmup_steps = int(round(steps * warmup_frac)) if warmup_steps is None else max(0, int(warmup_steps))
         self.freeze_step = max(self.warmup_steps, steps - int(round(steps * decay_frac)))
         self.lr_dual = float(lr_dual)
         self.ema_beta = float(ema_beta)
         self.min_alpha = float(min_alpha)
         self.max_alpha = float(max_alpha)
+        self.deadband = float(deadband)
+        self.frozen = False
         self.ema_rate: float | None = None
+
+    def freeze(self) -> None:
+        """
+        Permanently freeze `alpha` once cosine decay begins.
+        """
+        self.frozen = True
 
     def update(self, step: int, batch_rate: float) -> float:
         """
-        Update smoothed rate and adjust `alpha` during the WSD stable phase only.
+        Update smoothed rate and adjust `alpha` outside the deadband during the stable phase.
         """
         r = float(batch_rate)
         self.ema_rate = r if self.ema_rate is None else (self.ema_beta * self.ema_rate + (1.0 - self.ema_beta) * r)
-        if self.warmup_steps <= step < self.freeze_step:
+        if not self.frozen and self.warmup_steps <= step < self.freeze_step:
             err = self.ema_rate - self.target_rate
-            updated = self.alpha * math.exp(self.lr_dual * err)
-            self.alpha = float(min(self.max_alpha, max(self.min_alpha, updated)))
+            if abs(err) > self.deadband:
+                updated = self.alpha * math.exp(self.lr_dual * err)
+                self.alpha = float(min(self.max_alpha, max(self.min_alpha, updated)))
         return self.alpha
 
 
@@ -352,6 +435,7 @@ def select_rate_feasible_checkpoint(records: list[dict], target_rate: float, tol
 
 __all__ = [
     "ChunkLayer",
+    "ConvergenceWSDScheduler",
     "DeChunkLayer",
     "DualRateController",
     "HNET_DEFAULT_HEADDIM",

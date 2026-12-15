@@ -73,6 +73,7 @@ from evaluation.qwen4_router_ops import (
 )
 from memory.official_hnet import (
     ChunkLayer,
+    ConvergenceWSDScheduler,
     DualRateController,
     HNET_RATIO_LOSS_ALPHA,
     RoutingModule,
@@ -769,18 +770,117 @@ def _record_val_check(
     return best_feasible_loss, stagnant
 
 
-def _attach_val_summary(stats: dict[str, object], best: dict, val_records: list[dict], final_alpha: float) -> dict[str, object]:
+def _attach_val_summary(
+    stats: dict[str, object],
+    best: dict,
+    val_records: list[dict],
+    final_alpha: float,
+    decay_start_step: int | None = None,
+    stopped_step: int | None = None,
+) -> dict[str, object]:
     """
-    Attach constrained best-validation selection metadata and validation curve to training stats.
+    Attach constrained best-validation selection metadata, decay timeline, and curve to stats.
     """
     stats.update({
         "best_step": int(best["step"]),
         "best_val_loss": float(best["val_loss"]),
         "best_val_rate": float(best["val_rate"]),
         "final_alpha": float(final_alpha),
+        "decay_start_step": int(decay_start_step) if decay_start_step is not None else None,
+        "stopped_step": int(stopped_step) if stopped_step is not None else int(val_records[-1]["step"]),
         "val_curve": [{k: v for k, v in rec.items() if k != "state"} for rec in val_records],
     })
     return stats
+
+
+def _should_eval_step(step: int, sched: ConvergenceWSDScheduler, eval_every: int) -> bool:
+    """
+    Return True when `step` should trigger a held-out validation snapshot.
+    """
+    cadence = min(eval_every, 50) if sched.in_decay(step) else eval_every
+    return ((step + 1) % cadence == 0) or sched.is_finished(step + 1)
+
+
+def _maybe_trigger_decay(
+    tag: str,
+    step: int,
+    v_loss: float,
+    v_rate: float,
+    best_feasible: float,
+    stagnant: int,
+    patience: int,
+    sched: ConvergenceWSDScheduler,
+    dual: DualRateController,
+) -> None:
+    """
+    Log held-out validation progress and trigger cosine decay + alpha freeze once patience expires.
+    """
+    phase = "decay" if sched.in_decay(step) else "stable"
+    print(
+        f"[{tag}] step={step + 1:5d} ({phase:6s}) | val_loss={v_loss:.5f} | "
+        f"val_rate={v_rate:.4f} | alpha={dual.alpha:.4f} | stag={stagnant}/{patience}",
+        flush=True,
+    )
+    if not sched.in_decay(step) and step >= sched.warmup_steps and stagnant >= patience:
+        sched.trigger_decay(step + 1)
+        dual.freeze()
+        print(
+            f"[{tag}] Triggered cosine decay at step {step + 1} "
+            f"(best_val={best_feasible:.5f}, rate={v_rate:.4f}, alpha={dual.alpha:.4f})",
+            flush=True,
+        )
+
+
+def _train_official_hnet_layer_recon_loop(
+    ple: nn.Module,
+    module: OfficialHNetQwenEngram,
+    train_batches: list,
+    val_batches: list,
+    device: torch.device,
+    ple_dtype: torch.dtype,
+    compression_ratio: float,
+    train_scope: str,
+    trainable: list[nn.Parameter],
+    opt: torch.optim.Optimizer,
+    sched: ConvergenceWSDScheduler,
+    dual: DualRateController,
+    steps: int,
+    eval_every: int,
+    patience: int,
+) -> tuple[list[float], list[float], list[float], list[dict], int]:
+    """
+    Execute convergence-triggered WSD Layer-2 reconstruction steps with a full cosine decay tail.
+    """
+    recon_hist, ratio_hist, rate_hist, val_records = [], [], [], []
+    best_feasible_loss, stagnant, stopped_step = float("inf"), 0, 0
+    for step in range(steps):
+        sched.step(step)
+        if sched.in_decay(step):
+            dual.freeze()
+        loss, r_val, l_val, rate = _step_layer_recon(
+            ple, module, train_batches[step % len(train_batches)], device, ple_dtype, compression_ratio, dual.alpha,
+        )
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+        opt.step()
+        if module.fixed_stride is None:
+            dual.update(step, rate)
+        recon_hist.append(r_val)
+        ratio_hist.append(l_val)
+        rate_hist.append(rate)
+        stopped_step = step + 1
+
+        if _should_eval_step(step, sched, eval_every):
+            v_loss, v_rate = _eval_layer_recon_val(ple, module, val_batches, device, ple_dtype)
+            snap = _snapshot_module_and_ple(module, ple, train_scope)
+            best_feasible_loss, stagnant = _record_val_check(
+                val_records, step, v_loss, v_rate, dual.alpha, snap, dual.target_rate, best_feasible_loss, stagnant,
+            )
+            _maybe_trigger_decay("brm", step, v_loss, v_rate, best_feasible_loss, stagnant, patience, sched, dual)
+        if sched.is_finished(step + 1):
+            break
+    return recon_hist, ratio_hist, rate_hist, val_records, stopped_step
 
 
 def train_official_hnet_layer_recon(
@@ -790,55 +890,40 @@ def train_official_hnet_layer_recon(
     device: torch.device,
     compression_ratio: float,
     train_scope: str = "router+engram",
-    steps: int = 1200,
+    steps: int = 10000,
     lr: float = 3e-4,
     ratio_alpha: float = HNET_RATIO_LOSS_ALPHA,
+    warmup_steps: int = 100,
+    decay_steps: int = 400,
+    patience: int = 6,
+    eval_every: int = 100,
 ) -> dict[str, object]:
     """
     Single-layer low-VRAM training: optimize verbatim official H-Net `RoutingModule` (+ optional
-    PLE projections) via Layer-2 reconstruction + WSD schedule + primal-dual rate + val checkpointing.
+    PLE projections) via Layer-2 reconstruction + convergence-triggered WSD + deadband dual rate.
     """
     train_batches, val_batches = _split_train_val_items(cached_batches, val_frac=0.10)
     groups, trainable = _configure_trainable_param_groups(None, ple, module, train_scope, base_lr=lr)
     opt = torch.optim.AdamW(groups, betas=(0.9, 0.95), eps=1e-8)
-    sched = make_wsd_scheduler(opt, total_steps=steps)
+    eff_warmup = min(warmup_steps, max(1, steps // 10)) if steps >= 10 else 0
+    eff_decay = min(decay_steps, max(1, steps // 4))
+    eff_eval = min(eval_every, max(1, steps // 2))
+    sched = ConvergenceWSDScheduler(opt, max_steps=steps, warmup_steps=eff_warmup, decay_steps=eff_decay)
     target_rate = 1.0 / float(compression_ratio)
-    dual = DualRateController(target_rate, ratio_alpha, total_steps=steps)
+    dual = DualRateController(target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup)
     ple_dtype = next(ple.norm_conv.parameters()).dtype
-    eval_every = max(1, min(100, max(steps // 6, 1)))
 
-    recon_hist, ratio_hist, rate_hist, val_records = [], [], [], []
-    best_feasible_loss, stagnant = float("inf"), 0
     module.train()
-    for step in range(steps):
-        loss, r_val, l_val, rate = _step_layer_recon(
-            ple, module, train_batches[step % len(train_batches)], device, ple_dtype, compression_ratio, dual.alpha,
-        )
-        opt.zero_grad(set_to_none=True)
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-        opt.step()
-        sched.step()
-        if module.fixed_stride is None:
-            dual.update(step, rate)
-        recon_hist.append(r_val)
-        ratio_hist.append(l_val)
-        rate_hist.append(rate)
-
-        if (step + 1) % eval_every == 0 or step == steps - 1:
-            v_loss, v_rate = _eval_layer_recon_val(ple, module, val_batches, device, ple_dtype)
-            snap = _snapshot_module_and_ple(module, ple, train_scope)
-            best_feasible_loss, stagnant = _record_val_check(
-                val_records, step, v_loss, v_rate, dual.alpha, snap, target_rate, best_feasible_loss, stagnant,
-            )
-            if step >= dual.freeze_step and stagnant >= 4:
-                break
+    recon_hist, ratio_hist, rate_hist, val_records, stopped_step = _train_official_hnet_layer_recon_loop(
+        ple, module, train_batches, val_batches, device, ple_dtype, compression_ratio, train_scope,
+        trainable, opt, sched, dual, steps, eff_eval, patience,
+    )
 
     best = select_rate_feasible_checkpoint(val_records, target_rate=target_rate, tol=0.03)
     _restore_module_and_ple(module, ple, best["state"])
     module.eval()
     stats = _summarize_train_history("layer_recon", "recon_loss", train_scope, compression_ratio, trainable, recon_hist, ratio_hist, rate_hist)
-    return _attach_val_summary(stats, best, val_records, dual.alpha)
+    return _attach_val_summary(stats, best, val_records, dual.alpha, sched.decay_start_step, stopped_step)
 
 
 class OfficialHNetExperiment:
@@ -1120,6 +1205,7 @@ class OfficialHNetExperiment:
             stats = train_official_hnet_layer_recon(
                 self.ple, module, self._get_recon_batches(corpus_key), self.ple_dev, compression_ratio,
                 scope, self.args.steps, self.args.lr, self.args.ratio_alpha,
+                self.args.warmup_steps, self.args.decay_steps, self.args.patience, self.args.eval_every,
             )
         stats["dechunk_pos"] = dechunk_pos
         stats["corpus"] = corpus_key
@@ -1303,8 +1389,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--objective", choices=("lm", "layer_recon"), default="lm")
     parser.add_argument("--schedule", choices=("full", "canonical"), default="full")
     parser.add_argument("--bits", type=int, default=4)
-    parser.add_argument("--steps", type=int, default=1200)
-    parser.add_argument("--train-docs", type=int, default=800)
+    parser.add_argument("--steps", type=int, default=10000)
+    parser.add_argument("--warmup-steps", type=int, default=100)
+    parser.add_argument("--decay-steps", type=int, default=400)
+    parser.add_argument("--patience", type=int, default=6)
+    parser.add_argument("--eval-every", type=int, default=100)
+    parser.add_argument("--train-docs", type=int, default=3200)
     parser.add_argument("--train-batch-size", type=int, default=8)
     parser.add_argument("--eval-batch-size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=3e-4)

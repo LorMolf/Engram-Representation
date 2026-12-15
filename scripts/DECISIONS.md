@@ -83,7 +83,7 @@
 - guard: forbid `train_hnet_router|EngramHNetResidualAdapter` in src/**/*.py
 
 ## wsd-primal-dual-hnet: Train verbatim H-Net routers with WSD, 3x/1x LR, and primal-dual rate control
-- status: active
+- status: superseded by convergence-triggered-wsd-hnet
 - decided by: user (approved `acl_training_and_analysis_plan.md`, 2026-12-14)
 - applies to: every unsupervised BRM training run on Meta BLT-1B (`train_hnet_blt.py`) and Qwen4-35B-A3B (`train_hnet_engram.py`)
 - not to: zero-shot cosine boundary controls (`W = I`) or non-learned baselines
@@ -111,3 +111,14 @@
 - rejected: running unbatched per-row `lm_head` at 17 GPU / 23 CPU layers across 200-504 item splits (>30h wall time, exceeding Colab's 12h cap) and running multi-GPU cluster models (`BLT-7B`, `Qwen3.8-Flash-Next`, `DeepSeek-V4.1-Flash`) on Colab
 - evidence: `results/qwen4_reviewer_suite.json` (`16/16` BPB modes, `11` headline downstream modes, `6/6` geometry/stability/PAWS/WiC probes, `4` CPU gather points completed cleanly inside one L4 session)
 - keywords: qwen4, offload, gpu_layers, lm_head, batch_size, colab, splits
+
+## convergence-triggered-wsd-hnet: Use convergence-triggered WSD with deadband dual control and expanded disjoint corpus
+- status: active
+- supersedes: wsd-primal-dual-hnet
+- decided by: user ("We need to make sure we have the best possible network so please relaunch them with very very high max steps so we are sure we are stoppinga t the right moment in the best condition"; approved convergence-triggered WSD + deadband dual + 4x larger disjoint corpus + G4/A100 parallel launch, 2026-12-15)
+- applies to: every unsupervised BRM training run on Meta BLT-1B (`train_hnet_blt.py`) and Qwen4-35B-A3B (`train_hnet_engram.py`)
+- not to: zero-shot cosine boundary controls (`W = I`) or non-learned baselines
+- chosen: fixed warmup (`100` steps Qwen4 / `60` steps BLT-1B), open-ended stable plateau up to high safety ceilings (`10,000` Qwen4 / `5,000` BLT-1B) with AdamW (`betas=(0.9, 0.95)`, `3x/1x` router/PLE LR), damped primal-dual control with `+/- 0.01` deadband (`lr_dual=0.10`, `max_alpha=20.0`), patience-triggered full cosine decay (`patience=6` feasible evals without `> 1e-4` val-loss drop triggers freezing `alpha` and running a complete `400`-step Qwen4 / `200`-step BLT-1B cosine decay tail to completion), best rate-feasible checkpoint restoration within `+/- 0.03` of `1/N`, and 4x larger disjoint unlabeled training corpus (`3,200` EN + `1,000` ZH + MBPP train+val)
+- rejected: fixed-horizon 10/70/20% WSD with `1200`/`600` caps and stable-phase stagnant counter, because early stopping aborted right at `freeze_step` before cosine annealing could finish and `alpha` without a deadband oscillated around `1/N`
+- evidence: `results/qwen4_official_hnet_training.json` (`brm_n4_int4` stopped at step 1000 with `best_step=300`, `val_rate=0.176`); `results/blt_1b_official_hnet_training.json` (`brm_n2_multi_int4` stopped at step 550, `brm_n2_multi_n6_int4` peaked at final step 600)
+- keywords: wsd, convergence-triggered, deadband, primal-dual, cosine decay, early stopping, max_steps, train_docs

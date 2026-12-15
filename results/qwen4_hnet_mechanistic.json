@@ -6,20 +6,20 @@
       "fineweb_en": {
         "gate_alignment": {
           "n_tokens": 31547,
-          "spearman_rho": 0.3448533085288648,
-          "pearson_r": 0.28366654730323165,
-          "auroc_top25_gate": 0.6211145147096225,
-          "top25_iou": 0.20375457875457875
+          "spearman_rho": 0.3447408224036169,
+          "pearson_r": 0.2836579491651764,
+          "auroc_top25_gate": 0.6210532601182747,
+          "top25_iou": 0.20366272415108738
         },
         "pregate_suppression": {
           "n_boundary": 200,
           "n_carried": 31347,
-          "boundary_alpha_mean": 0.05510873735882342,
-          "boundary_alpha_median": 0.0533356387168169,
-          "carried_alpha_mean": 0.025644442797968407,
-          "carried_alpha_median": 0.02246703766286373,
-          "carried_to_boundary_ratio": 0.4653425940607673,
-          "cohens_d_boundary_minus_carried": 2.0653698061397923
+          "boundary_alpha_mean": 0.055125244306400416,
+          "boundary_alpha_median": 0.05338471382856369,
+          "carried_alpha_mean": 0.02564601868274098,
+          "carried_alpha_median": 0.022460954263806343,
+          "carried_to_boundary_ratio": 0.4652318371632741,
+          "cohens_d_boundary_minus_carried": 2.0646102911794326
         },
         "chunk_lengths": {
           "num_chunks": 200,
@@ -80,7 +80,7 @@
           "num_chunks": 64,
           "mean_tokens_per_chunk": 157.546875,
           "median_tokens_per_chunk": 160.0,
-          "within_chunk_adj_cosine": 0.6730335200156551,
+          "within_chunk_adj_cosine": 0.6729289443802959,
           "across_chunk_adj_cosine": NaN,
           "semantic_clustering_gap": NaN,
           "decoded_chunk_examples": [
@@ -96,20 +96,20 @@
       "chinese_zh": {
         "gate_alignment": {
           "n_tokens": 30924,
-          "spearman_rho": 0.1497170982158713,
-          "pearson_r": 0.23554844320609192,
-          "auroc_top25_gate": 0.5024419692552721,
-          "top25_iou": 0.13984518982676006
+          "spearman_rho": 0.1495856306768105,
+          "pearson_r": 0.2355469002548277,
+          "auroc_top25_gate": 0.5027916330737818,
+          "top25_iou": 0.14001327140013273
         },
         "pregate_suppression": {
           "n_boundary": 200,
           "n_carried": 30724,
-          "boundary_alpha_mean": 0.06625382688827813,
-          "boundary_alpha_median": 0.052607590332627296,
-          "carried_alpha_mean": 0.02918292803034723,
-          "carried_alpha_median": 0.026405160315334797,
-          "carried_to_boundary_ratio": 0.4404715833178593,
-          "cohens_d_boundary_minus_carried": 1.1595296642106807
+          "boundary_alpha_mean": 0.06627180011942983,
+          "boundary_alpha_median": 0.05260377936065197,
+          "carried_alpha_mean": 0.029184155371577244,
+          "carried_alpha_median": 0.026410442776978016,
+          "carried_to_boundary_ratio": 0.44037064511577856,
+          "cohens_d_boundary_minus_carried": 1.1588553332391607
         },
         "chunk_lengths": {
           "num_chunks": 200,
@@ -170,7 +170,7 @@
           "num_chunks": 64,
           "mean_tokens_per_chunk": 157.34375,
           "median_tokens_per_chunk": 160.0,
-          "within_chunk_adj_cosine": 0.6473069865001146,
+          "within_chunk_adj_cosine": 0.6472091487311564,
           "across_chunk_adj_cosine": NaN,
           "semantic_clustering_gap": NaN,
           "decoded_chunk_examples": [
@@ -186,20 +186,20 @@
       "python_code": {
         "gate_alignment": {
           "n_tokens": 15367,
-          "spearman_rho": 0.6309945235991339,
-          "pearson_r": 0.9452507917830717,
-          "auroc_top25_gate": 0.7729367161219584,
-          "top25_iou": 0.30813755532856657
+          "spearman_rho": 0.6309175227493983,
+          "pearson_r": 0.9451691707204655,
+          "auroc_top25_gate": 0.7728379372097771,
+          "top25_iou": 0.3073651981629529
         },
         "pregate_suppression": {
           "n_boundary": 200,
           "n_carried": 15167,
-          "boundary_alpha_mean": 0.34872406482696533,
-          "boundary_alpha_median": 0.349247008562088,
-          "carried_alpha_mean": 0.02585395422604532,
-          "carried_alpha_median": 0.021616380661725998,
-          "carried_to_boundary_ratio": 0.07413871548805755,
-          "cohens_d_boundary_minus_carried": 30.468942667321468
+          "boundary_alpha_mean": 0.3483100938796997,
+          "boundary_alpha_median": 0.34846031665802,
+          "carried_alpha_mean": 0.025853433067953787,
+          "carried_alpha_median": 0.021618295460939407,
+          "carried_to_boundary_ratio": 0.07422533404065837,
+          "cohens_d_boundary_minus_carried": 30.50117525686846
         },
         "chunk_lengths": {
           "num_chunks": 200,
@@ -260,7 +260,7 @@
           "num_chunks": 64,
           "mean_tokens_per_chunk": 79.515625,
           "median_tokens_per_chunk": 72.5,
-          "within_chunk_adj_cosine": 0.701854614393035,
+          "within_chunk_adj_cosine": 0.7017719028067233,
           "across_chunk_adj_cosine": NaN,
           "semantic_clustering_gap": NaN,
           "decoded_chunk_examples": [
@@ -276,20 +276,20 @@
       "math_gsm8k": {
         "gate_alignment": {
           "n_tokens": 28940,
-          "spearman_rho": 0.6016269411336701,
-          "pearson_r": 0.7779427004357928,
-          "auroc_top25_gate": 0.808583893436953,
-          "top25_iou": 0.35271571468636065
+          "spearman_rho": 0.6016366280375638,
+          "pearson_r": 0.7777896072161828,
+          "auroc_top25_gate": 0.808728643984878,
+          "top25_iou": 0.35284218399401646
         },
         "pregate_suppression": {
           "n_boundary": 200,
           "n_carried": 28740,
-          "boundary_alpha_mean": 0.21850591242313386,
-          "boundary_alpha_median": 0.21851059794425964,
-          "carried_alpha_mean": 0.02362034467372022,
-          "carried_alpha_median": 0.019028201699256897,
-          "carried_to_boundary_ratio": 0.10809933887729194,
-          "cohens_d_boundary_minus_carried": 14.589961670613272
+          "boundary_alpha_mean": 0.21848828434944154,
+          "boundary_alpha_median": 0.2184969186782837,
+          "carried_alpha_mean": 0.02362203609231385,
+          "carried_alpha_median": 0.019026227295398712,
+          "carried_to_boundary_ratio": 0.10811580201038926,
+          "cohens_d_boundary_minus_carried": 14.584592444336781
         },
         "chunk_lengths": {
           "num_chunks": 200,
@@ -350,7 +350,7 @@
           "num_chunks": 64,
           "mean_tokens_per_chunk": 145.875,
           "median_tokens_per_chunk": 160.0,
-          "within_chunk_adj_cosine": 0.7187328538290892,
+          "within_chunk_adj_cosine": 0.7186385008046039,
           "across_chunk_adj_cosine": NaN,
           "semantic_clustering_gap": NaN,
           "decoded_chunk_examples": [
@@ -366,20 +366,20 @@
       "popqa": {
         "gate_alignment": {
           "n_tokens": 4538,
-          "spearman_rho": 0.4713488308460845,
-          "pearson_r": 0.7525507886067336,
-          "auroc_top25_gate": 0.8574911227590063,
+          "spearman_rho": 0.4712103032861776,
+          "pearson_r": 0.752414091551485,
+          "auroc_top25_gate": 0.8574288558553543,
           "top25_iou": 0.6581446311176041
         },
         "pregate_suppression": {
           "n_boundary": 300,
           "n_carried": 4238,
-          "boundary_alpha_mean": 0.21820453743139903,
-          "boundary_alpha_median": 0.21818998456001282,
-          "carried_alpha_mean": 0.050042743545967015,
-          "carried_alpha_median": 0.03300928696990013,
-          "carried_to_boundary_ratio": 0.22933869357185055,
-          "cohens_d_boundary_minus_carried": 4.810585217261241
+          "boundary_alpha_mean": 0.21820482432842256,
+          "boundary_alpha_median": 0.218153178691864,
+          "carried_alpha_mean": 0.0500524910601975,
+          "carried_alpha_median": 0.03300558775663376,
+          "carried_to_boundary_ratio": 0.22938306343246986,
+          "cohens_d_boundary_minus_carried": 4.809420345229576
         },
         "chunk_lengths": {
           "num_chunks": 300,
@@ -452,7 +452,7 @@
           "num_chunks": 64,
           "mean_tokens_per_chunk": 15.15625,
           "median_tokens_per_chunk": 15.0,
-          "within_chunk_adj_cosine": 0.5951186730372195,
+          "within_chunk_adj_cosine": 0.5949973541971864,
           "across_chunk_adj_cosine": NaN,
           "semantic_clustering_gap": NaN,
           "decoded_chunk_examples": [
@@ -468,20 +468,20 @@
       "hs_clean": {
         "gate_alignment": {
           "n_tokens": 3043,
-          "spearman_rho": 0.44006248821864163,
-          "pearson_r": 0.3471202412246425,
-          "auroc_top25_gate": 0.7536559902614416,
-          "top25_iou": 0.34571175950486294
+          "spearman_rho": 0.43999763232587563,
+          "pearson_r": 0.3471133695939525,
+          "auroc_top25_gate": 0.7528532732312874,
+          "top25_iou": 0.34452296819787986
         },
         "pregate_suppression": {
           "n_boundary": 120,
           "n_carried": 2923,
-          "boundary_alpha_mean": 0.04878940312191844,
-          "boundary_alpha_median": 0.04402216896414757,
-          "carried_alpha_mean": 0.028509335415715015,
-          "carried_alpha_median": 0.026174770668148994,
-          "carried_to_boundary_ratio": 0.5843345806972439,
-          "cohens_d_boundary_minus_carried": 1.7928110122363499
+          "boundary_alpha_mean": 0.04879244702557723,
+          "boundary_alpha_median": 0.04399774596095085,
+          "carried_alpha_mean": 0.02851100198400732,
+          "carried_alpha_median": 0.026177197694778442,
+          "carried_to_boundary_ratio": 0.5843322834179995,
+          "cohens_d_boundary_minus_carried": 1.791383623018028
         },
         "chunk_lengths": {
           "num_chunks": 120,
@@ -542,7 +542,7 @@
           "num_chunks": 64,
           "mean_tokens_per_chunk": 25.0,
           "median_tokens_per_chunk": 25.0,
-          "within_chunk_adj_cosine": 0.668804100404183,
+          "within_chunk_adj_cosine": 0.6686897918116301,
           "across_chunk_adj_cosine": NaN,
           "semantic_clustering_gap": NaN,
           "decoded_chunk_examples": [
@@ -558,20 +558,20 @@
       "hs_drop": {
         "gate_alignment": {
           "n_tokens": 3402,
-          "spearman_rho": 0.2638295237835304,
-          "pearson_r": 0.2505629961842409,
-          "auroc_top25_gate": 0.6402318668608105,
-          "top25_iou": 0.22976878612716764
+          "spearman_rho": 0.26383579486701514,
+          "pearson_r": 0.2506184914647163,
+          "auroc_top25_gate": 0.6382195687412738,
+          "top25_iou": 0.227994227994228
         },
         "pregate_suppression": {
           "n_boundary": 120,
           "n_carried": 3282,
-          "boundary_alpha_mean": 0.048376683207849665,
-          "boundary_alpha_median": 0.04409170150756836,
-          "carried_alpha_mean": 0.03150741720477336,
-          "carried_alpha_median": 0.029352468438446522,
-          "carried_to_boundary_ratio": 0.6512934561760308,
-          "cohens_d_boundary_minus_carried": 1.4242698105769538
+          "boundary_alpha_mean": 0.048381529344866676,
+          "boundary_alpha_median": 0.044094447046518326,
+          "carried_alpha_mean": 0.031509390001376494,
+          "carried_alpha_median": 0.02935057505965233,
+          "carried_to_boundary_ratio": 0.6512689951732513,
+          "cohens_d_boundary_minus_carried": 1.4253362908105793
         },
         "chunk_lengths": {
           "num_chunks": 120,
@@ -632,7 +632,7 @@
           "num_chunks": 64,
           "mean_tokens_per_chunk": 28.09375,
           "median_tokens_per_chunk": 28.0,
-          "within_chunk_adj_cosine": 0.6517465578471638,
+          "within_chunk_adj_cosine": 0.6516492544160994,
           "across_chunk_adj_cosine": NaN,
           "semantic_clustering_gap": NaN,
           "decoded_chunk_examples": [
@@ -648,20 +648,20 @@
       "hs_antspeak": {
         "gate_alignment": {
           "n_tokens": 13468,
-          "spearman_rho": -0.365720000510158,
-          "pearson_r": 0.238488726422838,
-          "auroc_top25_gate": 0.3774436110343446,
-          "top25_iou": 0.07468879668049792
+          "spearman_rho": -0.3655545958884496,
+          "pearson_r": 0.23853180668984506,
+          "auroc_top25_gate": 0.37868900072905154,
+          "top25_iou": 0.07450542437779197
         },
         "pregate_suppression": {
           "n_boundary": 120,
           "n_carried": 13348,
-          "boundary_alpha_mean": 0.04228815610210101,
-          "boundary_alpha_median": 0.044048137962818146,
-          "carried_alpha_mean": 0.023591485365266292,
-          "carried_alpha_median": 0.023190394043922424,
-          "carried_to_boundary_ratio": 0.5578745336710056,
-          "cohens_d_boundary_minus_carried": 4.228030273027229
+          "boundary_alpha_mean": 0.04229598976671696,
+          "boundary_alpha_median": 0.044059913605451584,
+          "carried_alpha_mean": 0.02359234310986889,
+          "carried_alpha_median": 0.02318989299237728,
+          "carried_to_boundary_ratio": 0.5577914889802127,
+          "cohens_d_boundary_minus_carried": 4.2280886190915385
         },
         "chunk_lengths": {
           "num_chunks": 120,
@@ -722,7 +722,7 @@
           "num_chunks": 64,
           "mean_tokens_per_chunk": 111.734375,
           "median_tokens_per_chunk": 117.0,
-          "within_chunk_adj_cosine": 0.7753137770435177,
+          "within_chunk_adj_cosine": 0.7752470746016122,
           "across_chunk_adj_cosine": NaN,
           "semantic_clustering_gap": NaN,
           "decoded_chunk_examples": [
@@ -740,87 +740,87 @@
       "fineweb_en": {
         "gate_alignment": {
           "n_tokens": 31547,
-          "spearman_rho": 0.8317412756897273,
-          "pearson_r": 0.6974854595536832,
-          "auroc_top25_gate": 0.9073444150528156,
-          "top25_iou": 0.5164391463180158
+          "spearman_rho": 0.8542061607000943,
+          "pearson_r": 0.7019112640148235,
+          "auroc_top25_gate": 0.9189414892585153,
+          "top25_iou": 0.5451072583014986
         },
         "pregate_suppression": {
-          "n_boundary": 15810,
-          "n_carried": 15737,
-          "boundary_alpha_mean": 0.0478052265215182,
-          "boundary_alpha_median": 0.04354299046099186,
-          "carried_alpha_mean": 0.017807516145343615,
-          "carried_alpha_median": 0.01738736778497696,
-          "carried_to_boundary_ratio": 0.37250144892270415,
-          "cohens_d_boundary_minus_carried": 2.164588647112587
+          "n_boundary": 15865,
+          "n_carried": 15682,
+          "boundary_alpha_mean": 0.048665111076721924,
+          "boundary_alpha_median": 0.04467935860157013,
+          "carried_alpha_mean": 0.01839596646728735,
+          "carried_alpha_median": 0.01798954512923956,
+          "carried_to_boundary_ratio": 0.378011393794737,
+          "cohens_d_boundary_minus_carried": 2.246653797187868
         },
         "chunk_lengths": {
-          "num_chunks": 15810,
-          "realized_rate": 0.501157003835547,
-          "mean_len": 1.995382669196711,
-          "std_len": 1.4771432275819962,
+          "num_chunks": 15865,
+          "realized_rate": 0.5029004342726725,
+          "mean_len": 1.9884651749133313,
+          "std_len": 1.4734735942120443,
           "median_len": 2.0,
           "p25_len": 1.0,
           "p75_len": 2.0,
           "iqr_len": 1.0,
           "p90_len": 3.0,
-          "entropy_bits": 1.9539661523090053,
+          "entropy_bits": 1.9492979624510525,
           "histogram": {
-            "1": 7516,
-            "2": 4457,
-            "3": 2309,
-            "4": 757,
-            "5": 333,
-            "6": 162,
-            "7": 94,
-            "8": 61,
-            "9+": 121
+            "1": 7619,
+            "2": 4410,
+            "3": 2303,
+            "4": 758,
+            "5": 336,
+            "6": 168,
+            "7": 88,
+            "8": 65,
+            "9+": 118
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 15610,
+            "hits": 15665,
             "total": 31347,
-            "rate": 0.4979742878106358,
+            "rate": 0.49972884167543946,
             "enrichment": 1.0
           },
           "punct_space": {
-            "hits": 51,
+            "hits": 59,
             "total": 4314,
-            "rate": 0.011821974965229486,
-            "enrichment": 0.0237401312770691
+            "rate": 0.013676402410755678,
+            "enrichment": 0.027367646751992228
           },
           "stopword": {
-            "hits": 146,
+            "hits": 161,
             "total": 7925,
-            "rate": 0.018422712933753943,
-            "enrichment": 0.036995309566584554
+            "rate": 0.02031545741324921,
+            "enrichment": 0.04065296160441258
           },
           "subword_continuation": {
-            "hits": 3021,
+            "hits": 3027,
             "total": 4553,
-            "rate": 0.6635185591917417,
-            "enrichment": 1.3324353795633266
+            "rate": 0.6648363716231056,
+            "enrichment": 1.3303942381914773
           },
           "word_initial_content": {
-            "hits": 12392,
+            "hits": 12418,
             "total": 14555,
-            "rate": 0.8513912744761251,
-            "enrichment": 1.70970930691884
+            "rate": 0.8531776021985572,
+            "enrichment": 1.7072810913576872
           }
         },
         "concept_clustering": {
-          "num_chunks": 4993,
-          "mean_tokens_per_chunk": 2.019427198077308,
+          "num_chunks": 5021,
+          "mean_tokens_per_chunk": 2.0081657040430194,
           "median_tokens_per_chunk": 2.0,
-          "within_chunk_adj_cosine": 0.7000750280316546,
-          "across_chunk_adj_cosine": 0.6451087328780131,
-          "semantic_clustering_gap": 0.05496629515364149,
+          "within_chunk_adj_cosine": 0.7003725998512798,
+          "across_chunk_adj_cosine": 0.644903972826106,
+          "semantic_clustering_gap": 0.055468627025173745,
           "decoded_chunk_examples": [
             "[The] | [ Independent] | [ Jane\\nFor all the] | [ love,] | [ romance and] | [ scandal in] | [ Jane] | [ Aust] | [en\u2019s] | [ books, what they are] | [ really about is] | [ freedom and]",
             "[Taking] | [ Play] | [ Seriously\\nBy] | [ RO] | [BIN] | [ MAR] | [ANT] | [Z] | [ H] | [EN] | [IG\\n] | [Published:]",
-            "[How do] | [ you] | [ get] | [ HIV?\\n] | [H] | [IV can be] | [ passed on when] | [ infected] | [ bodily] | [ fluid, such as] | [ blood or] | [ semen, is]",
+            "[How] | [ do] | [ you] | [ get] | [ HIV?\\n] | [H] | [IV can be] | [ passed on when] | [ infected] | [ bodily] | [ fluid, such as] | [ blood or]",
             "[CT] | [Com] | [ms] | [ sends on] | [ average 2] | [ million] | [ emails] | [ monthly on] | [ behalf of] | [ over 125] | [ different] | [ charities and not for]",
             "[Hold the] | [ salt:] | [ UCLA] | [ engineers] | [ develop] | [ revolutionary] | [ new] | [ des] | [al] | [ination] | [ membrane\\n] | [Process]",
             "[Not] | [ Just for] | [ Kids\\nThe] | [ Hunt for] | [ Falling] | [ Leaves...\\n] | [Nature's] | [ Color on the] | [ Ground\\nby] | [ Mary] | [ Catherine] | [ Ball\\nBeing a]"
@@ -830,89 +830,89 @@
       "chinese_zh": {
         "gate_alignment": {
           "n_tokens": 30924,
-          "spearman_rho": 0.7753811290559981,
-          "pearson_r": 0.6464206232705275,
-          "auroc_top25_gate": 0.8591242056422906,
-          "top25_iou": 0.4275690148647401
+          "spearman_rho": 0.8044865077463882,
+          "pearson_r": 0.6444158822547484,
+          "auroc_top25_gate": 0.876468340275663,
+          "top25_iou": 0.4660092917417275
         },
         "pregate_suppression": {
-          "n_boundary": 19031,
-          "n_carried": 11893,
-          "boundary_alpha_mean": 0.05090473654113409,
-          "boundary_alpha_median": 0.046467628329992294,
-          "carried_alpha_mean": 0.019280945948528465,
-          "carried_alpha_median": 0.018346520140767097,
-          "carried_to_boundary_ratio": 0.3787652634828647,
-          "cohens_d_boundary_minus_carried": 1.8937966192618179
+          "n_boundary": 19404,
+          "n_carried": 11520,
+          "boundary_alpha_mean": 0.051183691110643956,
+          "boundary_alpha_median": 0.04707031883299351,
+          "carried_alpha_mean": 0.019338962995243493,
+          "carried_alpha_median": 0.018538739532232285,
+          "carried_to_boundary_ratio": 0.37783447374747536,
+          "cohens_d_boundary_minus_carried": 2.0051533423687213
         },
         "chunk_lengths": {
-          "num_chunks": 19031,
-          "realized_rate": 0.6154119777519079,
-          "mean_len": 1.6249277494614052,
-          "std_len": 1.2954314837161283,
+          "num_chunks": 19404,
+          "realized_rate": 0.6274738067520372,
+          "mean_len": 1.5936920222634507,
+          "std_len": 1.2154664470721548,
           "median_len": 1.0,
           "p25_len": 1.0,
           "p75_len": 2.0,
           "iqr_len": 1.0,
           "p90_len": 3.0,
-          "entropy_bits": 1.513001627969355,
+          "entropy_bits": 1.4794671120969702,
           "histogram": {
-            "1": 12561,
-            "2": 3709,
-            "3": 1652,
-            "4": 614,
-            "5": 200,
-            "6": 97,
-            "7": 61,
-            "8": 36,
-            "9+": 101
+            "1": 12951,
+            "2": 3796,
+            "3": 1613,
+            "4": 566,
+            "5": 202,
+            "6": 104,
+            "7": 58,
+            "8": 32,
+            "9+": 82
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 18831,
+            "hits": 19204,
             "total": 30724,
-            "rate": 0.6129084754589246,
+            "rate": 0.6250488217679989,
             "enrichment": 1.0
           },
           "punct_space": {
-            "hits": 271,
+            "hits": 279,
             "total": 6012,
-            "rate": 0.04507651363938789,
-            "enrichment": 0.07354526074327192
+            "rate": 0.04640718562874251,
+            "enrichment": 0.07424569731605317
           },
           "stopword": {
-            "hits": 41,
+            "hits": 51,
             "total": 114,
-            "rate": 0.35964912280701755,
-            "enrichment": 0.5867909112167601
+            "rate": 0.4473684210526316,
+            "enrichment": 0.7157335642793716
           },
           "subword_continuation": {
-            "hits": 17906,
+            "hits": 18257,
             "total": 23975,
-            "rate": 0.7468613138686131,
-            "enrichment": 1.2185527591364915
+            "rate": 0.7615015641293014,
+            "enrichment": 1.2183073347380053
           },
           "word_initial_content": {
-            "hits": 613,
+            "hits": 617,
             "total": 623,
-            "rate": 0.9839486356340289,
-            "enrichment": 1.6053761287886945
+            "rate": 0.9903691813804173,
+            "enrichment": 1.5844669198464874
           }
         },
         "concept_clustering": {
-          "num_chunks": 6069,
-          "mean_tokens_per_chunk": 1.6592519360685452,
+          "num_chunks": 6210,
+          "mean_tokens_per_chunk": 1.6215780998389695,
           "median_tokens_per_chunk": 1.0,
-          "within_chunk_adj_cosine": 0.6739969022555281,
-          "across_chunk_adj_cosine": 0.6295240800992138,
-          "semantic_clustering_gap": 0.04447282215631432,
+          "within_chunk_adj_cosine": 0.67565576678113,
+          "across_chunk_adj_cosine": 0.6293432285110298,
+          "semantic_clustering_gap": 0.04631253827010029,
           "decoded_chunk_examples": [
-            "[\u96d6\u7136\u4f5c\u70ba] | [\u7cfe] | [\u7d1b] | [\u722d] | [\u9b25\u7684] | [\u76f8\u95dc] | [\u7523] | [\u54c1\uff0c\u65e9\u5df2] | [\u505c] | [\u7523\uff0c\u4f46\u662f\uff0c\u201c] | [\u59b9\uff08] | [M\uff09\u201d\u3001\u201c]",
+            "[\u96d6\u7136\u4f5c\u70ba] | [\u7cfe] | [\u7d1b] | [\u722d] | [\u9b25\u7684] | [\u76f8\u95dc] | [\u7523] | [\u54c1\uff0c] | [\u65e9\u5df2] | [\u505c] | [\u7523\uff0c\u4f46\u662f\uff0c\u201c] | [\u59b9\uff08]",
             "[\u5de5\u4f5c] | [\u4e0d\u987a] | [\u5fc3\u65f6\uff0c] | [\u5f88\u591a\u4eba] | [\u5c31\u60f3\u201c] | [\u88f8] | [\u8f9e\u201d\uff0c] | [\u6f47\u6d12] | [\u8d70] | [\u4e00\u56de\u3002\u4f46] | [\u6709\u6ca1\u6709] | [\u8ba1\u7b97]",
             "[\u767b\u5f55\uff08\u6216] | [\u6ce8\u518c\uff09\uff0c] | [\u68c0\u67e5] | [\u4e86\u6211\u4eec] | [\u521a\u521a] | [\u63a8\u51fa\u4e86] | [\u65b0\u7684] | [\u529f\u80fd\uff01\\n\u76ee\u524d] | [\u53d1\u73b0\uff08] | [\u7b2c] | [\u540d\u5355\uff09\uff1a\\n\u53ea] | [\u63d0\u4f9b\u7ed9]",
             "[- ] | [\u7ea6] | [\u70ae] | [\u5e94\u7528] | [\u906d] | [\u82f9\u679c] | [\u5546\u5e97] | [\u4e0b\u67b6\\n- ] | [\u5927\u5b66\u751f] | [\u73a9] | [\u7f51\u6e38] | [\u9a97]",
-            "[\u5728] | [\u8fc5\u901f] | [\u53d1\u5c55\u7684] | [\u6570\u5b57] | [\u65f6\u4ee3\uff0c\u4eba\u4eec] | [\u521b\u9020] | [\u8d22\u5bcc\u548c] | [\u79ef\u7d2f] | [\u8d22\u5bcc] | [\u7684\u65f6\u95f4\u6bd4] | [\u7535\u5b50] | [\u65f6\u4ee3]",
+            "[\u5728] | [\u8fc5\u901f] | [\u53d1\u5c55\u7684] | [\u6570\u5b57] | [\u65f6\u4ee3\uff0c] | [\u4eba\u4eec] | [\u521b\u9020] | [\u8d22\u5bcc\u548c] | [\u79ef\u7d2f] | [\u8d22\u5bcc] | [\u7684\u65f6\u95f4] | [\u6bd4]",
             "[\u7701] | [\u4f53\u80b2\u573a] | [\u91cd\u65b0] | [\u94fa\u8bbe] | [\u8db3\u7403\u573a] | [\u8349] | [\u76ae\u3002\\n] | [\u65b0] | [\u8349] | [\u76ae] | [\u8010] | [\u65f1]"
           ]
         }
@@ -920,179 +920,179 @@
       "python_code": {
         "gate_alignment": {
           "n_tokens": 15367,
-          "spearman_rho": 0.7880811512464613,
-          "pearson_r": 0.4797025011925575,
-          "auroc_top25_gate": 0.9382126197377768,
-          "top25_iou": 0.5869475423378769
+          "spearman_rho": 0.8535376854351961,
+          "pearson_r": 0.4775183699960449,
+          "auroc_top25_gate": 0.9408095991882678,
+          "top25_iou": 0.6032540675844806
         },
         "pregate_suppression": {
-          "n_boundary": 6607,
-          "n_carried": 8760,
-          "boundary_alpha_mean": 0.06024003810549091,
-          "boundary_alpha_median": 0.049594901502132416,
-          "carried_alpha_mean": 0.018809765818014263,
-          "carried_alpha_median": 0.017642381601035595,
-          "carried_to_boundary_ratio": 0.31224691101747065,
-          "cohens_d_boundary_minus_carried": 1.056866149019461
+          "n_boundary": 6798,
+          "n_carried": 8569,
+          "boundary_alpha_mean": 0.06293316245589775,
+          "boundary_alpha_median": 0.050092991441488266,
+          "carried_alpha_mean": 0.019542399819839035,
+          "carried_alpha_median": 0.018256977200508118,
+          "carried_to_boundary_ratio": 0.31052626401118716,
+          "cohens_d_boundary_minus_carried": 0.9368656669515707
         },
         "chunk_lengths": {
-          "num_chunks": 6607,
-          "realized_rate": 0.4299472896466454,
-          "mean_len": 2.3258665052217347,
-          "std_len": 1.9142906690444579,
+          "num_chunks": 6798,
+          "realized_rate": 0.4423765211166786,
+          "mean_len": 2.2605177993527508,
+          "std_len": 1.8801084368294994,
           "median_len": 2.0,
           "p25_len": 1.0,
           "p75_len": 3.0,
           "iqr_len": 2.0,
           "p90_len": 5.0,
-          "entropy_bits": 2.2335749772828524,
+          "entropy_bits": 2.1874909730665935,
           "histogram": {
-            "1": 3139,
-            "2": 1518,
-            "3": 569,
-            "4": 597,
-            "5": 291,
-            "6": 204,
-            "7": 133,
-            "8": 74,
+            "1": 3302,
+            "2": 1594,
+            "3": 665,
+            "4": 464,
+            "5": 295,
+            "6": 195,
+            "7": 128,
+            "8": 73,
             "9+": 82
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 6407,
+            "hits": 6598,
             "total": 15167,
-            "rate": 0.42243027625766466,
+            "rate": 0.43502340607898726,
             "enrichment": 1.0
           },
           "punct_space": {
-            "hits": 570,
+            "hits": 538,
             "total": 5997,
-            "rate": 0.09504752376188094,
-            "enrichment": 0.22500168454759611
+            "rate": 0.08971152242788061,
+            "enrichment": 0.20622228867288045
           },
           "stopword": {
-            "hits": 194,
+            "hits": 203,
             "total": 1866,
-            "rate": 0.10396570203644159,
-            "enrichment": 0.24611328278238015
+            "rate": 0.10878885316184352,
+            "enrichment": 0.2500758617620007
           },
           "subword_continuation": {
-            "hits": 2199,
+            "hits": 2409,
             "total": 3357,
-            "rate": 0.6550491510277033,
-            "enrichment": 1.550668093278785
+            "rate": 0.7176050044682752,
+            "enrichment": 1.6495779179706473
           },
           "word_initial_content": {
-            "hits": 3444,
+            "hits": 3448,
             "total": 3947,
-            "rate": 0.8725614390676463,
-            "enrichment": 2.065575050154361
+            "rate": 0.8735748669875855,
+            "enrichment": 2.008110034495409
           }
         },
         "concept_clustering": {
-          "num_chunks": 2229,
-          "mean_tokens_per_chunk": 2.2830865859129656,
+          "num_chunks": 2287,
+          "mean_tokens_per_chunk": 2.225185832968955,
           "median_tokens_per_chunk": 2.0,
-          "within_chunk_adj_cosine": 0.7280883826367505,
-          "across_chunk_adj_cosine": 0.6671993824405978,
-          "semantic_clustering_gap": 0.06088900019615262,
+          "within_chunk_adj_cosine": 0.7300924602829499,
+          "across_chunk_adj_cosine": 0.6660750057989019,
+          "semantic_clustering_gap": 0.06401745448404805,
           "decoded_chunk_examples": [
-            "[#] | [ Write a] | [ python] | [ function to] | [ remove] | [ first and] | [ last] | [ occurrence of a] | [ given] | [ character from the] | [ string.\\ndef] | [ remove]",
-            "[#] | [ Write a] | [ function to] | [ sort a] | [ given] | [ matrix in] | [ ascending] | [ order] | [ according to the] | [ sum of its] | [ rows.\\ndef] | [ sort]",
-            "[#] | [ Write a] | [ function to] | [ count the most] | [ common] | [ words in a] | [ dictionary.\\nfrom] | [ collections import] | [ Counter\r\\ndef] | [ count] | [_common] | [(words):\r\\n ]",
-            "[#] | [ Write a] | [ python] | [ function to] | [ find the] | [ volume of a] | [ triangular] | [ prism.\\ndef] | [ find] | [_V] | [olume] | [(l]",
-            "[#] | [ Write a] | [ function to] | [ split a] | [ string at] | [ lowercase] | [ letters.\\nimport] | [ re\r\\ndef] | [ split] | [_lower] | [string] | [(text):\r\\n return (]",
-            "[#] | [ Write a] | [ function to] | [ find] | [ sequences of] | [ lowercase] | [ letters] | [ joined with an] | [ underscore.\\nimport] | [ re\r\\ndef] | [ text] | [_lowercase_]"
+            "[#] | [ Write a] | [ python] | [ function to] | [ remove] | [ first and] | [ last] | [ occurrence of a] | [ given] | [ character from the] | [ string.\\n] | [def]",
+            "[#] | [ Write a] | [ function to] | [ sort a] | [ given] | [ matrix in] | [ ascending] | [ order] | [ according to the] | [ sum of its] | [ rows.\\n] | [def]",
+            "[#] | [ Write a] | [ function to] | [ count the] | [ most] | [ common] | [ words in a] | [ dictionary.\\nfrom] | [ collections import] | [ Counter\r\\n] | [def] | [ count]",
+            "[#] | [ Write a] | [ python] | [ function to] | [ find the] | [ volume of a] | [ triangular] | [ prism.\\n] | [def] | [ find] | [_V] | [olume]",
+            "[#] | [ Write a] | [ function to] | [ split a] | [ string at] | [ lowercase] | [ letters.\\nimport] | [ re\r\\n] | [def] | [ split] | [_lower] | [string]",
+            "[#] | [ Write a] | [ function to] | [ find] | [ sequences of] | [ lowercase] | [ letters] | [ joined with an] | [ underscore.\\nimport] | [ re\r\\n] | [def] | [ text]"
           ]
         }
       },
       "math_gsm8k": {
         "gate_alignment": {
           "n_tokens": 28940,
-          "spearman_rho": 0.7331688088284434,
-          "pearson_r": 0.5552438748812487,
-          "auroc_top25_gate": 0.9293526805294401,
-          "top25_iou": 0.6260253961119226
+          "spearman_rho": 0.7382403492940486,
+          "pearson_r": 0.5572513552481222,
+          "auroc_top25_gate": 0.9367925791384665,
+          "top25_iou": 0.6488149498632635
         },
         "pregate_suppression": {
-          "n_boundary": 9378,
-          "n_carried": 19562,
-          "boundary_alpha_mean": 0.04795110339505805,
-          "boundary_alpha_median": 0.04424585774540901,
-          "carried_alpha_mean": 0.018960818345832253,
-          "carried_alpha_median": 0.01885211654007435,
-          "carried_to_boundary_ratio": 0.3954198548804697,
-          "cohens_d_boundary_minus_carried": 2.0932454854909452
+          "n_boundary": 9640,
+          "n_carried": 19300,
+          "boundary_alpha_mean": 0.05350603026790057,
+          "boundary_alpha_median": 0.04475308954715729,
+          "carried_alpha_mean": 0.01954656903878086,
+          "carried_alpha_median": 0.019457627087831497,
+          "carried_to_boundary_ratio": 0.3653152540174013,
+          "cohens_d_boundary_minus_carried": 1.2338425823970798
         },
         "chunk_lengths": {
-          "num_chunks": 9378,
-          "realized_rate": 0.3240497581202488,
-          "mean_len": 3.08594583066752,
-          "std_len": 2.5743523879962096,
+          "num_chunks": 9640,
+          "realized_rate": 0.33310297166551484,
+          "mean_len": 3.0020746887966805,
+          "std_len": 2.546129568316182,
           "median_len": 2.0,
           "p25_len": 1.0,
           "p75_len": 4.0,
           "iqr_len": 3.0,
           "p90_len": 7.0,
-          "entropy_bits": 2.658700398575175,
+          "entropy_bits": 2.613834221689315,
           "histogram": {
-            "1": 3030,
-            "2": 1977,
-            "3": 1688,
-            "4": 886,
-            "5": 488,
-            "6": 312,
-            "7": 285,
-            "8": 249,
-            "9+": 463
+            "1": 3328,
+            "2": 1982,
+            "3": 1723,
+            "4": 851,
+            "5": 465,
+            "6": 310,
+            "7": 284,
+            "8": 244,
+            "9+": 453
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 9178,
+            "hits": 9440,
             "total": 28740,
-            "rate": 0.3193458594293667,
+            "rate": 0.32846207376478775,
             "enrichment": 1.0
           },
           "punct_space": {
-            "hits": 1221,
+            "hits": 1262,
             "total": 7495,
-            "rate": 0.1629086057371581,
-            "enrichment": 0.5101321997042846
+            "rate": 0.16837891927951967,
+            "enrichment": 0.5126281928065037
           },
           "stopword": {
-            "hits": 29,
+            "hits": 57,
             "total": 4418,
-            "rate": 0.006564056133997284,
-            "enrichment": 0.02055469310210089
+            "rate": 0.012901765504753282,
+            "enrichment": 0.03927931574222556
           },
           "subword_continuation": {
-            "hits": 940,
+            "hits": 942,
             "total": 7947,
-            "rate": 0.11828362904240594,
-            "enrichment": 0.3703934951709247
+            "rate": 0.11853529633824085,
+            "enrichment": 0.3608797051653646
           },
           "word_initial_content": {
-            "hits": 6988,
+            "hits": 7179,
             "total": 8880,
-            "rate": 0.7869369369369369,
-            "enrichment": 2.4642152503342305
+            "rate": 0.808445945945946,
+            "enrichment": 2.4613068311956026
           }
         },
         "concept_clustering": {
-          "num_chunks": 2986,
-          "mean_tokens_per_chunk": 3.126590756865372,
+          "num_chunks": 3091,
+          "mean_tokens_per_chunk": 3.0203817534778388,
           "median_tokens_per_chunk": 2.0,
-          "within_chunk_adj_cosine": 0.7475927851190717,
-          "across_chunk_adj_cosine": 0.6560153440099967,
-          "semantic_clustering_gap": 0.09157744110907495,
+          "within_chunk_adj_cosine": 0.749115192403404,
+          "across_chunk_adj_cosine": 0.6557620756197653,
+          "semantic_clustering_gap": 0.09335311678363867,
           "decoded_chunk_examples": [
-            "[Question] | [:] | [ Janet\u2019s] | [ ducks] | [ lay 16] | [ eggs] | [ per] | [ day. She] | [ eats three for] | [ breakfast] | [ every] | [ morning and]",
-            "[Question] | [: A] | [ robe] | [ takes 2] | [ bolts of] | [ blue] | [ fiber and] | [ half that] | [ much] | [ white] | [ fiber.  How many] | [ bolts in]",
-            "[Question] | [:] | [ Josh] | [ decides to] | [ try] | [ flipping a] | [ house.  He] | [ buys a] | [ house for $80,000 and then] | [ puts in $50,000 in] | [ repairs.  This] | [ increased the]",
-            "[Question] | [:] | [ James] | [ decides to] | [ run 3] | [ s] | [prints 3] | [ times a] | [ week.  He] | [ runs 60] | [ meters each] | [ sprint.  How many]",
-            "[Question] | [:] | [ Every] | [ day,] | [ W] | [endi] | [ feeds each of her] | [ chickens three] | [ cups of] | [ mixed] | [ chicken] | [ feed,]",
+            "[Question] | [:] | [ Janet\u2019s] | [ ducks] | [ lay 16] | [ eggs] | [ per] | [ day. She] | [ eats] | [ three for] | [ breakfast] | [ every]",
+            "[Question] | [:] | [ A] | [ robe] | [ takes 2] | [ bolts of] | [ blue] | [ fiber and] | [ half that] | [ much] | [ white] | [ fiber.  How]",
+            "[Question] | [:] | [ Josh] | [ decides to] | [ try] | [ flipping a] | [ house.  He] | [ buys a] | [ house for $80,000 and then] | [ puts in] | [ $50,000 in] | [ repairs.  This]",
+            "[Question] | [:] | [ James] | [ decides to] | [ run 3] | [ s] | [prints 3] | [ times a] | [ week.  He] | [ runs 60] | [ meters] | [ each]",
+            "[Question] | [:] | [ Every] | [ day,] | [ W] | [endi] | [ feeds each of her] | [ chickens] | [ three] | [ cups of] | [ mixed] | [ chicken]",
             "[Question] | [:] | [ Kyl] | [ar] | [ went to the] | [ store to] | [ buy] | [ glasses for his] | [ new] | [ apartment. One] | [ glass] | [ costs $5, but]"
           ]
         }
@@ -1100,38 +1100,38 @@
       "popqa": {
         "gate_alignment": {
           "n_tokens": 4538,
-          "spearman_rho": 0.8450141304290532,
-          "pearson_r": 0.6906931347543668,
-          "auroc_top25_gate": 0.859206634208479,
-          "top25_iou": 0.4973614775725594
+          "spearman_rho": 0.8669258211792091,
+          "pearson_r": 0.6880322991952887,
+          "auroc_top25_gate": 0.9744824791807177,
+          "top25_iou": 0.7394636015325671
         },
         "pregate_suppression": {
-          "n_boundary": 2393,
-          "n_carried": 2145,
-          "boundary_alpha_mean": 0.07755338640418877,
-          "boundary_alpha_median": 0.07189973443746567,
-          "carried_alpha_mean": 0.022425853859607155,
-          "carried_alpha_median": 0.017250629141926765,
-          "carried_to_boundary_ratio": 0.2891666618234984,
-          "cohens_d_boundary_minus_carried": 2.0120693016345035
+          "n_boundary": 2694,
+          "n_carried": 1844,
+          "boundary_alpha_mean": 0.10313301731963001,
+          "boundary_alpha_median": 0.06650443747639656,
+          "carried_alpha_mean": 0.021611278865045973,
+          "carried_alpha_median": 0.017335557378828526,
+          "carried_to_boundary_ratio": 0.20954762525824552,
+          "cohens_d_boundary_minus_carried": 1.5567740738558622
         },
         "chunk_lengths": {
-          "num_chunks": 2393,
-          "realized_rate": 0.5273248126928162,
-          "mean_len": 1.8963643961554535,
-          "std_len": 1.3631007353870075,
+          "num_chunks": 2694,
+          "realized_rate": 0.5936535918907008,
+          "mean_len": 1.6844840386043058,
+          "std_len": 1.247687011156081,
           "median_len": 1.0,
           "p25_len": 1.0,
-          "p75_len": 3.0,
-          "iqr_len": 2.0,
+          "p75_len": 2.0,
+          "iqr_len": 1.0,
           "p90_len": 5.0,
-          "entropy_bits": 1.5986234000251014,
+          "entropy_bits": 1.2672762421951207,
           "histogram": {
-            "1": 1456,
-            "2": 333,
-            "3": 300,
-            "4": 4,
-            "5": 300,
+            "1": 1756,
+            "2": 633,
+            "3": 3,
+            "4": 3,
+            "5": 299,
             "6": 0,
             "7": 0,
             "8": 0,
@@ -1140,101 +1140,101 @@
         },
         "token_enrichment": {
           "overall": {
-            "hits": 2093,
+            "hits": 2394,
             "total": 4238,
-            "rate": 0.4938650306748466,
+            "rate": 0.5648890986314299,
             "enrichment": 1.0
           },
           "popqa_boilerplate": {
-            "hits": 977,
+            "hits": 1278,
             "total": 3074,
-            "rate": 0.31782693558880937,
-            "enrichment": 0.6435501925587072
+            "rate": 0.41574495770982434,
+            "enrichment": 0.7359762451020199
           },
           "popqa_entity": {
             "hits": 1116,
             "total": 1164,
             "rate": 0.9587628865979382,
-            "enrichment": 1.9413459691361978
+            "enrichment": 1.6972586104436351
           },
           "punct_space": {
             "hits": 300,
             "total": 1238,
             "rate": 0.24232633279483037,
-            "enrichment": 0.49067319559698575
+            "enrichment": 0.42898036691081504
           },
           "stopword": {
             "hits": 43,
             "total": 350,
             "rate": 0.12285714285714286,
-            "enrichment": 0.24876663708961846
+            "enrichment": 0.2174889604964793
           },
           "subword_continuation": {
-            "hits": 462,
+            "hits": 463,
             "total": 1062,
-            "rate": 0.4350282485875706,
-            "enrichment": 0.8808646524195529
+            "rate": 0.435969868173258,
+            "enrichment": 0.7717795744854918
           },
           "word_initial_content": {
-            "hits": 1288,
+            "hits": 1588,
             "total": 1588,
-            "rate": 0.8110831234256927,
-            "enrichment": 1.6423173803526447
+            "rate": 1.0,
+            "enrichment": 1.7702589807852966
           }
         },
         "concept_clustering": {
-          "num_chunks": 508,
-          "mean_tokens_per_chunk": 1.9094488188976377,
+          "num_chunks": 572,
+          "mean_tokens_per_chunk": 1.6958041958041958,
           "median_tokens_per_chunk": 1.0,
-          "within_chunk_adj_cosine": 0.6126084043866112,
-          "across_chunk_adj_cosine": 0.5769198985250147,
-          "semantic_clustering_gap": 0.03568850586159655,
+          "within_chunk_adj_cosine": 0.6424602163796449,
+          "across_chunk_adj_cosine": 0.5578118834321893,
+          "semantic_clustering_gap": 0.08464833294745555,
           "decoded_chunk_examples": [
-            "[Question] | [: What is] | [ George] | [ Rank] | [in's] | [ occupation?\\nAnswer:] | [ politician]",
-            "[Question] | [: What is] | [ John] | [ May] | [ne's] | [ occupation?\\nAnswer:] | [ journalist]",
-            "[Question] | [: What is] | [ Henry] | [ Fe] | [ilden's] | [ occupation?\\nAnswer:] | [ politician]",
-            "[Question] | [: What is] | [ Kathy] | [ Salt] | [zman's] | [ occupation?\\nAnswer:] | [ politician]",
-            "[Question] | [: What is] | [ Eleanor] | [ Davis's] | [ occupation?\\nAnswer:] | [ cartoon] | [ist]",
-            "[Question] | [: What is] | [ Alexander] | [ Rin] | [no] | [oy] | [ Kan's] | [ occupation?\\nAnswer:] | [ mathematic] | [ian]"
+            "[Question] | [:] | [ What is] | [ George] | [ Rank] | [in's] | [ occupation?\\nAnswer:] | [ politician]",
+            "[Question] | [:] | [ What is] | [ John] | [ May] | [ne's] | [ occupation?\\nAnswer:] | [ journalist]",
+            "[Question] | [:] | [ What is] | [ Henry] | [ Fe] | [ilden's] | [ occupation?\\nAnswer:] | [ politician]",
+            "[Question] | [:] | [ What is] | [ Kathy] | [ Salt] | [zman's] | [ occupation?\\nAnswer:] | [ politician]",
+            "[Question] | [:] | [ What is] | [ Eleanor] | [ Davis's] | [ occupation?\\nAnswer:] | [ cartoon] | [ist]",
+            "[Question] | [:] | [ What is] | [ Alexander] | [ Rin] | [no] | [oy] | [ Kan's] | [ occupation?\\nAnswer:] | [ mathematic] | [ian]"
           ]
         }
       },
       "hs_clean": {
         "gate_alignment": {
           "n_tokens": 3043,
-          "spearman_rho": 0.8489117810293179,
-          "pearson_r": 0.7412693409019101,
-          "auroc_top25_gate": 0.9286822772287491,
-          "top25_iou": 0.556237218813906
+          "spearman_rho": 0.878078876457614,
+          "pearson_r": 0.7465283651116899,
+          "auroc_top25_gate": 0.9422933406733379,
+          "top25_iou": 0.6037934668071654
         },
         "pregate_suppression": {
-          "n_boundary": 1656,
-          "n_carried": 1387,
-          "boundary_alpha_mean": 0.050919371245401926,
-          "boundary_alpha_median": 0.046818360686302185,
-          "carried_alpha_mean": 0.01831095183782532,
-          "carried_alpha_median": 0.018150832504034042,
-          "carried_to_boundary_ratio": 0.3596067938383826,
-          "cohens_d_boundary_minus_carried": 2.5256826987269547
+          "n_boundary": 1658,
+          "n_carried": 1385,
+          "boundary_alpha_mean": 0.05133924357350399,
+          "boundary_alpha_median": 0.04803027957677841,
+          "carried_alpha_mean": 0.0189512017589829,
+          "carried_alpha_median": 0.018763141706585884,
+          "carried_to_boundary_ratio": 0.3691367546514369,
+          "cohens_d_boundary_minus_carried": 2.7707605982923087
         },
         "chunk_lengths": {
-          "num_chunks": 1656,
-          "realized_rate": 0.5441998028261584,
-          "mean_len": 1.83756038647343,
-          "std_len": 0.9647481411342925,
+          "num_chunks": 1658,
+          "realized_rate": 0.5448570489648373,
+          "mean_len": 1.8353437876960192,
+          "std_len": 0.9687670319265497,
           "median_len": 2.0,
           "p25_len": 1.0,
           "p75_len": 3.0,
           "iqr_len": 2.0,
           "p90_len": 3.0,
-          "entropy_bits": 1.7341814705548786,
+          "entropy_bits": 1.7343243721919201,
           "histogram": {
-            "1": 790,
+            "1": 794,
             "2": 442,
-            "3": 353,
-            "4": 52,
-            "5": 16,
-            "6": 1,
+            "3": 352,
+            "4": 49,
+            "5": 17,
+            "6": 2,
             "7": 1,
             "8": 0,
             "9+": 1
@@ -1242,9 +1242,9 @@
         },
         "token_enrichment": {
           "overall": {
-            "hits": 1536,
+            "hits": 1538,
             "total": 2923,
-            "rate": 0.525487512829285,
+            "rate": 0.5261717413616148,
             "enrichment": 1.0
           },
           "punct_space": {
@@ -1257,28 +1257,28 @@
             "hits": 5,
             "total": 995,
             "rate": 0.005025125628140704,
-            "enrichment": 0.009562787897822446
+            "enrichment": 0.009550352542948814
           },
           "subword_continuation": {
             "hits": 86,
             "total": 97,
             "rate": 0.8865979381443299,
-            "enrichment": 1.6871912585910653
+            "enrichment": 1.6849972517528453
           },
           "word_initial_content": {
-            "hits": 1445,
+            "hits": 1447,
             "total": 1620,
-            "rate": 0.8919753086419753,
-            "enrichment": 1.6974243666409465
+            "rate": 0.8932098765432098,
+            "enrichment": 1.6975633739504565
           }
         },
         "concept_clustering": {
-          "num_chunks": 862,
-          "mean_tokens_per_chunk": 1.8561484918793503,
+          "num_chunks": 864,
+          "mean_tokens_per_chunk": 1.8518518518518519,
           "median_tokens_per_chunk": 2.0,
-          "within_chunk_adj_cosine": 0.6926009701034888,
-          "across_chunk_adj_cosine": 0.6467964690281335,
-          "semantic_clustering_gap": 0.045804501075355275,
+          "within_chunk_adj_cosine": 0.6925426037253245,
+          "across_chunk_adj_cosine": 0.6467452048510313,
+          "semantic_clustering_gap": 0.04579739887429324,
           "decoded_chunk_examples": [
             "[A] | [ man is] | [ sitting on a] | [ roof. he]",
             "[A] | [ lady] | [ walks to a] | [ bar] | [bell. She] | [ bends] | [ down and] | [ grabs the] | [ pole. the] | [ lady]",
@@ -1292,38 +1292,38 @@
       "hs_drop": {
         "gate_alignment": {
           "n_tokens": 3402,
-          "spearman_rho": 0.7878173165776985,
-          "pearson_r": 0.7007520905164816,
-          "auroc_top25_gate": 0.874639147524461,
-          "top25_iou": 0.4522184300341297
+          "spearman_rho": 0.8279739486335009,
+          "pearson_r": 0.7055606921696138,
+          "auroc_top25_gate": 0.8969870113837526,
+          "top25_iou": 0.4890638670166229
         },
         "pregate_suppression": {
-          "n_boundary": 2321,
-          "n_carried": 1081,
-          "boundary_alpha_mean": 0.05000174866860049,
-          "boundary_alpha_median": 0.04607156291604042,
-          "carried_alpha_mean": 0.01815550177462337,
-          "carried_alpha_median": 0.0178320724517107,
-          "carried_to_boundary_ratio": 0.3630973367542333,
-          "cohens_d_boundary_minus_carried": 2.404221838635543
+          "n_boundary": 2333,
+          "n_carried": 1069,
+          "boundary_alpha_mean": 0.051420730045660085,
+          "boundary_alpha_median": 0.047769732773303986,
+          "carried_alpha_mean": 0.018693820995054757,
+          "carried_alpha_median": 0.01839684322476387,
+          "carried_to_boundary_ratio": 0.3635463941965662,
+          "cohens_d_boundary_minus_carried": 2.416368457022835
         },
         "chunk_lengths": {
-          "num_chunks": 2321,
-          "realized_rate": 0.6822457378012934,
-          "mean_len": 1.4657475226195604,
-          "std_len": 0.7929914153184411,
+          "num_chunks": 2333,
+          "realized_rate": 0.6857730746619636,
+          "mean_len": 1.4582083154736392,
+          "std_len": 0.7908540936836701,
           "median_len": 1.0,
           "p25_len": 1.0,
           "p75_len": 2.0,
           "iqr_len": 1.0,
           "p90_len": 3.0,
-          "entropy_bits": 1.3076396152105383,
+          "entropy_bits": 1.2946948985789422,
           "histogram": {
-            "1": 1583,
-            "2": 462,
-            "3": 228,
-            "4": 35,
-            "5": 10,
+            "1": 1605,
+            "2": 454,
+            "3": 227,
+            "4": 33,
+            "5": 11,
             "6": 2,
             "7": 0,
             "8": 0,
@@ -1332,9 +1332,9 @@
         },
         "token_enrichment": {
           "overall": {
-            "hits": 2201,
+            "hits": 2213,
             "total": 3282,
-            "rate": 0.6706276660572822,
+            "rate": 0.674283973187081,
             "enrichment": 1.0
           },
           "punct_space": {
@@ -1344,31 +1344,31 @@
             "enrichment": 0.0
           },
           "stopword": {
-            "hits": 101,
+            "hits": 110,
             "total": 843,
-            "rate": 0.11981020166073547,
-            "enrichment": 0.17865383091800718
+            "rate": 0.13048635824436536,
+            "enrichment": 0.19351840386715188
           },
           "subword_continuation": {
-            "hits": 638,
+            "hits": 641,
             "total": 659,
-            "rate": 0.9681335356600911,
-            "enrichment": 1.4436230186444428
+            "rate": 0.9726858877086495,
+            "enrichment": 1.4425463549298634
           },
           "word_initial_content": {
             "hits": 1462,
             "total": 1575,
             "rate": 0.9282539682539682,
-            "enrichment": 1.3841569849202742
+            "enrichment": 1.3766513889785468
           }
         },
         "concept_clustering": {
-          "num_chunks": 1228,
-          "mean_tokens_per_chunk": 1.4641693811074918,
+          "num_chunks": 1234,
+          "mean_tokens_per_chunk": 1.4570502431118315,
           "median_tokens_per_chunk": 1.0,
-          "within_chunk_adj_cosine": 0.6765723445959259,
-          "across_chunk_adj_cosine": 0.6395896004186463,
-          "semantic_clustering_gap": 0.036982744177279536,
+          "within_chunk_adj_cosine": 0.6769817791720654,
+          "across_chunk_adj_cosine": 0.6394376783798903,
+          "semantic_clustering_gap": 0.03754410079217507,
           "decoded_chunk_examples": [
             "[A] | [man] | [ i it] | [ing] | [ ona] | [ roof] | [he]",
             "[Al] | [ady] | [ al] | [ks to a] | [ bar] | [bell. She] | [ eds] | [ d] | [wn] | [ad] | [ grabs the] | [ pole. the]",
@@ -1382,62 +1382,62 @@
       "hs_antspeak": {
         "gate_alignment": {
           "n_tokens": 13468,
-          "spearman_rho": 0.7070859683611608,
-          "pearson_r": 0.6705794626358524,
-          "auroc_top25_gate": 0.8179184416190654,
-          "top25_iou": 0.38437821171634123
+          "spearman_rho": 0.7605213262016247,
+          "pearson_r": 0.6661913313554314,
+          "auroc_top25_gate": 0.864109895698596,
+          "top25_iou": 0.46860008722197993
         },
         "pregate_suppression": {
-          "n_boundary": 8241,
-          "n_carried": 5227,
-          "boundary_alpha_mean": 0.031281966539528125,
-          "boundary_alpha_median": 0.030615726485848427,
-          "carried_alpha_mean": 0.021043586881978462,
-          "carried_alpha_median": 0.019527621567249298,
-          "carried_to_boundary_ratio": 0.6727066489054526,
-          "cohens_d_boundary_minus_carried": 2.108833342393149
+          "n_boundary": 9973,
+          "n_carried": 3495,
+          "boundary_alpha_mean": 0.03206818286920818,
+          "boundary_alpha_median": 0.031889744102954865,
+          "carried_alpha_mean": 0.019620262525005743,
+          "carried_alpha_median": 0.01920260675251484,
+          "carried_to_boundary_ratio": 0.6118295696712236,
+          "cohens_d_boundary_minus_carried": 3.0732259212276505
         },
         "chunk_lengths": {
-          "num_chunks": 8241,
-          "realized_rate": 0.6118948618948619,
-          "mean_len": 1.6342676859604417,
-          "std_len": 0.9530720932519531,
+          "num_chunks": 9973,
+          "realized_rate": 0.7404959904959905,
+          "mean_len": 1.3504462047528327,
+          "std_len": 0.6179401642267716,
           "median_len": 1.0,
           "p25_len": 1.0,
           "p75_len": 2.0,
           "iqr_len": 1.0,
-          "p90_len": 3.0,
-          "entropy_bits": 1.5646764321494697,
+          "p90_len": 2.0,
+          "entropy_bits": 1.1026637076825987,
           "histogram": {
-            "1": 4809,
-            "2": 2270,
-            "3": 744,
-            "4": 280,
-            "5": 100,
-            "6": 12,
-            "7": 21,
-            "8": 1,
-            "9+": 4
+            "1": 7116,
+            "2": 2317,
+            "3": 465,
+            "4": 56,
+            "5": 18,
+            "6": 0,
+            "7": 0,
+            "8": 0,
+            "9+": 1
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 8121,
+            "hits": 9853,
             "total": 13348,
-            "rate": 0.608405753670962,
+            "rate": 0.738163020677255,
             "enrichment": 1.0
           },
           "punct_space": {
-            "hits": 65,
+            "hits": 80,
             "total": 2767,
-            "rate": 0.023491145645103,
-            "enrichment": 0.038610985355354614
+            "rate": 0.028912179255511383,
+            "enrichment": 0.039167742687766766
           },
           "stopword": {
-            "hits": 270,
+            "hits": 1041,
             "total": 1769,
-            "rate": 0.15262860373092144,
-            "enrichment": 0.2508664699667946
+            "rate": 0.5884680610514414,
+            "enrichment": 0.7972060975250828
           },
           "subword_continuation": {
             "hits": 0,
@@ -1446,26 +1446,26 @@
             "enrichment": 0.0
           },
           "word_initial_content": {
-            "hits": 7786,
+            "hits": 8732,
             "total": 8809,
-            "rate": 0.8838687705755477,
-            "enrichment": 1.452762018180324
+            "rate": 0.9912589397207402,
+            "enrichment": 1.3428726608537949
           }
         },
         "concept_clustering": {
-          "num_chunks": 4397,
-          "mean_tokens_per_chunk": 1.6263361382760972,
+          "num_chunks": 5317,
+          "mean_tokens_per_chunk": 1.3449313522663155,
           "median_tokens_per_chunk": 1.0,
-          "within_chunk_adj_cosine": 0.7554669370232238,
-          "across_chunk_adj_cosine": 0.7879281775549161,
-          "semantic_clustering_gap": -0.032461240531692304,
+          "within_chunk_adj_cosine": 0.7318245022351505,
+          "across_chunk_adj_cosine": 0.7904073635260537,
+          "semantic_clustering_gap": -0.058582861290903177,
           "decoded_chunk_examples": [
-            "[A] | [  ] | [ M] | [ A] | [ N  ] | [ I] | [ S  ] | [ S I] | [ T] | [ T I] | [ N] | [ G  ]",
-            "[A] | [  ] | [ L] | [ A] | [ D] | [ Y  ] | [ W] | [ A] | [ L] | [ K] | [ S  ] | [ T O   A  ]",
-            "[T] | [ W] | [ O  ] | [ W] | [ O] | [ M] | [ E] | [ N   I] | [ N   A  ] | [ C] | [ H I] | [ L]",
-            "[A] | [  ] | [ B] | [ O] | [ Y   I] | [ S  ] | [ R] | [ U] | [ N] | [ N I] | [ N] | [ G  ]",
+            "[A] | [  ] | [ M] | [ A] | [ N  ] | [ I] | [ S  ] | [ S] | [ I] | [ T] | [ T] | [ I]",
+            "[A] | [  ] | [ L] | [ A] | [ D] | [ Y  ] | [ W] | [ A] | [ L] | [ K] | [ S  ] | [ T]",
+            "[T] | [ W] | [ O  ] | [ W] | [ O] | [ M] | [ E] | [ N   I] | [ N  ] | [ A  ] | [ C] | [ H]",
+            "[A] | [  ] | [ B] | [ O] | [ Y  ] | [ I] | [ S  ] | [ R] | [ U] | [ N] | [ N] | [ I]",
             "[T] | [ H] | [ E  ] | [ B] | [ O] | [ Y  ] | [ L] | [ I] | [ F] | [ T] | [ S  ] | [ H I]",
-            "[T] | [ H] | [ E  ] | [ B] | [ O] | [ Y  ] | [ L A] | [ N] | [ D] | [ S  ] | [ O] | [ N  ]"
+            "[T] | [ H] | [ E  ] | [ B] | [ O] | [ Y  ] | [ L] | [ A] | [ N] | [ D] | [ S  ] | [ O]"
           ]
         }
       }
@@ -1474,89 +1474,89 @@
       "fineweb_en": {
         "gate_alignment": {
           "n_tokens": 31547,
-          "spearman_rho": 0.8294059762126234,
-          "pearson_r": 0.7325400004623596,
-          "auroc_top25_gate": 0.9154138587514834,
-          "top25_iou": 0.5448046224659681
+          "spearman_rho": 0.7787723716906834,
+          "pearson_r": 0.683631837077995,
+          "auroc_top25_gate": 0.8971232742153243,
+          "top25_iou": 0.5228808650318595
         },
         "pregate_suppression": {
-          "n_boundary": 7677,
-          "n_carried": 23870,
-          "boundary_alpha_mean": 0.041912572275688516,
-          "boundary_alpha_median": 0.038859132677316666,
-          "carried_alpha_mean": 0.016842062397932952,
-          "carried_alpha_median": 0.015276680700480938,
-          "carried_to_boundary_ratio": 0.4018379565718573,
-          "cohens_d_boundary_minus_carried": 2.130403503761608
+          "n_boundary": 9079,
+          "n_carried": 22468,
+          "boundary_alpha_mean": 0.0449665000368624,
+          "boundary_alpha_median": 0.041608281433582306,
+          "carried_alpha_mean": 0.01797456384230407,
+          "carried_alpha_median": 0.017013568431138992,
+          "carried_to_boundary_ratio": 0.39973233023626425,
+          "cohens_d_boundary_minus_carried": 2.1534065840553276
         },
         "chunk_lengths": {
-          "num_chunks": 7677,
-          "realized_rate": 0.24335119028750754,
-          "mean_len": 4.109287482089358,
-          "std_len": 5.125687527821797,
+          "num_chunks": 9079,
+          "realized_rate": 0.28779281706659904,
+          "mean_len": 3.474721885670228,
+          "std_len": 3.693988362804611,
           "median_len": 2.0,
           "p25_len": 1.0,
-          "p75_len": 5.0,
-          "iqr_len": 4.0,
-          "p90_len": 10.0,
-          "entropy_bits": 2.6237708957507477,
+          "p75_len": 4.0,
+          "iqr_len": 3.0,
+          "p90_len": 8.0,
+          "entropy_bits": 2.6308064872458496,
           "histogram": {
-            "1": 3117,
-            "2": 1090,
-            "3": 759,
-            "4": 539,
-            "5": 412,
-            "6": 320,
-            "7": 252,
-            "8": 199,
-            "9+": 989
+            "1": 3625,
+            "2": 1432,
+            "3": 1109,
+            "4": 701,
+            "5": 544,
+            "6": 366,
+            "7": 277,
+            "8": 231,
+            "9+": 794
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 7477,
+            "hits": 8879,
             "total": 31347,
-            "rate": 0.23852362267521612,
+            "rate": 0.28324879573802914,
             "enrichment": 1.0
           },
           "punct_space": {
-            "hits": 0,
+            "hits": 6,
             "total": 4314,
-            "rate": 0.0,
-            "enrichment": 0.0
+            "rate": 0.0013908205841446453,
+            "enrichment": 0.004910243591753824
           },
           "stopword": {
-            "hits": 96,
+            "hits": 104,
             "total": 7925,
-            "rate": 0.012113564668769715,
-            "enrichment": 0.05078559738824719
+            "rate": 0.013123028391167193,
+            "enrichment": 0.04633039429867305
           },
           "subword_continuation": {
-            "hits": 2343,
+            "hits": 2447,
             "total": 4553,
-            "rate": 0.5146057544476169,
-            "enrichment": 2.157462429406105
+            "rate": 0.5374478365912585,
+            "enrichment": 1.8974408529818878
           },
           "word_initial_content": {
-            "hits": 5038,
+            "hits": 6322,
             "total": 14555,
-            "rate": 0.34613534867743045,
-            "enrichment": 1.4511575197260147
+            "rate": 0.43435245620061835,
+            "enrichment": 1.5334662061629445
           }
         },
         "concept_clustering": {
-          "num_chunks": 2352,
-          "mean_tokens_per_chunk": 4.286989795918367,
+          "num_chunks": 2827,
+          "mean_tokens_per_chunk": 3.5666784577290414,
           "median_tokens_per_chunk": 2.0,
-          "within_chunk_adj_cosine": 0.6812763196224538,
-          "across_chunk_adj_cosine": 0.6451816477428575,
-          "semantic_clustering_gap": 0.03609467187959636,
+          "within_chunk_adj_cosine": 0.6824733325975404,
+          "across_chunk_adj_cosine": 0.6478641304446009,
+          "semantic_clustering_gap": 0.0346092021529395,
           "decoded_chunk_examples": [
-            "[The] | [ Independent] | [ Jane\\nFor all the] | [ love,] | [ romance and] | [ scandal in] | [ Jane] | [ Aust] | [en\u2019s books, what they are really about is] | [ freedom and] | [ independence. Independence of thought and the] | [ freedom to choose.\\nElizabeth\u2019s refusal of Mr.]",
-            "[Taking] | [ Play Seriously\\nBy] | [ RO] | [BIN] | [ MAR] | [ANT] | [Z H] | [EN] | [IG\\n] | [Published: February 17, 2008\\nOn a] | [ dr] | [izzly Tuesday night in late January, 200 people came out to hear a]",
-            "[How do you get] | [ HIV?\\nH] | [IV can be passed on when] | [ infected] | [ bodily] | [ fluid, such as] | [ blood or] | [ semen, is passed into an un] | [inf] | [ected person.] | [ Semen is the liquid which is released from a man's] | [ penis during]",
-            "[CT] | [Com] | [ms sends on average 2 million] | [ emails monthly on] | [ behalf of over 125 different] | [ charities and not for] | [ profits.\\nTake the complexity of] | [ technology and stir in the complexity of the legal system and what do you get?] | [ Software] | [ licenses! If you've ever attempted to read one you know how true this is, but you have to know a little about] | [ software] | [ licensing even if you can't]",
-            "[Hold the] | [ salt:] | [ UCLA engineers develop] | [ revolutionary new] | [ des] | [al] | [ination] | [ membrane\\nProcess uses] | [ atmospheric] | [ pressure] | [ plasma to create] | [ filtering ']",
+            "[The] | [ Independent] | [ Jane\\nFor all the] | [ love,] | [ romance and] | [ scandal in] | [ Jane] | [ Aust] | [en\u2019s] | [ books, what they are really about is] | [ freedom and] | [ independence.]",
+            "[Taking] | [ Play Seriously\\nBy] | [ RO] | [BIN] | [ MAR] | [ANT] | [Z H] | [EN] | [IG\\n] | [Published: February 17, 2008\\nOn a] | [ dr] | [izzly]",
+            "[How do you get] | [ HIV?\\nH] | [IV can be passed on when] | [ infected] | [ bodily] | [ fluid, such as] | [ blood or] | [ semen, is passed into an un] | [inf] | [ected person.] | [ Semen is the] | [ liquid which is released from a]",
+            "[CT] | [Com] | [ms sends on average 2 million] | [ emails monthly on behalf of over 125 different] | [ charities and not for] | [ profits.\\nTake the complexity of] | [ technology and] | [ stir in the complexity of the] | [ legal system and what do you get?] | [ Software] | [ licenses! If you've ever attempted to read one you know how true this is, but you have to know a little about] | [ software]",
+            "[Hold the] | [ salt:] | [ UCLA] | [ engineers develop] | [ revolutionary new] | [ des] | [al] | [ination] | [ membrane\\nProcess uses] | [ atmospheric] | [ pressure] | [ plasma to create]",
             "[Not Just for] | [ Kids\\nThe] | [ Hunt for] | [ Falling] | [ Leaves...\\n] | [Nature's] | [ Color on the] | [ Ground\\nby] | [ Mary] | [ Catherine] | [ Ball\\nBeing a] | [ reporter, I am always looking for an]"
           ]
         }
@@ -1564,89 +1564,89 @@
       "chinese_zh": {
         "gate_alignment": {
           "n_tokens": 30924,
-          "spearman_rho": 0.772624854133641,
-          "pearson_r": 0.6376024567885616,
-          "auroc_top25_gate": 0.8541018968212966,
-          "top25_iou": 0.43445588644586697
+          "spearman_rho": 0.7077266376890846,
+          "pearson_r": 0.5912802100560434,
+          "auroc_top25_gate": 0.8320040514411964,
+          "top25_iou": 0.42612064194798005
         },
         "pregate_suppression": {
-          "n_boundary": 13130,
-          "n_carried": 17794,
-          "boundary_alpha_mean": 0.043503060615398076,
-          "boundary_alpha_median": 0.03996712528169155,
-          "carried_alpha_mean": 0.018304793819734034,
-          "carried_alpha_median": 0.01687903981655836,
-          "carried_to_boundary_ratio": 0.420770252961351,
-          "cohens_d_boundary_minus_carried": 1.7462476674580922
+          "n_boundary": 10900,
+          "n_carried": 20024,
+          "boundary_alpha_mean": 0.04671556928895687,
+          "boundary_alpha_median": 0.043124355375766754,
+          "carried_alpha_mean": 0.019533776730236485,
+          "carried_alpha_median": 0.01821050327271223,
+          "carried_to_boundary_ratio": 0.41814275256737776,
+          "cohens_d_boundary_minus_carried": 1.8398676042084934
         },
         "chunk_lengths": {
-          "num_chunks": 13130,
-          "realized_rate": 0.42458931574181863,
-          "mean_len": 2.355217060167555,
-          "std_len": 2.3109934236309257,
-          "median_len": 1.0,
+          "num_chunks": 10900,
+          "realized_rate": 0.35247704048635364,
+          "mean_len": 2.8370642201834864,
+          "std_len": 2.812727072261319,
+          "median_len": 2.0,
           "p25_len": 1.0,
-          "p75_len": 3.0,
-          "iqr_len": 2.0,
-          "p90_len": 5.0,
-          "entropy_bits": 2.1773143041531235,
+          "p75_len": 4.0,
+          "iqr_len": 3.0,
+          "p90_len": 6.0,
+          "entropy_bits": 2.460740272293482,
           "histogram": {
-            "1": 6813,
-            "2": 2472,
-            "3": 1397,
-            "4": 878,
-            "5": 523,
-            "6": 360,
-            "7": 215,
-            "8": 131,
-            "9+": 341
+            "1": 4812,
+            "2": 1948,
+            "3": 1322,
+            "4": 923,
+            "5": 537,
+            "6": 400,
+            "7": 289,
+            "8": 171,
+            "9+": 498
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 12930,
+            "hits": 10700,
             "total": 30724,
-            "rate": 0.420843640151022,
+            "rate": 0.3482619450592371,
             "enrichment": 1.0
           },
           "punct_space": {
-            "hits": 168,
+            "hits": 171,
             "total": 6012,
-            "rate": 0.027944111776447105,
-            "enrichment": 0.06640022352819497
+            "rate": 0.02844311377245509,
+            "enrichment": 0.08167161005092619
           },
           "stopword": {
-            "hits": 26,
+            "hits": 27,
             "total": 114,
-            "rate": 0.22807017543859648,
-            "enrichment": 0.5419356589462829
+            "rate": 0.23684210526315788,
+            "enrichment": 0.6800688637481554
           },
           "subword_continuation": {
-            "hits": 12260,
+            "hits": 10021,
             "total": 23975,
-            "rate": 0.5113660062565172,
-            "enrichment": 1.2150973840854782
+            "rate": 0.41797705943691343,
+            "enrichment": 1.200180109732685
           },
           "word_initial_content": {
-            "hits": 476,
+            "hits": 481,
             "total": 623,
-            "rate": 0.7640449438202247,
-            "enrichment": 1.8155078773343065
+            "rate": 0.7720706260032103,
+            "enrichment": 2.2169250386282835
           }
         },
         "concept_clustering": {
-          "num_chunks": 4182,
-          "mean_tokens_per_chunk": 2.4079387852702054,
-          "median_tokens_per_chunk": 1.0,
-          "within_chunk_adj_cosine": 0.657104840446466,
-          "across_chunk_adj_cosine": 0.6332978160202416,
-          "semantic_clustering_gap": 0.0238070244262244,
+          "num_chunks": 3498,
+          "mean_tokens_per_chunk": 2.878787878787879,
+          "median_tokens_per_chunk": 2.0,
+          "within_chunk_adj_cosine": 0.652769029498717,
+          "across_chunk_adj_cosine": 0.6365686314322605,
+          "semantic_clustering_gap": 0.016200398066456456,
           "decoded_chunk_examples": [
             "[\u96d6\u7136\u4f5c\u70ba] | [\u7cfe] | [\u7d1b] | [\u722d] | [\u9b25\u7684\u76f8\u95dc] | [\u7523] | [\u54c1\uff0c\u65e9\u5df2] | [\u505c] | [\u7523\uff0c\u4f46\u662f\uff0c\u201c] | [\u59b9\uff08M\uff09\u201d\u3001\u201c] | [\u54e5\u201d\uff08G\uff09\u4e4b\u9593\u4ecd\u7136\u8ab0\u4e5f\u4e0d\u9858\u4f5c\u51fa\u8b93] | [\u6b65\uff0c\u201c]",
-            "[\u5de5\u4f5c] | [\u4e0d\u987a] | [\u5fc3\u65f6\uff0c\u5f88\u591a\u4eba\u5c31\u60f3\u201c] | [\u88f8] | [\u8f9e\u201d\uff0c] | [\u6f47\u6d12] | [\u8d70\u4e00\u56de\u3002\u4f46\u6709\u6ca1\u6709\u8ba1\u7b97\u4e00\u4e0b\u201c] | [\u6f47\u6d12\u201d] | [\u7684\u6210\u672c\u5462\uff1f\u6628\u5929\uff0c] | [\u8bb0\u8005\u8bf7] | [\u519c\u4e1a\u94f6\u884c\u3001] | [\u4e2d\u4fe1]",
+            "[\u5de5\u4f5c] | [\u4e0d\u987a] | [\u5fc3\u65f6\uff0c\u5f88\u591a\u4eba\u5c31\u60f3\u201c] | [\u88f8] | [\u8f9e\u201d\uff0c] | [\u6f47\u6d12\u8d70\u4e00\u56de\u3002\u4f46\u6709\u6ca1\u6709\u8ba1\u7b97\u4e00\u4e0b\u201c] | [\u6f47\u6d12\u201d] | [\u7684\u6210\u672c\u5462\uff1f\u6628\u5929\uff0c] | [\u8bb0\u8005\u8bf7] | [\u519c\u4e1a\u94f6\u884c\u3001] | [\u4e2d\u4fe1] | [\u94f6\u884c\u3001]",
             "[\u767b\u5f55\uff08\u6216] | [\u6ce8\u518c\uff09\uff0c\u68c0\u67e5\u4e86\u6211\u4eec\u521a\u521a\u63a8\u51fa\u4e86\u65b0\u7684\u529f\u80fd\uff01\\n\u76ee\u524d\u53d1\u73b0\uff08\u7b2c] | [\u540d\u5355\uff09\uff1a\\n\u53ea\u63d0\u4f9b\u7ed9] | [\u6ce8\u518c\u7528\u6237\u3002\\n\u8fd9\u4e2a] | [\u7ad9\u70b9\u88ab\u8bbe\u8ba1\u4e3b\u8981\u4f5c\u4e3a\u63d0\u793a\u7cfb\u7edf\u4f9b] | [\u5408\u683c\u7684] | [\u533b\u5e08\u548c\u5176\u4ed6] | [\u533b\u7597] | [\u4e13\u5bb6\u4f7f\u7528\u3002 \u901a\u8fc7\u4f7f\u7528\u8fd9\u4e2a] | [\u7ad9\u70b9\u60a8\u4e86\u89e3\u5e76\u4e14\u63a5\u53d7] | [Di] | [agnosis]",
-            "[- \u7ea6] | [\u70ae] | [\u5e94\u7528] | [\u906d] | [\u82f9\u679c] | [\u5546\u5e97] | [\u4e0b\u67b6\\n- ] | [\u5927\u5b66\u751f] | [\u73a9] | [\u7f51\u6e38] | [\u9a97] | [\u5973\u53cb50\u4e07\\n- ]",
-            "[\u5728] | [\u8fc5\u901f] | [\u53d1\u5c55\u7684\u6570\u5b57] | [\u65f6\u4ee3\uff0c\u4eba\u4eec] | [\u521b\u9020] | [\u8d22\u5bcc\u548c] | [\u79ef\u7d2f] | [\u8d22\u5bcc\u7684\u65f6\u95f4\u6bd4] | [\u7535\u5b50] | [\u65f6\u4ee3\u5927\u5927\u7f29\u77ed\uff0c\u8fd9\u662f\u4e00\u4e2a\u4ea7\u751f] | [\u5947\u8ff9\u7684\u65f6\u4ee3\uff0c\u4e00\u4e2a\u72ec\u7279\u7684\u65b0] | [\u804c\u4f4d\u5f80\u5f80\u610f\u5473\u7740]",
+            "[- \u7ea6] | [\u70ae] | [\u5e94\u7528\u906d] | [\u82f9\u679c] | [\u5546\u5e97] | [\u4e0b\u67b6\\n- ] | [\u5927\u5b66\u751f\u73a9] | [\u7f51\u6e38] | [\u9a97] | [\u5973\u53cb50\u4e07\\n- ] | [\u6b66\u6c49:\u522b\u53ea\u987e] | [\u8e6d4G\u5fd8\u8bb0]",
+            "[\u5728\u8fc5\u901f\u53d1\u5c55\u7684\u6570\u5b57] | [\u65f6\u4ee3\uff0c\u4eba\u4eec\u521b\u9020] | [\u8d22\u5bcc\u548c\u79ef\u7d2f] | [\u8d22\u5bcc\u7684\u65f6\u95f4\u6bd4] | [\u7535\u5b50] | [\u65f6\u4ee3\u5927\u5927\u7f29\u77ed\uff0c\u8fd9\u662f\u4e00\u4e2a\u4ea7\u751f] | [\u5947\u8ff9\u7684\u65f6\u4ee3\uff0c\u4e00\u4e2a\u72ec\u7279\u7684\u65b0] | [\u804c\u4f4d\u5f80\u5f80\u610f\u5473\u7740] | [\u6eda\u6eda] | [\u8d22\u6e90\u3002] | [\u9ad8\u8003\u5373\u5c06\u5f00\u59cb\uff0c\u5e7f\u5927] | [\u8003\u751f\u5373\u5c06\u9762\u4e34\u7684\u95ee\u9898\u5c31\u662f]",
             "[\u7701] | [\u4f53\u80b2\u573a\u91cd\u65b0] | [\u94fa\u8bbe] | [\u8db3\u7403\u573a] | [\u8349] | [\u76ae\u3002\\n\u65b0] | [\u8349] | [\u76ae] | [\u8010] | [\u65f1] | [\u8010\u5bd2\u3002\\n\u7ecf\u8fc7\u8fd110\u5e74\u7684] | [\u98ce\u5439]"
           ]
         }
@@ -1654,49 +1654,49 @@
       "python_code": {
         "gate_alignment": {
           "n_tokens": 15367,
-          "spearman_rho": 0.7907660236467617,
-          "pearson_r": 0.7390180937302139,
-          "auroc_top25_gate": 0.9363804214408393,
-          "top25_iou": 0.5833505048423655
+          "spearman_rho": 0.7002791288262573,
+          "pearson_r": 0.696474243079245,
+          "auroc_top25_gate": 0.8725996746497053,
+          "top25_iou": 0.4578907435508346
         },
         "pregate_suppression": {
-          "n_boundary": 796,
-          "n_carried": 14571,
-          "boundary_alpha_mean": 0.13004251095892197,
-          "boundary_alpha_median": 0.08210127055644989,
-          "carried_alpha_mean": 0.016935680224948492,
-          "carried_alpha_median": 0.015276663936674595,
-          "carried_to_boundary_ratio": 0.13023187648459172,
-          "cohens_d_boundary_minus_carried": 1.2254590512290398
+          "n_boundary": 1074,
+          "n_carried": 14293,
+          "boundary_alpha_mean": 0.12985668691253252,
+          "boundary_alpha_median": 0.055634183809161186,
+          "carried_alpha_mean": 0.018606437430192843,
+          "carried_alpha_median": 0.017148949205875397,
+          "carried_to_boundary_ratio": 0.1432843996915274,
+          "cohens_d_boundary_minus_carried": 1.0194074817171057
         },
         "chunk_lengths": {
-          "num_chunks": 796,
-          "realized_rate": 0.05179931021019067,
-          "mean_len": 19.305276381909547,
-          "std_len": 28.49955518120639,
-          "median_len": 7.0,
+          "num_chunks": 1074,
+          "realized_rate": 0.06989002407756882,
+          "mean_len": 14.308193668528864,
+          "std_len": 22.088593159397345,
+          "median_len": 6.0,
           "p25_len": 1.0,
-          "p75_len": 23.0,
-          "iqr_len": 22.0,
-          "p90_len": 61.0,
-          "entropy_bits": 2.022075956543407,
+          "p75_len": 15.0,
+          "iqr_len": 14.0,
+          "p90_len": 45.0,
+          "entropy_bits": 2.413472185609173,
           "histogram": {
-            "1": 290,
-            "2": 14,
-            "3": 13,
-            "4": 15,
-            "5": 22,
-            "6": 33,
-            "7": 29,
-            "8": 25,
-            "9+": 355
+            "1": 353,
+            "2": 36,
+            "3": 29,
+            "4": 47,
+            "5": 45,
+            "6": 60,
+            "7": 54,
+            "8": 52,
+            "9+": 398
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 596,
+            "hits": 874,
             "total": 15167,
-            "rate": 0.03929583965187578,
+            "rate": 0.0576251071405024,
             "enrichment": 1.0
           },
           "punct_space": {
@@ -1706,126 +1706,126 @@
             "enrichment": 0.0
           },
           "stopword": {
-            "hits": 4,
+            "hits": 7,
             "total": 1866,
-            "rate": 0.0021436227224008574,
-            "enrichment": 0.05455088226619766
+            "rate": 0.0037513397642015005,
+            "enrichment": 0.0650990505762519
           },
           "subword_continuation": {
-            "hits": 251,
+            "hits": 369,
             "total": 3357,
-            "rate": 0.07476913911230265,
-            "enrichment": 1.9027240485172725
+            "rate": 0.10991957104557641,
+            "enrichment": 1.9074944325494938
           },
           "word_initial_content": {
-            "hits": 341,
+            "hits": 498,
             "total": 3947,
-            "rate": 0.08639473017481632,
-            "enrichment": 2.198571933827918
+            "rate": 0.12617177603242968,
+            "enrichment": 2.1895278341920608
           }
         },
         "concept_clustering": {
-          "num_chunks": 235,
-          "mean_tokens_per_chunk": 21.65531914893617,
-          "median_tokens_per_chunk": 8.0,
-          "within_chunk_adj_cosine": 0.7054979344380948,
-          "across_chunk_adj_cosine": 0.5984354594297576,
-          "semantic_clustering_gap": 0.10706247500833721,
+          "num_chunks": 338,
+          "mean_tokens_per_chunk": 15.05621301775148,
+          "median_tokens_per_chunk": 7.0,
+          "within_chunk_adj_cosine": 0.7065436735739835,
+          "across_chunk_adj_cosine": 0.6190321841379152,
+          "semantic_clustering_gap": 0.08751148943606835,
           "decoded_chunk_examples": [
-            "[#] | [ Write a python function to remove first and last occurrence of a given character from the string.\\ndef remove_O] | [cc(s,ch): \r\\n    for i in range(len(s)): \r\\n        if (s[i] == ch): \r\\n            s = s[0 : i] + s[i + 1:] \r\\n            break\r\\n    for i in range(len(s) - 1,-1,-1):  \r\\n        if (s[i] == ch): \r\\n            s = s[0 : i] + s[i + 1:] \r\\n            break\r\\n    return s ]",
-            "[#] | [ Write a function to sort a given matrix in ascending order according to the sum of its rows.\\ndef sort_matrix(M):\r\\n    result = sorted(M, key=sum)\r\\n    return result]",
+            "[#] | [ Write a python function to remove first and last occurrence of a given] | [ character from the string.\\ndef remove_O] | [cc(s,ch): \r\\n    for i in range(len(s)): \r\\n        if (s[i] ==] | [ ch): \r\\n            s = s[0 : i] + s[i + 1:] \r\\n            break\r\\n    for i in range(len(s) - 1,-1,-1):  \r\\n        if (s[i] == ch): \r\\n            s = s[0 : i] + s[i + 1:] \r\\n            break\r\\n    return s ]",
+            "[#] | [ Write a function to sort a given] | [ matrix in ascending order according to the sum of its rows.\\ndef sort] | [_matrix(M):\r\\n    result = sorted(M, key=sum)\r\\n    return result]",
             "[#] | [ Write a function to count the most common] | [ words in a] | [ dictionary.\\nfrom collections import Counter\r\\ndef count_common(words):\r\\n  word_counts = Counter(words)\r\\n  top_four = word_counts.most_common(4)\r\\n  return (top_four)\r\\n]",
-            "[#] | [ Write a python function to find the volume of a] | [ triangular] | [ prism.\\ndef find_V] | [olume(l,b,h) : \r\\n    return ((l * b * h) / 2) ]",
-            "[#] | [ Write a function to split a string at lowercase] | [ letters.\\nimport re\r\\ndef split_lowerstring(text):\r\\n return (re.findall('[a-z][^a-z]*', text))]",
-            "[#] | [ Write a function to find sequences of lowercase] | [ letters joined with an underscore.\\nimport re\r\\ndef text_lowercase_] | [underscore(text):\r\\n        patterns = '^[a-z]+_[a-z]+$'\r\\n        if re.search(patterns,  text):\r\\n                return 'Found a match!'\r\\n        else:\r\\n                return('Not matched!')]"
+            "[#] | [ Write a python function to find the] | [ volume of a] | [ triangular] | [ prism.\\ndef find_V] | [olume(l,b,h) : \r\\n    return ((l * b * h) / 2) ]",
+            "[#] | [ Write a function to split a string at] | [ lowercase] | [ letters.\\nimport re\r\\ndef split_lowerstring(text):\r\\n return (re.findall('[a-z][^a-z]*', text))]",
+            "[#] | [ Write a function to find sequences of] | [ lowercase] | [ letters joined with an] | [ underscore.\\nimport re\r\\ndef text] | [_lowercase_] | [underscore(text):\r\\n        patterns = '^[a-z]+_[a-z]+$'\r\\n        if re.search(patterns,  text):\r\\n                return 'Found a match!'\r\\n        else:\r\\n                return('Not matched!')]"
           ]
         }
       },
       "math_gsm8k": {
         "gate_alignment": {
           "n_tokens": 28940,
-          "spearman_rho": 0.7359884551357768,
-          "pearson_r": 0.6331527201394005,
-          "auroc_top25_gate": 0.9251525393831689,
-          "top25_iou": 0.6189304094875812
+          "spearman_rho": 0.6475061970839395,
+          "pearson_r": 0.6256987370165698,
+          "auroc_top25_gate": 0.8971356604160169,
+          "top25_iou": 0.5902846466644687
         },
         "pregate_suppression": {
-          "n_boundary": 3139,
-          "n_carried": 25801,
-          "boundary_alpha_mean": 0.04554281261514881,
-          "boundary_alpha_median": 0.0411665141582489,
-          "carried_alpha_mean": 0.01707871828227802,
-          "carried_alpha_median": 0.015750965103507042,
-          "carried_to_boundary_ratio": 0.37500359116154286,
-          "cohens_d_boundary_minus_carried": 2.1754752499039243
+          "n_boundary": 4181,
+          "n_carried": 24759,
+          "boundary_alpha_mean": 0.05973792838231638,
+          "boundary_alpha_median": 0.04275008663535118,
+          "carried_alpha_mean": 0.01858506595424059,
+          "carried_alpha_median": 0.017913982272148132,
+          "carried_to_boundary_ratio": 0.31110998418455604,
+          "cohens_d_boundary_minus_carried": 1.1162647844927582
         },
         "chunk_lengths": {
-          "num_chunks": 3139,
-          "realized_rate": 0.10846579129232896,
-          "mean_len": 9.219496654985663,
-          "std_len": 14.569228864030054,
-          "median_len": 4.0,
+          "num_chunks": 4181,
+          "realized_rate": 0.1444713199723566,
+          "mean_len": 6.921789045682851,
+          "std_len": 9.827980218382127,
+          "median_len": 3.0,
           "p25_len": 1.0,
-          "p75_len": 10.0,
-          "iqr_len": 9.0,
-          "p90_len": 25.0,
-          "entropy_bits": 2.639095146501729,
+          "p75_len": 8.0,
+          "iqr_len": 7.0,
+          "p90_len": 18.0,
+          "entropy_bits": 2.783590349163846,
           "histogram": {
-            "1": 982,
-            "2": 330,
-            "3": 187,
-            "4": 190,
-            "5": 151,
-            "6": 143,
-            "7": 139,
-            "8": 96,
-            "9+": 921
+            "1": 1248,
+            "2": 529,
+            "3": 339,
+            "4": 291,
+            "5": 256,
+            "6": 209,
+            "7": 195,
+            "8": 142,
+            "9+": 972
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 2939,
+            "hits": 3981,
             "total": 28740,
-            "rate": 0.10226165622825331,
+            "rate": 0.138517745302714,
             "enrichment": 1.0
           },
           "punct_space": {
-            "hits": 200,
+            "hits": 203,
             "total": 7495,
-            "rate": 0.0266844563042028,
-            "enrichment": 0.26094293099108146
+            "rate": 0.027084723148765845,
+            "enrichment": 0.19553251527142185
           },
           "stopword": {
-            "hits": 11,
+            "hits": 13,
             "total": 4418,
-            "rate": 0.002489814395654142,
-            "enrichment": 0.02434748748931611
+            "rate": 0.0029425079221367134,
+            "enrichment": 0.021242822828989986
           },
           "subword_continuation": {
-            "hits": 529,
+            "hits": 578,
             "total": 7947,
-            "rate": 0.0665659997483327,
-            "enrichment": 0.6509380172735902
+            "rate": 0.0727318484962879,
+            "enrichment": 0.5250724254667959
           },
           "word_initial_content": {
-            "hits": 2199,
+            "hits": 3187,
             "total": 8880,
-            "rate": 0.24763513513513513,
-            "enrichment": 2.421583458245588
+            "rate": 0.3588963963963964,
+            "enrichment": 2.590977752432161
           }
         },
         "concept_clustering": {
-          "num_chunks": 977,
-          "mean_tokens_per_chunk": 9.555783009211874,
-          "median_tokens_per_chunk": 4.0,
-          "within_chunk_adj_cosine": 0.7295569659227789,
-          "across_chunk_adj_cosine": 0.6196323576722975,
-          "semantic_clustering_gap": 0.10992460825048134,
+          "num_chunks": 1281,
+          "mean_tokens_per_chunk": 7.288056206088993,
+          "median_tokens_per_chunk": 3.0,
+          "within_chunk_adj_cosine": 0.7316610451665152,
+          "across_chunk_adj_cosine": 0.6324457359441304,
+          "semantic_clustering_gap": 0.09921530922238475,
           "decoded_chunk_examples": [
-            "[Question] | [:] | [ Janet\u2019s] | [ ducks lay 16] | [ eggs per day. She eats three for] | [ breakfast every morning and b] | [akes] | [ muff] | [ins for her friends every day with four. She sells the remainder at the] | [ farmers'] | [ market daily for $2 per] | [ fresh]",
-            "[Question] | [: A] | [ robe takes 2] | [ bolts of blue] | [ fiber and half that much white] | [ fiber.  How many] | [ bolts in total does it take?\\nSolution: It takes 2/2=<<2/2=1>>1] | [ bolt of white] | [ fiber\\nSo the total amount of] | [ fabric is 2+1=<<2+1=3>>3] | [ bolts of] | [ fabric\\n#### 3]",
-            "[Question] | [:] | [ Josh decides to try flipping a house.  He buys a house for $80,000 and then puts in $50,000 in] | [ repairs.  This increased the value of the house by 150%.  How much] | [ profit did he make?\\nSolution: The cost of the house and] | [ repairs came out to 80,000+50,000=$<<80000+50000=130000>>130,000\\nHe increased the value of the house by 80,000*1.5=<<80000*1.5=120000>>120,000]",
-            "[Question] | [: James decides to run 3 s] | [prints 3 times a week.  He runs 60 meters each] | [ sprint.  How many total] | [ meters does he run a week?\\nSolution: He s] | [prints 3*3=<<3*3=9>>9 times\\nSo he runs 9*60=<<9*60=540>>540 meters\\n#### 540]",
+            "[Question] | [:] | [ Janet\u2019s] | [ ducks lay 16] | [ eggs per day. She eats three for] | [ breakfast every] | [ morning and b] | [akes] | [ muff] | [ins for her] | [ friends every day with four. She sells the remainder at the] | [ farmers']",
+            "[Question] | [: A] | [ robe takes 2] | [ bolts of] | [ blue] | [ fiber and half that much] | [ white] | [ fiber.  How many] | [ bolts in total does it take?\\nSolution: It takes 2/2=<<2/2=1>>1] | [ bolt of] | [ white] | [ fiber\\nSo the total amount of]",
+            "[Question] | [:] | [ Josh decides to try flipping a] | [ house.  He buys a] | [ house for $80,000 and then puts in $50,000 in] | [ repairs.  This increased the value of the] | [ house by 150%.  How much] | [ profit did he make?\\nSolution: The cost of the] | [ house and] | [ repairs came out to 80,000+50,000=$<<80000+50000=130000>>130,000\\nHe increased the value of the] | [ house by 80,000*1.5=<<80000*1.5=120000>>120,000]",
+            "[Question] | [: James decides to run 3 s] | [prints 3 times a week.  He runs 60] | [ meters each] | [ sprint.  How many total] | [ meters does he run a week?\\nSolution: He s] | [prints 3*3=<<3*3=9>>9 times\\nSo he runs 9*60=<<9*60=540>>540 meters\\n#### 540]",
             "[Question] | [: Every day, W] | [endi] | [ feeds each of her] | [ chickens three] | [ cups of mixed] | [ chicken] | [ feed, containing] | [ seeds,] | [ meal] | [worms and] | [ vegetables to help keep them]",
             "[Question] | [:] | [ Kyl] | [ar went to the] | [ store to buy] | [ glasses for his new] | [ apartment. One] | [ glass costs $5, but every second] | [ glass costs only 60% of the price.] | [ Kyl] | [ar wants to buy 16] | [ glasses. How much does he need to pay for them?\\nSolution: The]"
           ]
@@ -1834,151 +1834,151 @@
       "popqa": {
         "gate_alignment": {
           "n_tokens": 4538,
-          "spearman_rho": 0.7846049729538256,
-          "pearson_r": 0.638007011970669,
-          "auroc_top25_gate": 0.8115417725484511,
-          "top25_iou": 0.2993703491700057
+          "spearman_rho": 0.7038183353806293,
+          "pearson_r": 0.6673578194912503,
+          "auroc_top25_gate": 0.8233799925176154,
+          "top25_iou": 0.5033112582781457
         },
         "pregate_suppression": {
-          "n_boundary": 2010,
-          "n_carried": 2528,
-          "boundary_alpha_mean": 0.06296797257139167,
-          "boundary_alpha_median": 0.0675855502486229,
-          "carried_alpha_mean": 0.01989438418738096,
-          "carried_alpha_median": 0.019623614847660065,
-          "carried_to_boundary_ratio": 0.3159444932870461,
-          "cohens_d_boundary_minus_carried": 2.204862936429814
+          "n_boundary": 2259,
+          "n_carried": 2279,
+          "boundary_alpha_mean": 0.09742893506997505,
+          "boundary_alpha_median": 0.06165824085474014,
+          "carried_alpha_mean": 0.02052151413161198,
+          "carried_alpha_median": 0.0189488735049963,
+          "carried_to_boundary_ratio": 0.21063059056196287,
+          "cohens_d_boundary_minus_carried": 1.4565218117193697
         },
         "chunk_lengths": {
-          "num_chunks": 2010,
-          "realized_rate": 0.44292639929484356,
-          "mean_len": 2.2577114427860696,
-          "std_len": 2.096728732912606,
+          "num_chunks": 2259,
+          "realized_rate": 0.49779638607315996,
+          "mean_len": 2.0088534749889333,
+          "std_len": 1.476662624215449,
           "median_len": 1.0,
           "p25_len": 1.0,
           "p75_len": 3.0,
           "iqr_len": 2.0,
-          "p90_len": 7.0,
-          "entropy_bits": 1.7901581959672972,
+          "p90_len": 5.0,
+          "entropy_bits": 1.8099566189410974,
           "histogram": {
-            "1": 1294,
-            "2": 105,
-            "3": 264,
-            "4": 31,
-            "5": 60,
-            "6": 25,
-            "7": 185,
-            "8": 42,
-            "9+": 4
+            "1": 1302,
+            "2": 342,
+            "3": 284,
+            "4": 22,
+            "5": 243,
+            "6": 65,
+            "7": 1,
+            "8": 0,
+            "9+": 0
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 1710,
+            "hits": 1959,
             "total": 4238,
-            "rate": 0.4034922133081642,
+            "rate": 0.46224634261444075,
             "enrichment": 1.0
           },
           "popqa_boilerplate": {
-            "hits": 673,
+            "hits": 907,
             "total": 3074,
-            "rate": 0.21893298633702016,
-            "enrichment": 0.5425953193545564
+            "rate": 0.2950553025374105,
+            "enrichment": 0.638307489613857
           },
           "popqa_entity": {
-            "hits": 1037,
+            "hits": 1052,
             "total": 1164,
-            "rate": 0.8908934707903781,
-            "enrichment": 2.2079570346255104
+            "rate": 0.9037800687285223,
+            "enrichment": 1.955191389112546
           },
           "punct_space": {
             "hits": 300,
             "total": 1238,
             "rate": 0.24232633279483037,
-            "enrichment": 0.6005725136751411
+            "enrichment": 0.5242363442493574
           },
           "stopword": {
-            "hits": 33,
+            "hits": 34,
             "total": 350,
-            "rate": 0.09428571428571429,
-            "enrichment": 0.23367418546365917
+            "rate": 0.09714285714285714,
+            "enrichment": 0.21015386859184715
           },
           "subword_continuation": {
-            "hits": 456,
+            "hits": 455,
             "total": 1062,
-            "rate": 0.4293785310734463,
-            "enrichment": 1.0641556811048336
+            "rate": 0.4284369114877589,
+            "enrichment": 0.926858412907158
           },
           "word_initial_content": {
-            "hits": 921,
+            "hits": 1170,
             "total": 1588,
-            "rate": 0.5799748110831234,
-            "enrichment": 1.437387865128817
+            "rate": 0.7367758186397985,
+            "enrichment": 1.593902970594929
           }
         },
         "concept_clustering": {
-          "num_chunks": 426,
-          "mean_tokens_per_chunk": 2.276995305164319,
+          "num_chunks": 482,
+          "mean_tokens_per_chunk": 2.012448132780083,
           "median_tokens_per_chunk": 1.0,
-          "within_chunk_adj_cosine": 0.6091627949739203,
-          "across_chunk_adj_cosine": 0.5740136942152161,
-          "semantic_clustering_gap": 0.035149100758704255,
+          "within_chunk_adj_cosine": 0.6137708187347553,
+          "across_chunk_adj_cosine": 0.5730800080384935,
+          "semantic_clustering_gap": 0.04069081069626179,
           "decoded_chunk_examples": [
             "[Question] | [: What is] | [ George] | [ Rank] | [in's] | [ occupation?\\nAnswer:] | [ politician]",
-            "[Question] | [: What is John May] | [ne's] | [ occupation?\\nAnswer:] | [ journalist]",
-            "[Question] | [: What is] | [ Henry] | [ Fe] | [ilden's occupation?\\nAnswer:] | [ politician]",
-            "[Question] | [: What is] | [ Kathy] | [ Salt] | [zman's occupation?\\nAnswer:] | [ politician]",
-            "[Question] | [: What is] | [ Eleanor] | [ Davis's occupation?\\nAnswer:] | [ cartoon] | [ist]",
-            "[Question] | [: What is] | [ Alexander] | [ Rin] | [no] | [oy] | [ Kan's occupation?\\nAnswer:] | [ mathematic] | [ian]"
+            "[Question] | [: What is] | [ John May] | [ne's] | [ occupation?\\nAnswer:] | [ journalist]",
+            "[Question] | [: What is] | [ Henry] | [ Fe] | [ilden's] | [ occupation?\\nAnswer:] | [ politician]",
+            "[Question] | [: What is] | [ Kathy] | [ Salt] | [zman's] | [ occupation?\\nAnswer:] | [ politician]",
+            "[Question] | [: What is] | [ Eleanor] | [ Davis's] | [ occupation?\\nAnswer:] | [ cartoon] | [ist]",
+            "[Question] | [: What is] | [ Alexander] | [ Rin] | [no] | [oy] | [ Kan's] | [ occupation?\\nAnswer:] | [ mathematic] | [ian]"
           ]
         }
       },
       "hs_clean": {
         "gate_alignment": {
           "n_tokens": 3043,
-          "spearman_rho": 0.829353896236478,
-          "pearson_r": 0.728557913242786,
-          "auroc_top25_gate": 0.9069611229285698,
-          "top25_iou": 0.5099206349206349
+          "spearman_rho": 0.7841149681690709,
+          "pearson_r": 0.6869729620782605,
+          "auroc_top25_gate": 0.8964774312133694,
+          "top25_iou": 0.5189620758483033
         },
         "pregate_suppression": {
-          "n_boundary": 825,
-          "n_carried": 2218,
-          "boundary_alpha_mean": 0.03968625530826323,
-          "boundary_alpha_median": 0.03690351918339729,
-          "carried_alpha_mean": 0.017168289268804197,
-          "carried_alpha_median": 0.015601618681102991,
-          "carried_to_boundary_ratio": 0.4326003835698129,
-          "cohens_d_boundary_minus_carried": 2.5847668417692105
+          "n_boundary": 1026,
+          "n_carried": 2017,
+          "boundary_alpha_mean": 0.043790640676172624,
+          "boundary_alpha_median": 0.04206408932805061,
+          "carried_alpha_mean": 0.01823040560565715,
+          "carried_alpha_median": 0.01740572229027748,
+          "carried_to_boundary_ratio": 0.416308264144139,
+          "cohens_d_boundary_minus_carried": 2.441173513628089
         },
         "chunk_lengths": {
-          "num_chunks": 825,
-          "realized_rate": 0.2711140322050608,
-          "mean_len": 3.6884848484848485,
-          "std_len": 3.095439579310889,
+          "num_chunks": 1026,
+          "realized_rate": 0.3371672691422938,
+          "mean_len": 2.96588693957115,
+          "std_len": 2.231662559749941,
           "median_len": 3.0,
           "p25_len": 1.0,
-          "p75_len": 5.0,
-          "iqr_len": 4.0,
-          "p90_len": 8.0,
-          "entropy_bits": 2.837881686333047,
+          "p75_len": 4.0,
+          "iqr_len": 3.0,
+          "p90_len": 6.0,
+          "entropy_bits": 2.5979380232053306,
           "histogram": {
-            "1": 250,
-            "2": 98,
-            "3": 150,
-            "4": 93,
-            "5": 66,
-            "6": 50,
-            "7": 24,
-            "8": 33,
-            "9+": 61
+            "1": 341,
+            "2": 141,
+            "3": 243,
+            "4": 120,
+            "5": 68,
+            "6": 44,
+            "7": 26,
+            "8": 19,
+            "9+": 24
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 705,
+            "hits": 906,
             "total": 2923,
-            "rate": 0.24119055764625386,
+            "rate": 0.30995552514539854,
             "enrichment": 1.0
           },
           "punct_space": {
@@ -1991,84 +1991,84 @@
             "hits": 5,
             "total": 995,
             "rate": 0.005025125628140704,
-            "enrichment": 0.020834669802915286
+            "enrichment": 0.016212408621473818
           },
           "subword_continuation": {
-            "hits": 81,
+            "hits": 80,
             "total": 97,
-            "rate": 0.8350515463917526,
-            "enrichment": 3.4622066242597063
+            "rate": 0.8247422680412371,
+            "enrichment": 2.6608406727202385
           },
           "word_initial_content": {
-            "hits": 619,
+            "hits": 821,
             "total": 1620,
-            "rate": 0.38209876543209875,
-            "enrichment": 1.5842194203659923
+            "rate": 0.5067901234567901,
+            "enrichment": 1.63504142479492
           }
         },
         "concept_clustering": {
-          "num_chunks": 427,
-          "mean_tokens_per_chunk": 3.747072599531616,
+          "num_chunks": 539,
+          "mean_tokens_per_chunk": 2.968460111317254,
           "median_tokens_per_chunk": 3.0,
-          "within_chunk_adj_cosine": 0.6765058213385983,
-          "across_chunk_adj_cosine": 0.643916721186362,
-          "semantic_clustering_gap": 0.03258910015223626,
+          "within_chunk_adj_cosine": 0.6788230050183152,
+          "across_chunk_adj_cosine": 0.6460553934699611,
+          "semantic_clustering_gap": 0.03276761154835406,
           "decoded_chunk_examples": [
-            "[A man is] | [ sitting on a] | [ roof. he]",
-            "[A] | [ lady] | [ walks to a] | [ bar] | [bell. She bends down and] | [ grabs the] | [ pole. the lady]",
-            "[Two] | [ women in a child are shown in a] | [ canoe while a man pulls the] | [ canoe while standing in the] | [ water, with other individuals visible in the background. the child and a different man]",
-            "[A] | [ boy is running down a] | [ track. the boy]",
-            "[The boy] | [ lifts his body above the height of a] | [ pole. The boy lands on his back on to a red] | [ mat. the boy]",
-            "[The boy] | [ lands on his back on to a red] | [ mat. The boy gets up from the] | [ mat. the boy]"
+            "[A] | [ man is] | [ sitting on a] | [ roof. he]",
+            "[A] | [ lady] | [ walks to a] | [ bar] | [bell. She bends down and grabs the] | [ pole. the] | [ lady]",
+            "[Two] | [ women in a] | [ child are shown in a] | [ canoe while a] | [ man pulls the] | [ canoe while standing in the] | [ water, with other individuals visible in the background. the child and a different] | [ man]",
+            "[A] | [ boy is running down a] | [ track. the] | [ boy]",
+            "[The] | [ boy] | [ lifts his] | [ body above the height of a] | [ pole. The boy] | [ lands on his back on to a red] | [ mat. the boy]",
+            "[The] | [ boy] | [ lands on his back on to a red] | [ mat. The boy gets up from the] | [ mat. the boy]"
           ]
         }
       },
       "hs_drop": {
         "gate_alignment": {
           "n_tokens": 3402,
-          "spearman_rho": 0.8255207393687639,
-          "pearson_r": 0.7483918094055723,
-          "auroc_top25_gate": 0.8989742047196072,
-          "top25_iou": 0.5035335689045937
+          "spearman_rho": 0.7937052403845197,
+          "pearson_r": 0.7143660208137971,
+          "auroc_top25_gate": 0.8843848706136301,
+          "top25_iou": 0.4774305555555556
         },
         "pregate_suppression": {
-          "n_boundary": 1406,
-          "n_carried": 1996,
-          "boundary_alpha_mean": 0.04108051874490712,
-          "boundary_alpha_median": 0.03881370648741722,
-          "carried_alpha_mean": 0.018493186532685866,
-          "carried_alpha_median": 0.01657050009816885,
-          "carried_to_boundary_ratio": 0.450169255347549,
-          "cohens_d_boundary_minus_carried": 2.281056941690252
+          "n_boundary": 1657,
+          "n_carried": 1745,
+          "boundary_alpha_mean": 0.04409766647353202,
+          "boundary_alpha_median": 0.04213322699069977,
+          "carried_alpha_mean": 0.019243211273562943,
+          "carried_alpha_median": 0.018130235373973846,
+          "carried_to_boundary_ratio": 0.4363770877788502,
+          "cohens_d_boundary_minus_carried": 2.383358784539125
         },
         "chunk_lengths": {
-          "num_chunks": 1406,
-          "realized_rate": 0.4132863021751911,
-          "mean_len": 2.4196301564722615,
-          "std_len": 1.977544313861737,
-          "median_len": 2.0,
+          "num_chunks": 1657,
+          "realized_rate": 0.487066431510876,
+          "mean_len": 2.053108026554013,
+          "std_len": 1.482003588758505,
+          "median_len": 1.0,
           "p25_len": 1.0,
           "p75_len": 3.0,
           "iqr_len": 2.0,
-          "p90_len": 5.0,
-          "entropy_bits": 2.2978111286016443,
+          "p90_len": 4.0,
+          "entropy_bits": 2.0287057112724636,
           "histogram": {
-            "1": 663,
-            "2": 248,
-            "3": 192,
-            "4": 129,
-            "5": 68,
-            "6": 42,
-            "7": 16,
-            "8": 22,
-            "9+": 26
+            "1": 852,
+            "2": 325,
+            "3": 250,
+            "4": 116,
+            "5": 55,
+            "6": 33,
+            "7": 11,
+            "8": 8,
+            "9+": 7
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 1286,
+            "hits": 1537,
             "total": 3282,
-            "rate": 0.3918342474101158,
+            "rate": 0.4683120048750762,
             "enrichment": 1.0
           },
           "punct_space": {
@@ -2078,87 +2078,87 @@
             "enrichment": 0.0
           },
           "stopword": {
-            "hits": 47,
+            "hits": 65,
             "total": 843,
-            "rate": 0.05575326215895611,
-            "enrichment": 0.1422878743434634
+            "rate": 0.0771055753262159,
+            "enrichment": 0.16464573729384552
           },
           "subword_continuation": {
-            "hits": 544,
+            "hits": 591,
             "total": 659,
-            "rate": 0.8254931714719271,
-            "enrichment": 2.106740737768946
+            "rate": 0.8968133535660091,
+            "enrichment": 1.9149911687727013
           },
           "word_initial_content": {
-            "hits": 695,
+            "hits": 881,
             "total": 1575,
-            "rate": 0.44126984126984126,
-            "enrichment": 1.126164556024587
+            "rate": 0.5593650793650794,
+            "enrichment": 1.1944282306286211
           }
         },
         "concept_clustering": {
-          "num_chunks": 751,
-          "mean_tokens_per_chunk": 2.394141145139814,
-          "median_tokens_per_chunk": 2.0,
-          "within_chunk_adj_cosine": 0.662212657922774,
-          "across_chunk_adj_cosine": 0.635796038517959,
-          "semantic_clustering_gap": 0.02641661940481499,
+          "num_chunks": 890,
+          "mean_tokens_per_chunk": 2.020224719101124,
+          "median_tokens_per_chunk": 1.0,
+          "within_chunk_adj_cosine": 0.6642422353774966,
+          "across_chunk_adj_cosine": 0.6378061228023603,
+          "semantic_clustering_gap": 0.02643611257513634,
           "decoded_chunk_examples": [
             "[A] | [man i it] | [ing ona] | [ roof] | [he]",
-            "[Al] | [ady] | [ al] | [ks to a] | [ bar] | [bell. She] | [ eds d] | [wn] | [ad] | [ grabs the] | [ pole. the l] | [dy]",
-            "[Two] | [ women in  child are shown n a] | [ canoe while a man] | [ puls the an] | [oe while stand] | [in in the] | [ wat] | [r, with the indiviuals] | [ vi] | [ible in the background. he childand a] | [ dif] | [feent man]",
-            "[A] | [boy is rn] | [ning don a] | [ track. the boy]",
-            "[The boy] | [ lft] | [sh] | [is o] | [dy above th hei] | [ht of] | [ ap] | [ole. e bo] | [ lands onhis bck on] | [oa red ma. the boy]",
-            "[The boy] | [ lands onhis bck on to a red] | [ mat. The boy gets up from the] | [ mat. e] | [ bo]"
+            "[Al] | [ady] | [ al] | [ks to a] | [ bar] | [bell. She] | [ eds d] | [wn] | [ad grabs the] | [ pole. the l] | [dy]",
+            "[Two] | [ women in ] | [ child are shown n a] | [ canoe while a] | [ man] | [ puls the an] | [oe while stand] | [in in the] | [ wat] | [r, with the] | [ indiv] | [i]",
+            "[A] | [boy is] | [ rn] | [ning don a] | [ track. the] | [ boy]",
+            "[The] | [ boy] | [ l] | [ft] | [sh] | [is] | [ o] | [dy above th] | [ hei] | [ht of] | [ ap] | [ole. e]",
+            "[The] | [ boy] | [ lands on] | [his] | [ b] | [ck on to a red] | [ mat. The boy gets up from the] | [ mat. e] | [ bo]"
           ]
         }
       },
       "hs_antspeak": {
         "gate_alignment": {
           "n_tokens": 13468,
-          "spearman_rho": 0.7269886616794269,
-          "pearson_r": 0.6665112035153056,
-          "auroc_top25_gate": 0.8141664201955263,
-          "top25_iou": 0.3541122059119244
+          "spearman_rho": 0.670214334324947,
+          "pearson_r": 0.5727323130003948,
+          "auroc_top25_gate": 0.7874414994943675,
+          "top25_iou": 0.30523255813953487
         },
         "pregate_suppression": {
-          "n_boundary": 254,
-          "n_carried": 13214,
-          "boundary_alpha_mean": 0.02998755167524411,
-          "boundary_alpha_median": 0.030724985525012016,
-          "carried_alpha_mean": 0.016341871740058262,
-          "carried_alpha_median": 0.01670873910188675,
-          "carried_to_boundary_ratio": 0.5449551839721918,
-          "cohens_d_boundary_minus_carried": 3.3352176938091826
+          "n_boundary": 246,
+          "n_carried": 13222,
+          "boundary_alpha_mean": 0.032787778157347104,
+          "boundary_alpha_median": 0.03169391304254532,
+          "carried_alpha_mean": 0.01685482163776477,
+          "carried_alpha_median": 0.016650361940264702,
+          "carried_to_boundary_ratio": 0.5140580601978952,
+          "cohens_d_boundary_minus_carried": 2.658612786689197
         },
         "chunk_lengths": {
-          "num_chunks": 254,
-          "realized_rate": 0.01885951885951886,
-          "mean_len": 53.023622047244096,
-          "std_len": 59.61080657814087,
-          "median_len": 6.0,
+          "num_chunks": 246,
+          "realized_rate": 0.018265518265518265,
+          "mean_len": 54.7479674796748,
+          "std_len": 58.62968995866642,
+          "median_len": 26.0,
           "p25_len": 1.0,
-          "p75_len": 106.75,
-          "iqr_len": 105.75,
-          "p90_len": 149.40000000000003,
-          "entropy_bits": 1.6878436870339597,
+          "p75_len": 108.5,
+          "iqr_len": 107.5,
+          "p90_len": 147.5,
+          "entropy_bits": 1.4805213691694872,
           "histogram": {
-            "1": 92,
-            "2": 21,
-            "3": 9,
-            "4": 2,
-            "5": 3,
+            "1": 87,
+            "2": 8,
+            "3": 10,
+            "4": 4,
+            "5": 0,
             "6": 0,
-            "7": 2,
+            "7": 1,
             "8": 0,
-            "9+": 125
+            "9+": 136
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 134,
+            "hits": 126,
             "total": 13348,
-            "rate": 0.010038957147138148,
+            "rate": 0.009439616421935871,
             "enrichment": 1.0
           },
           "punct_space": {
@@ -2180,24 +2180,24 @@
             "enrichment": 0.0
           },
           "word_initial_content": {
-            "hits": 134,
+            "hits": 126,
             "total": 8809,
-            "rate": 0.015211715291179475,
+            "rate": 0.014303553184243388,
             "enrichment": 1.515268475422863
           }
         },
         "concept_clustering": {
-          "num_chunks": 136,
-          "mean_tokens_per_chunk": 52.580882352941174,
-          "median_tokens_per_chunk": 6.0,
-          "within_chunk_adj_cosine": 0.7754933384598278,
-          "across_chunk_adj_cosine": 0.7578190084960725,
-          "semantic_clustering_gap": 0.017674329963755286,
+          "num_chunks": 130,
+          "mean_tokens_per_chunk": 55.00769230769231,
+          "median_tokens_per_chunk": 25.5,
+          "within_chunk_adj_cosine": 0.7753961753970859,
+          "across_chunk_adj_cosine": 0.7593859127073577,
+          "semantic_clustering_gap": 0.016010262689728272,
           "decoded_chunk_examples": [
             "[A   M A N   I S   S I T T I N G   O N   A   R O O F .   H E]",
-            "[A   L A D Y   W A L K S   T O   A   B A R B E L L .   S H E   B E N D S   D O W N   A N D   G R A B S   T H E   P O L E .   T H E   L A D Y]",
+            "[A   L A D Y   W A L K S   T O   A   B A R B E L L .   S H E   B E N D S   D O] | [ W N   A N D   G R A B S   T H E   P O L E .   T H E   L A D Y]",
             "[T] | [ W] | [ O   W O M E N   I N   A   C H I L D   A R E   S H O W N   I N   A   C A N O E   W H I L E   A   M A N   P U L L S   T H E   C A N O E   W H I L E   S T A N D I N G   I N   T H E   W A T E R ,   W I T H   O T H E R   I N D I V I D U A L S   V I S I B L E   I N   T H E   B A C K G R O U N D .   T H E   C H I L D   A]",
-            "[A   B O Y   I S   R U N N I N G   D O W N   A   T R A C K .   T H E   B O Y]",
+            "[A   B O] | [ Y   I S   R U N N I N G   D O] | [ W N   A   T R A C K .   T H E   B O Y]",
             "[T] | [ H] | [ E   B O Y   L I F T S   H I S   B O D Y   A B O V E   T H E   H E I G H T   O F   A   P O L E .   T H E   B O Y   L A N D S   O N   H I S   B A C K   O N   T O   A   R E D   M A T .   T H E   B O Y]",
             "[T] | [ H] | [ E   B O Y   L A N D S   O N   H I S   B A C K   O N   T O   A   R E D   M A T .   T H E   B O Y   G E T S   U P   F R O M   T H E   M A T .   T H E   B O Y]"
           ]
@@ -2208,88 +2208,88 @@
       "fineweb_en": {
         "gate_alignment": {
           "n_tokens": 31547,
-          "spearman_rho": 0.8299068487149478,
-          "pearson_r": 0.7251290971631261,
-          "auroc_top25_gate": 0.9203425986094156,
-          "top25_iou": 0.5628653522243139
+          "spearman_rho": 0.8103105934666276,
+          "pearson_r": 0.715551340438571,
+          "auroc_top25_gate": 0.9147266396300835,
+          "top25_iou": 0.5445021051600901
         },
         "pregate_suppression": {
-          "n_boundary": 8873,
-          "n_carried": 22674,
-          "boundary_alpha_mean": 0.04610996618871119,
-          "boundary_alpha_median": 0.04208070784807205,
-          "carried_alpha_mean": 0.017632752515270793,
-          "carried_alpha_median": 0.016570263542234898,
-          "carried_to_boundary_ratio": 0.38240653751742953,
-          "cohens_d_boundary_minus_carried": 2.0122981016840225
+          "n_boundary": 8892,
+          "n_carried": 22655,
+          "boundary_alpha_mean": 0.045788322440907865,
+          "boundary_alpha_median": 0.04214640334248543,
+          "carried_alpha_mean": 0.017477345042081958,
+          "carried_alpha_median": 0.01652446575462818,
+          "carried_to_boundary_ratio": 0.38169874130325154,
+          "cohens_d_boundary_minus_carried": 2.053308418369033
         },
         "chunk_lengths": {
-          "num_chunks": 8873,
-          "realized_rate": 0.2812628776111833,
-          "mean_len": 3.5553927645666628,
-          "std_len": 4.0532217290987,
+          "num_chunks": 8892,
+          "realized_rate": 0.2818651535803721,
+          "mean_len": 3.547795771479982,
+          "std_len": 3.807246901572943,
           "median_len": 2.0,
           "p25_len": 1.0,
-          "p75_len": 4.0,
-          "iqr_len": 3.0,
+          "p75_len": 5.0,
+          "iqr_len": 4.0,
           "p90_len": 8.0,
-          "entropy_bits": 2.5803986923814577,
+          "entropy_bits": 2.6307112396109975,
           "histogram": {
-            "1": 3749,
-            "2": 1370,
-            "3": 931,
-            "4": 640,
-            "5": 485,
-            "6": 356,
-            "7": 252,
-            "8": 230,
-            "9+": 860
+            "1": 3593,
+            "2": 1361,
+            "3": 1016,
+            "4": 686,
+            "5": 519,
+            "6": 371,
+            "7": 271,
+            "8": 241,
+            "9+": 834
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 8673,
+            "hits": 8692,
             "total": 31347,
-            "rate": 0.27667719398985546,
+            "rate": 0.27728331259769673,
             "enrichment": 1.0
           },
           "punct_space": {
             "hits": 3,
             "total": 4314,
             "rate": 0.0006954102920723226,
-            "enrichment": 0.002513435538520823
+            "enrichment": 0.002507941374320191
           },
           "stopword": {
-            "hits": 109,
+            "hits": 112,
             "total": 7925,
-            "rate": 0.013753943217665616,
-            "enrichment": 0.049711156237076455
+            "rate": 0.014132492113564668,
+            "enrichment": 0.05096769791577447
           },
           "subword_continuation": {
-            "hits": 2513,
+            "hits": 2406,
             "total": 4553,
-            "rate": 0.5519437733362618,
-            "enrichment": 1.9949015868525077
+            "rate": 0.5284427849769383,
+            "enrichment": 1.9057864680938894
           },
           "word_initial_content": {
-            "hits": 6048,
+            "hits": 6171,
             "total": 14555,
-            "rate": 0.41552731020267947,
-            "enrichment": 1.5018487942953298
+            "rate": 0.4239780144280316,
+            "enrichment": 1.5290426620197317
           }
         },
         "concept_clustering": {
-          "num_chunks": 2765,
-          "mean_tokens_per_chunk": 3.646654611211573,
+          "num_chunks": 2793,
+          "mean_tokens_per_chunk": 3.6100966702470463,
           "median_tokens_per_chunk": 2.0,
-          "within_chunk_adj_cosine": 0.6830918483882042,
-          "across_chunk_adj_cosine": 0.6457818180421951,
-          "semantic_clustering_gap": 0.037310030346009104,
+          "within_chunk_adj_cosine": 0.6823420848007555,
+          "across_chunk_adj_cosine": 0.6477835454557265,
+          "semantic_clustering_gap": 0.03455853934502906,
           "decoded_chunk_examples": [
             "[The] | [ Independent] | [ Jane\\nFor all the] | [ love,] | [ romance and] | [ scandal in] | [ Jane] | [ Aust] | [en\u2019s] | [ books, what they are really about is] | [ freedom and] | [ independence.]",
-            "[Taking] | [ Play Seriously\\nBy] | [ RO] | [BIN] | [ MAR] | [ANT] | [Z] | [ H] | [EN] | [IG\\n] | [Published:] | [ February 17, 2008\\nOn a]",
-            "[How do you get] | [ HIV?\\nH] | [IV can be passed on when] | [ infected] | [ bodily] | [ fluid, such as] | [ blood or] | [ semen, is passed into an] | [ un] | [inf] | [ected person.] | [ Semen is the]",
-            "[CT] | [Com] | [ms sends on average 2 million] | [ emails] | [ monthly on behalf of over 125 different] | [ charities and not for] | [ profits.\\nTake the complexity of] | [ technology and stir in the complexity of the legal system and what do you get?] | [ Software] | [ licenses! If you've ever attempted to read one you know how true this is, but you have to know a little about] | [ software] | [ licensing even if you can't]",
+            "[Taking] | [ Play] | [ Seriously\\nBy] | [ RO] | [BIN] | [ MAR] | [ANT] | [Z] | [ H] | [EN] | [IG\\nPublished: February 17, 2008\\nOn a] | [ dr]",
+            "[How do you get] | [ HIV?\\nH] | [IV can be passed on when] | [ infected] | [ bodily] | [ fluid, such as] | [ blood or] | [ semen, is passed into an un] | [inf] | [ected person.] | [ Semen is the] | [ liquid which is released from a]",
+            "[CT] | [Com] | [ms sends on average 2 million] | [ emails] | [ monthly on behalf of over 125 different] | [ charities and not for] | [ profits.\\nTake the] | [ complexity of] | [ technology and stir in the complexity of the] | [ legal system and what do you get?] | [ Software] | [ licenses! If you've ever attempted to read one you know how true this is, but you have to know a little about]",
             "[Hold the] | [ salt:] | [ UCLA] | [ engineers develop] | [ revolutionary new] | [ des] | [al] | [ination] | [ membrane\\nProcess uses] | [ atmospheric] | [ pressure] | [ plasma to create]",
             "[Not Just for] | [ Kids\\nThe] | [ Hunt for] | [ Falling] | [ Leaves...\\n] | [Nature's] | [ Color on the] | [ Ground\\nby] | [ Mary] | [ Catherine] | [ Ball\\nBeing a] | [ reporter, I am always looking for an]"
           ]
@@ -2298,89 +2298,89 @@
       "chinese_zh": {
         "gate_alignment": {
           "n_tokens": 30924,
-          "spearman_rho": 0.7882041045383434,
-          "pearson_r": 0.6556382411771838,
-          "auroc_top25_gate": 0.8648806737955108,
-          "top25_iou": 0.4451817926909057
+          "spearman_rho": 0.7733589861041636,
+          "pearson_r": 0.6509989795358733,
+          "auroc_top25_gate": 0.8620964443043704,
+          "top25_iou": 0.4453168816601234
         },
         "pregate_suppression": {
-          "n_boundary": 9861,
-          "n_carried": 21063,
-          "boundary_alpha_mean": 0.04868405447998367,
-          "boundary_alpha_median": 0.04506117105484009,
-          "carried_alpha_mean": 0.021309667872267193,
-          "carried_alpha_median": 0.019647374749183655,
-          "carried_to_boundary_ratio": 0.4377134998283393,
-          "cohens_d_boundary_minus_carried": 1.7941713604589578
+          "n_boundary": 9772,
+          "n_carried": 21152,
+          "boundary_alpha_mean": 0.04901650501138748,
+          "boundary_alpha_median": 0.04533417895436287,
+          "carried_alpha_mean": 0.02115770919065649,
+          "carried_alpha_median": 0.019613892771303654,
+          "carried_to_boundary_ratio": 0.43164458962835367,
+          "cohens_d_boundary_minus_carried": 1.8343371333352345
         },
         "chunk_lengths": {
-          "num_chunks": 9861,
-          "realized_rate": 0.31887854093907647,
-          "mean_len": 3.1359902646790387,
-          "std_len": 3.26891362285869,
+          "num_chunks": 9772,
+          "realized_rate": 0.31600051739749063,
+          "mean_len": 3.164551780597626,
+          "std_len": 3.2305876802531484,
           "median_len": 2.0,
           "p25_len": 1.0,
           "p75_len": 4.0,
           "iqr_len": 3.0,
           "p90_len": 7.0,
-          "entropy_bits": 2.559098317506938,
+          "entropy_bits": 2.5827334009090874,
           "histogram": {
-            "1": 4105,
-            "2": 1719,
-            "3": 1185,
-            "4": 826,
-            "5": 514,
-            "6": 381,
-            "7": 300,
-            "8": 211,
-            "9+": 620
+            "1": 4006,
+            "2": 1637,
+            "3": 1214,
+            "4": 854,
+            "5": 540,
+            "6": 390,
+            "7": 298,
+            "8": 212,
+            "9+": 621
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 9661,
+            "hits": 9572,
             "total": 30724,
-            "rate": 0.3144447337586252,
+            "rate": 0.3115479755240203,
             "enrichment": 1.0
           },
           "punct_space": {
-            "hits": 168,
+            "hits": 162,
             "total": 6012,
-            "rate": 0.027944111776447105,
-            "enrichment": 0.08886811822995143
+            "rate": 0.02694610778443114,
+            "enrichment": 0.08649103798253889
           },
           "stopword": {
-            "hits": 33,
+            "hits": 31,
             "total": 114,
-            "rate": 0.2894736842105263,
-            "enrichment": 0.9205868412880872
+            "rate": 0.2719298245614035,
+            "enrichment": 0.8728345100109237
           },
           "subword_continuation": {
-            "hits": 8927,
+            "hits": 8855,
             "total": 23975,
-            "rate": 0.3723461939520334,
-            "enrichment": 1.1841387499205334
+            "rate": 0.36934306569343067,
+            "enrichment": 1.1855094390268455
           },
           "word_initial_content": {
-            "hits": 533,
+            "hits": 524,
             "total": 623,
-            "rate": 0.85553772070626,
-            "enrichment": 2.720788834590532
+            "rate": 0.841091492776886,
+            "enrichment": 2.699717407446411
           }
         },
         "concept_clustering": {
-          "num_chunks": 3166,
-          "mean_tokens_per_chunk": 3.180669614655717,
+          "num_chunks": 3120,
+          "mean_tokens_per_chunk": 3.2275641025641026,
           "median_tokens_per_chunk": 2.0,
-          "within_chunk_adj_cosine": 0.6529284816964822,
-          "across_chunk_adj_cosine": 0.6347954446446273,
-          "semantic_clustering_gap": 0.018133037051854872,
+          "within_chunk_adj_cosine": 0.6514331454253025,
+          "across_chunk_adj_cosine": 0.6376028735268646,
+          "semantic_clustering_gap": 0.013830271898437885,
           "decoded_chunk_examples": [
-            "[\u96d6\u7136\u4f5c\u70ba] | [\u7cfe] | [\u7d1b] | [\u722d] | [\u9b25\u7684\u76f8\u95dc] | [\u7523] | [\u54c1\uff0c\u65e9\u5df2\u505c] | [\u7523\uff0c\u4f46\u662f\uff0c\u201c] | [\u59b9\uff08M\uff09\u201d\u3001\u201c\u54e5\u201d\uff08G\uff09\u4e4b\u9593\u4ecd\u7136\u8ab0\u4e5f\u4e0d\u9858\u4f5c\u51fa\u8b93\u6b65\uff0c\u201c] | [\u54e5\u54e5\u201d\u6b65\u6b65] | [\u7dca] | [\u903c\uff0c\u8017]",
+            "[\u96d6\u7136\u4f5c\u70ba] | [\u7cfe] | [\u7d1b] | [\u722d] | [\u9b25\u7684\u76f8\u95dc] | [\u7523] | [\u54c1\uff0c\u65e9\u5df2\u505c] | [\u7523\uff0c\u4f46\u662f\uff0c\u201c] | [\u59b9\uff08M\uff09\u201d\u3001\u201c\u54e5\u201d\uff08G\uff09\u4e4b\u9593\u4ecd\u7136\u8ab0\u4e5f\u4e0d\u9858\u4f5c\u51fa\u8b93] | [\u6b65\uff0c\u201c] | [\u54e5\u54e5\u201d\u6b65\u6b65\u7dca\u903c\uff0c\u8017] | [\u8cc7\u6578\u5343\u842c\u5143\uff0c\u5728\u5168]",
             "[\u5de5\u4f5c] | [\u4e0d\u987a] | [\u5fc3\u65f6\uff0c\u5f88\u591a\u4eba\u5c31\u60f3\u201c] | [\u88f8] | [\u8f9e\u201d\uff0c] | [\u6f47\u6d12\u8d70\u4e00\u56de\u3002\u4f46\u6709\u6ca1\u6709\u8ba1\u7b97\u4e00\u4e0b\u201c] | [\u6f47\u6d12\u201d\u7684\u6210\u672c\u5462\uff1f\u6628\u5929\uff0c] | [\u8bb0\u8005\u8bf7] | [\u519c\u4e1a\u94f6\u884c\u3001] | [\u4e2d\u4fe1] | [\u94f6\u884c\u3001] | [\u5149\u5927]",
-            "[\u767b\u5f55\uff08\u6216] | [\u6ce8\u518c\uff09\uff0c\u68c0\u67e5\u4e86\u6211\u4eec\u521a\u521a\u63a8\u51fa\u4e86\u65b0\u7684\u529f\u80fd\uff01\\n\u76ee\u524d\u53d1\u73b0\uff08\u7b2c] | [\u540d\u5355\uff09\uff1a\\n\u53ea\u63d0\u4f9b\u7ed9] | [\u6ce8\u518c\u7528\u6237\u3002\\n\u8fd9\u4e2a] | [\u7ad9\u70b9\u88ab\u8bbe\u8ba1\u4e3b\u8981\u4f5c\u4e3a\u63d0\u793a\u7cfb\u7edf\u4f9b] | [\u5408\u683c\u7684] | [\u533b\u5e08\u548c\u5176\u4ed6] | [\u533b\u7597] | [\u4e13\u5bb6\u4f7f\u7528\u3002 \u901a\u8fc7\u4f7f\u7528\u8fd9\u4e2a] | [\u7ad9\u70b9\u60a8\u4e86\u89e3\u5e76\u4e14\u63a5\u53d7] | [Di] | [agnosis]",
-            "[- \u7ea6] | [\u70ae] | [\u5e94\u7528] | [\u906d] | [\u82f9\u679c] | [\u5546\u5e97] | [\u4e0b\u67b6\\n- ] | [\u5927\u5b66\u751f\u73a9] | [\u7f51\u6e38] | [\u9a97] | [\u5973\u53cb50\u4e07\\n- ] | [\u6b66\u6c49:\u522b\u53ea\u987e]",
-            "[\u5728\u8fc5\u901f\u53d1\u5c55\u7684] | [\u6570\u5b57\u65f6\u4ee3\uff0c\u4eba\u4eec\u521b\u9020] | [\u8d22\u5bcc\u548c\u79ef\u7d2f] | [\u8d22\u5bcc\u7684\u65f6\u95f4\u6bd4] | [\u7535\u5b50\u65f6\u4ee3\u5927\u5927\u7f29\u77ed\uff0c\u8fd9\u662f\u4e00\u4e2a\u4ea7\u751f] | [\u5947\u8ff9\u7684\u65f6\u4ee3\uff0c\u4e00\u4e2a\u72ec\u7279\u7684\u65b0] | [\u804c\u4f4d\u5f80\u5f80\u610f\u5473\u7740] | [\u6eda\u6eda] | [\u8d22\u6e90\u3002] | [\u9ad8\u8003\u5373\u5c06\u5f00\u59cb\uff0c\u5e7f\u5927] | [\u8003\u751f\u5373\u5c06\u9762\u4e34\u7684\u95ee\u9898\u5c31\u662f] | [\u62a5\u8003\u3001\u9009]",
+            "[\u767b\u5f55\uff08\u6216] | [\u6ce8\u518c\uff09\uff0c\u68c0\u67e5\u4e86\u6211\u4eec\u521a\u521a\u63a8\u51fa\u4e86\u65b0\u7684\u529f\u80fd\uff01\\n\u76ee\u524d\u53d1\u73b0\uff08\u7b2c] | [\u540d\u5355\uff09\uff1a\\n\u53ea\u63d0\u4f9b\u7ed9] | [\u6ce8\u518c\u7528\u6237\u3002\\n\u8fd9\u4e2a] | [\u7ad9\u70b9\u88ab\u8bbe\u8ba1\u4e3b\u8981\u4f5c\u4e3a\u63d0\u793a\u7cfb\u7edf\u4f9b\u5408\u683c\u7684] | [\u533b\u5e08\u548c\u5176\u4ed6] | [\u533b\u7597] | [\u4e13\u5bb6\u4f7f\u7528\u3002 \u901a\u8fc7\u4f7f\u7528\u8fd9\u4e2a] | [\u7ad9\u70b9\u60a8\u4e86\u89e3\u5e76\u4e14\u63a5\u53d7] | [Di] | [agnosis] | [Pro.com\u4e0d\u4f1a\u4f7f\u7528\u4f5c\u4e3a\u4e00\u4e2a]",
+            "[- \u7ea6] | [\u70ae\u5e94\u7528\u906d] | [\u82f9\u679c] | [\u5546\u5e97] | [\u4e0b\u67b6\\n- ] | [\u5927\u5b66\u751f\u73a9] | [\u7f51\u6e38] | [\u9a97] | [\u5973\u53cb50\u4e07\\n- ] | [\u6b66\u6c49:\u522b\u53ea\u987e] | [\u8e6d4] | [G\u5fd8\u8bb0]",
+            "[\u5728\u8fc5\u901f\u53d1\u5c55\u7684] | [\u6570\u5b57] | [\u65f6\u4ee3\uff0c\u4eba\u4eec\u521b\u9020] | [\u8d22\u5bcc\u548c] | [\u79ef\u7d2f] | [\u8d22\u5bcc\u7684\u65f6\u95f4\u6bd4] | [\u7535\u5b50\u65f6\u4ee3\u5927\u5927\u7f29\u77ed\uff0c\u8fd9\u662f\u4e00\u4e2a\u4ea7\u751f] | [\u5947\u8ff9\u7684\u65f6\u4ee3\uff0c\u4e00\u4e2a\u72ec\u7279\u7684\u65b0] | [\u804c\u4f4d\u5f80\u5f80\u610f\u5473\u7740] | [\u6eda\u6eda] | [\u8d22\u6e90\u3002] | [\u9ad8\u8003\u5373\u5c06\u5f00\u59cb\uff0c\u5e7f\u5927]",
             "[\u7701] | [\u4f53\u80b2\u573a\u91cd\u65b0] | [\u94fa\u8bbe] | [\u8db3\u7403\u573a] | [\u8349] | [\u76ae\u3002\\n\u65b0] | [\u8349] | [\u76ae] | [\u8010] | [\u65f1] | [\u8010\u5bd2\u3002\\n\u7ecf\u8fc7\u8fd110\u5e74\u7684] | [\u98ce\u5439]"
           ]
         }
@@ -2388,179 +2388,179 @@
       "python_code": {
         "gate_alignment": {
           "n_tokens": 15367,
-          "spearman_rho": 0.7947008664418881,
-          "pearson_r": 0.6084583270584815,
-          "auroc_top25_gate": 0.9376600220646106,
-          "top25_iou": 0.613946649863474
+          "spearman_rho": 0.7600737869346924,
+          "pearson_r": 0.5655272686413133,
+          "auroc_top25_gate": 0.9241067247940893,
+          "top25_iou": 0.6184459886291851
         },
         "pregate_suppression": {
-          "n_boundary": 2610,
-          "n_carried": 12757,
-          "boundary_alpha_mean": 0.04914189606077141,
-          "boundary_alpha_median": 0.04380875825881958,
-          "carried_alpha_mean": 0.019266346534641828,
-          "carried_alpha_median": 0.017261933535337448,
-          "carried_to_boundary_ratio": 0.39205541664115007,
-          "cohens_d_boundary_minus_carried": 1.8642941766663088
+          "n_boundary": 3362,
+          "n_carried": 12005,
+          "boundary_alpha_mean": 0.04508945649708048,
+          "boundary_alpha_median": 0.039430951699614525,
+          "carried_alpha_mean": 0.01908083224226129,
+          "carried_alpha_median": 0.01772472821176052,
+          "carried_to_boundary_ratio": 0.4231772508390462,
+          "cohens_d_boundary_minus_carried": 1.6875807348507976
         },
         "chunk_lengths": {
-          "num_chunks": 2610,
-          "realized_rate": 0.1698444719203488,
-          "mean_len": 5.887739463601533,
-          "std_len": 8.868993464962418,
-          "median_len": 3.0,
+          "num_chunks": 3362,
+          "realized_rate": 0.21878050367670984,
+          "mean_len": 4.5707911957168355,
+          "std_len": 7.014000863901009,
+          "median_len": 2.0,
           "p25_len": 1.0,
-          "p75_len": 7.0,
-          "iqr_len": 6.0,
-          "p90_len": 13.0,
-          "entropy_bits": 2.761482894241456,
+          "p75_len": 5.0,
+          "iqr_len": 4.0,
+          "p90_len": 9.0,
+          "entropy_bits": 2.753493055672491,
           "histogram": {
-            "1": 938,
-            "2": 259,
-            "3": 151,
-            "4": 215,
-            "5": 200,
-            "6": 158,
-            "7": 131,
-            "8": 99,
-            "9+": 459
+            "1": 1153,
+            "2": 585,
+            "3": 307,
+            "4": 334,
+            "5": 246,
+            "6": 167,
+            "7": 107,
+            "8": 86,
+            "9+": 377
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 2410,
+            "hits": 3162,
             "total": 15167,
-            "rate": 0.15889760664600777,
+            "rate": 0.20847893452891145,
             "enrichment": 1.0
           },
           "punct_space": {
             "hits": 11,
             "total": 5997,
             "rate": 0.0018342504585626147,
-            "enrichment": 0.011543600292539077
+            "enrichment": 0.008798253227393794
           },
           "stopword": {
             "hits": 17,
             "total": 1866,
             "rate": 0.009110396570203644,
-            "enrichment": 0.057335014431650906
+            "enrichment": 0.043699362675609955
           },
           "subword_continuation": {
-            "hits": 1151,
+            "hits": 1384,
             "total": 3357,
-            "rate": 0.342865653857611,
-            "enrichment": 2.1577773328043097
+            "rate": 0.41227286267500746,
+            "enrichment": 1.9775276749499804
           },
           "word_initial_content": {
-            "hits": 1231,
+            "hits": 1750,
             "total": 3947,
-            "rate": 0.31188244236128704,
-            "enrichment": 1.962788798047154
+            "rate": 0.44337471497339753,
+            "enrichment": 2.126712302973283
           }
         },
         "concept_clustering": {
-          "num_chunks": 893,
-          "mean_tokens_per_chunk": 5.698768197088466,
-          "median_tokens_per_chunk": 3.0,
-          "within_chunk_adj_cosine": 0.7136270799190232,
-          "across_chunk_adj_cosine": 0.6422680458199992,
-          "semantic_clustering_gap": 0.071359034099024,
+          "num_chunks": 1132,
+          "mean_tokens_per_chunk": 4.495583038869258,
+          "median_tokens_per_chunk": 2.0,
+          "within_chunk_adj_cosine": 0.7157798101421797,
+          "across_chunk_adj_cosine": 0.6498718191677711,
+          "semantic_clustering_gap": 0.06590799097440858,
           "decoded_chunk_examples": [
-            "[#] | [ Write a] | [ python] | [ function to remove first and last] | [ occurrence of a given] | [ character from the string.\\ndef remove] | [_O] | [cc(s] | [,ch): \r\\n    for i in range(len] | [(s)): \r\\n        if (s[i] ==] | [ ch): \r\\n            s = s[0 : i] + s[i + 1:] \r\\n            break\r\\n    for i in range(len(s) - 1,-1,-1):  \r\\n        if (s[i] ==] | [ ch): \r\\n            s = s[0 : i] + s[i + 1:] \r\\n            break\r\\n    return s ]",
-            "[#] | [ Write a function to sort a given] | [ matrix in] | [ ascending order according to the sum of its rows.\\ndef sort] | [_matrix(M):\r\\n    result = sorted(M, key=sum)\r\\n    return result]",
-            "[#] | [ Write a function to count the most common] | [ words in a] | [ dictionary.\\nfrom] | [ collections import] | [ Counter\r\\ndef count] | [_common] | [(words):\r\\n ] | [ word] | [_counts =] | [ Counter] | [(words)\r\\n  top]",
-            "[#] | [ Write a] | [ python] | [ function to find the] | [ volume of a] | [ triangular] | [ prism.\\ndef find] | [_V] | [olume(l,b,h) : \r\\n    return ((l * b * h) / 2) ]",
-            "[#] | [ Write a function to split a] | [ string at] | [ lowercase] | [ letters.\\nimport re\r\\ndef split] | [_lower] | [string] | [(text):\r\\n return (re] | [.findall('[a] | [-z][^a] | [-z]*', text))]",
-            "[#] | [ Write a function to find] | [ sequences of] | [ lowercase] | [ letters] | [ joined with an] | [ underscore.\\nimport re\r\\ndef] | [ text] | [_lowercase_] | [underscore] | [(text):\r\\n        patterns = '^[a] | [-z]+]"
+            "[#] | [ Write a] | [ python] | [ function to remove first and last] | [ occurrence of a given] | [ character from the] | [ string.\\ndef remove] | [_O] | [cc] | [(s] | [,ch): \r\\n    for i in range(len] | [(s)): \r\\n        if (s[i] ==]",
+            "[#] | [ Write a] | [ function to] | [ sort a given] | [ matrix in] | [ ascending order according to the] | [ sum of its] | [ rows.\\ndef] | [ sort] | [_matrix(M):\r\\n    result =] | [ sorted(M,] | [ key]",
+            "[#] | [ Write a] | [ function to count the most common] | [ words in a] | [ dictionary.\\nfrom] | [ collections import] | [ Counter\r\\ndef count] | [_common] | [(words):\r\\n ] | [ word] | [_counts =] | [ Counter]",
+            "[#] | [ Write a] | [ python] | [ function to find the] | [ volume of a] | [ triangular] | [ prism.\\ndef find] | [_V] | [olume(l] | [,b,h) : \r\\n    return ((l * b * h) / 2) ]",
+            "[#] | [ Write a] | [ function to split a] | [ string at] | [ lowercase] | [ letters.\\nimport] | [ re\r\\ndef split] | [_lower] | [string] | [(text):\r\\n return (re] | [.findall('[a] | [-z][^a]",
+            "[#] | [ Write a] | [ function to find] | [ sequences of] | [ lowercase] | [ letters joined with an] | [ underscore.\\nimport] | [ re\r\\ndef] | [ text] | [_lowercase_] | [underscore] | [(text):\r\\n        patterns = '^[a]"
           ]
         }
       },
       "math_gsm8k": {
         "gate_alignment": {
           "n_tokens": 28940,
-          "spearman_rho": 0.6715367863407321,
-          "pearson_r": 0.6230221221416805,
-          "auroc_top25_gate": 0.9154991469295115,
-          "top25_iou": 0.6274884714880216
+          "spearman_rho": 0.5972893802933985,
+          "pearson_r": 0.6287254656408119,
+          "auroc_top25_gate": 0.9050925753017587,
+          "top25_iou": 0.6278546518168523
         },
         "pregate_suppression": {
-          "n_boundary": 4307,
-          "n_carried": 24633,
-          "boundary_alpha_mean": 0.048371530353542073,
-          "boundary_alpha_median": 0.04297078400850296,
-          "carried_alpha_mean": 0.018390896872963285,
-          "carried_alpha_median": 0.017606988549232483,
-          "carried_to_boundary_ratio": 0.38020084827885925,
-          "cohens_d_boundary_minus_carried": 1.8999763443379694
+          "n_boundary": 4474,
+          "n_carried": 24466,
+          "boundary_alpha_mean": 0.059188676363121175,
+          "boundary_alpha_median": 0.04241584986448288,
+          "carried_alpha_mean": 0.01831261621928836,
+          "carried_alpha_median": 0.017685648053884506,
+          "carried_to_boundary_ratio": 0.3093939135746317,
+          "cohens_d_boundary_minus_carried": 1.085815206094509
         },
         "chunk_lengths": {
-          "num_chunks": 4307,
-          "realized_rate": 0.14882515549412578,
-          "mean_len": 6.719294172277688,
-          "std_len": 9.277468663889195,
+          "num_chunks": 4474,
+          "realized_rate": 0.15459571527297858,
+          "mean_len": 6.468484577559231,
+          "std_len": 8.453031720465516,
           "median_len": 3.0,
           "p25_len": 1.0,
           "p75_len": 8.0,
           "iqr_len": 7.0,
-          "p90_len": 18.0,
-          "entropy_bits": 2.769015347728484,
+          "p90_len": 17.0,
+          "entropy_bits": 2.8057411042838765,
           "histogram": {
-            "1": 1327,
-            "2": 542,
-            "3": 340,
-            "4": 299,
-            "5": 261,
-            "6": 230,
-            "7": 176,
-            "8": 148,
-            "9+": 984
+            "1": 1318,
+            "2": 586,
+            "3": 377,
+            "4": 346,
+            "5": 293,
+            "6": 223,
+            "7": 195,
+            "8": 151,
+            "9+": 985
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 4107,
+            "hits": 4274,
             "total": 28740,
-            "rate": 0.142901878914405,
+            "rate": 0.1487125956854558,
             "enrichment": 1.0
           },
           "punct_space": {
             "hits": 206,
             "total": 7495,
             "rate": 0.027484989993328886,
-            "enrichment": 0.1923346998802708
+            "enrichment": 0.1848195162396519
           },
           "stopword": {
-            "hits": 15,
+            "hits": 18,
             "total": 4418,
-            "rate": 0.0033952014486192846,
-            "enrichment": 0.02375896996185007
+            "rate": 0.004074241738343142,
+            "enrichment": 0.02739674954608842
           },
           "subword_continuation": {
-            "hits": 620,
+            "hits": 605,
             "total": 7947,
-            "rate": 0.07801686170882094,
-            "enrichment": 0.5459470673268844
+            "rate": 0.07612935699005914,
+            "enrichment": 0.5119227234193495
           },
           "word_initial_content": {
-            "hits": 3266,
+            "hits": 3445,
             "total": 8880,
-            "rate": 0.3677927927927928,
-            "enrichment": 2.5737435755697264
+            "rate": 0.38795045045045046,
+            "enrichment": 2.608726239107615
           }
         },
         "concept_clustering": {
-          "num_chunks": 1348,
-          "mean_tokens_per_chunk": 6.925816023738872,
+          "num_chunks": 1385,
+          "mean_tokens_per_chunk": 6.740794223826715,
           "median_tokens_per_chunk": 3.0,
-          "within_chunk_adj_cosine": 0.7322646433307519,
-          "across_chunk_adj_cosine": 0.6345491041879044,
-          "semantic_clustering_gap": 0.09771553914284747,
+          "within_chunk_adj_cosine": 0.7322575038086017,
+          "across_chunk_adj_cosine": 0.636666742375545,
+          "semantic_clustering_gap": 0.09559076143305667,
           "decoded_chunk_examples": [
-            "[Question] | [:] | [ Janet\u2019s] | [ ducks lay 16] | [ eggs per day. She] | [ eats three for] | [ breakfast every] | [ morning and] | [ b] | [akes] | [ muff] | [ins for her]",
-            "[Question] | [: A] | [ robe takes 2] | [ bolts of] | [ blue] | [ fiber and half that much white] | [ fiber.  How many] | [ bolts in total does it take?\\nSolution: It takes 2/2=<<2/2=1>>1] | [ bolt of white] | [ fiber\\nSo the total amount of] | [ fabric is 2+1=<<2+1=3>>3] | [ bolts of]",
-            "[Question] | [:] | [ Josh decides to try flipping a] | [ house.  He buys a] | [ house for $80,000 and then puts in $50,000 in] | [ repairs.  This increased the value of the] | [ house by 150%.  How much] | [ profit did he make?\\nSolution: The cost of the] | [ house and] | [ repairs came out to 80,000+50,000=$<<80000+50000=130000>>130,000\\nHe increased the value of the house by 80,000*1.5=<<80000*1.5=120000>>120,000]",
-            "[Question] | [:] | [ James decides to run 3 s] | [prints 3 times a week.  He runs 60] | [ meters each] | [ sprint.  How many total] | [ meters does he run a week?\\nSolution: He s] | [prints 3*3=<<3*3=9>>9 times\\nSo he runs 9*60=<<9*60=540>>540 meters\\n#### 540]",
-            "[Question] | [: Every day,] | [ W] | [endi] | [ feeds each of her] | [ chickens three] | [ cups of] | [ mixed] | [ chicken] | [ feed, containing] | [ seeds,] | [ meal]",
+            "[Question] | [:] | [ Janet\u2019s] | [ ducks lay 16] | [ eggs per day. She eats three for] | [ breakfast every] | [ morning and] | [ b] | [akes] | [ muff] | [ins for her] | [ friends every day with four. She sells the]",
+            "[Question] | [: A] | [ robe takes 2] | [ bolts of blue] | [ fiber and half that much white] | [ fiber.  How many] | [ bolts in total does it take?\\nSolution: It takes 2/2=<<2/2=1>>1] | [ bolt of white] | [ fiber\\nSo the total amount of] | [ fabric is 2+1=<<2+1=3>>3] | [ bolts of] | [ fabric\\n#### 3]",
+            "[Question] | [:] | [ Josh decides to try] | [ flipping a] | [ house.  He buys a] | [ house for $80,000 and then puts in $50,000 in] | [ repairs.  This increased the value of the] | [ house by 150%.  How much] | [ profit did he make?\\nSolution: The cost of the] | [ house and] | [ repairs came out to 80,000+50,000=$<<80000+50000=130000>>130,000\\nHe increased the value of the] | [ house by 80,000*1.5=<<80000*1.5=120000>>120,000]",
+            "[Question] | [: James decides to run 3 s] | [prints 3 times a week.  He runs 60] | [ meters each] | [ sprint.  How many total] | [ meters does he run a week?\\nSolution: He] | [ s] | [prints 3*3=<<3*3=9>>9 times\\nSo he runs 9*60=<<9*60=540>>540] | [ meters\\n#### 540]",
+            "[Question] | [: Every day,] | [ W] | [endi] | [ feeds each of her] | [ chickens three] | [ cups of mixed] | [ chicken] | [ feed, containing] | [ seeds,] | [ meal] | [worm]",
             "[Question] | [:] | [ Kyl] | [ar went to the] | [ store to buy] | [ glasses for his new] | [ apartment. One] | [ glass costs $5, but every second] | [ glass costs only 60% of the price.] | [ Kyl] | [ar wants to buy 16] | [ glasses. How much does he need to pay for them?\\nSolution: The]"
           ]
         }
@@ -2568,95 +2568,95 @@
       "popqa": {
         "gate_alignment": {
           "n_tokens": 4538,
-          "spearman_rho": 0.7932408697932608,
-          "pearson_r": 0.6467739508857663,
-          "auroc_top25_gate": 0.8283823161993628,
-          "top25_iou": 0.47306943543153795
+          "spearman_rho": 0.8015844071909517,
+          "pearson_r": 0.6725007720133488,
+          "auroc_top25_gate": 0.8501998107396818,
+          "top25_iou": 0.4654615881213686
         },
         "pregate_suppression": {
-          "n_boundary": 2356,
-          "n_carried": 2182,
-          "boundary_alpha_mean": 0.06819394690179106,
-          "boundary_alpha_median": 0.05996090918779373,
-          "carried_alpha_mean": 0.020071325770738908,
-          "carried_alpha_median": 0.01761979516595602,
-          "carried_to_boundary_ratio": 0.29432708741209035,
-          "cohens_d_boundary_minus_carried": 1.7448485974324959
+          "n_boundary": 2370,
+          "n_carried": 2168,
+          "boundary_alpha_mean": 0.09919404865081426,
+          "boundary_alpha_median": 0.06332840770483017,
+          "carried_alpha_mean": 0.01863072226743293,
+          "carried_alpha_median": 0.017390585504472256,
+          "carried_to_boundary_ratio": 0.18782096830241635,
+          "cohens_d_boundary_minus_carried": 1.4627809929048754
         },
         "chunk_lengths": {
-          "num_chunks": 2356,
-          "realized_rate": 0.5191714411635081,
-          "mean_len": 1.9261460101867571,
-          "std_len": 1.401725441367332,
+          "num_chunks": 2370,
+          "realized_rate": 0.5222565006610842,
+          "mean_len": 1.9147679324894515,
+          "std_len": 1.388436743864945,
           "median_len": 1.0,
           "p25_len": 1.0,
           "p75_len": 3.0,
           "iqr_len": 2.0,
           "p90_len": 5.0,
-          "entropy_bits": 1.6675729130821197,
+          "entropy_bits": 1.6365062136008146,
           "histogram": {
-            "1": 1421,
-            "2": 327,
-            "3": 294,
-            "4": 9,
-            "5": 288,
-            "6": 14,
-            "7": 3,
+            "1": 1437,
+            "2": 325,
+            "3": 296,
+            "4": 8,
+            "5": 297,
+            "6": 3,
+            "7": 4,
             "8": 0,
             "9+": 0
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 2056,
+            "hits": 2070,
             "total": 4238,
-            "rate": 0.48513449740443604,
+            "rate": 0.4884379424256725,
             "enrichment": 1.0
           },
           "popqa_boilerplate": {
-            "hits": 957,
+            "hits": 967,
             "total": 3074,
-            "rate": 0.3113207547169811,
-            "enrichment": 0.6417205051024154
+            "rate": 0.31457384515289527,
+            "enrichment": 0.6440405583371837
           },
           "popqa_entity": {
-            "hits": 1099,
+            "hits": 1103,
             "total": 1164,
-            "rate": 0.9441580756013745,
-            "enrichment": 1.9461779787931057
+            "rate": 0.947594501718213,
+            "enrichment": 1.94005096535352
           },
           "punct_space": {
             "hits": 300,
             "total": 1238,
             "rate": 0.24232633279483037,
-            "enrichment": 0.4995034038835074
+            "enrichment": 0.49612511999250775
           },
           "stopword": {
-            "hits": 38,
+            "hits": 41,
             "total": 350,
-            "rate": 0.10857142857142857,
-            "enrichment": 0.2237965536409116
+            "rate": 0.11714285714285715,
+            "enrichment": 0.23983160800552103
           },
           "subword_continuation": {
             "hits": 456,
             "total": 1062,
             "rate": 0.4293785310734463,
-            "enrichment": 0.8850711160940008
+            "enrichment": 0.8790851278692103
           },
           "word_initial_content": {
-            "hits": 1262,
+            "hits": 1273,
             "total": 1588,
-            "rate": 0.7947103274559194,
-            "enrichment": 1.6381237197267444
+            "rate": 0.8016372795969773,
+            "enrichment": 1.6412264690492704
           }
         },
         "concept_clustering": {
           "num_chunks": 499,
           "mean_tokens_per_chunk": 1.9438877755511021,
           "median_tokens_per_chunk": 1.0,
-          "within_chunk_adj_cosine": 0.6134539959030799,
-          "across_chunk_adj_cosine": 0.575265944141081,
-          "semantic_clustering_gap": 0.03818805176199891,
+          "within_chunk_adj_cosine": 0.6132447260200597,
+          "across_chunk_adj_cosine": 0.5752398550510407,
+          "semantic_clustering_gap": 0.038004870969019056,
           "decoded_chunk_examples": [
             "[Question] | [: What is] | [ George] | [ Rank] | [in's] | [ occupation?\\nAnswer:] | [ politician]",
             "[Question] | [: What is] | [ John] | [ May] | [ne's] | [ occupation?\\nAnswer:] | [ journalist]",
@@ -2670,49 +2670,49 @@
       "hs_clean": {
         "gate_alignment": {
           "n_tokens": 3043,
-          "spearman_rho": 0.8585715346488374,
-          "pearson_r": 0.7239129447224689,
-          "auroc_top25_gate": 0.9148259071451028,
-          "top25_iou": 0.5483214649033571
+          "spearman_rho": 0.8450602358020264,
+          "pearson_r": 0.7126589607697376,
+          "auroc_top25_gate": 0.9060052332082998,
+          "top25_iou": 0.526579739217653
         },
         "pregate_suppression": {
-          "n_boundary": 943,
-          "n_carried": 2100,
-          "boundary_alpha_mean": 0.0450918811846481,
-          "boundary_alpha_median": 0.0435684397816658,
-          "carried_alpha_mean": 0.018062459496515137,
-          "carried_alpha_median": 0.017216338776051998,
-          "carried_to_boundary_ratio": 0.40057010313121844,
-          "cohens_d_boundary_minus_carried": 2.4485292277507096
+          "n_boundary": 993,
+          "n_carried": 2050,
+          "boundary_alpha_mean": 0.044407995839763625,
+          "boundary_alpha_median": 0.04327157512307167,
+          "carried_alpha_mean": 0.017877069440465874,
+          "carried_alpha_median": 0.017045218497514725,
+          "carried_to_boundary_ratio": 0.40256420273887844,
+          "cohens_d_boundary_minus_carried": 2.473466533217486
         },
         "chunk_lengths": {
-          "num_chunks": 943,
-          "realized_rate": 0.30989155438711796,
-          "mean_len": 3.2269353128313893,
-          "std_len": 2.700189664414581,
+          "num_chunks": 993,
+          "realized_rate": 0.32632270785409134,
+          "mean_len": 3.0644511581067473,
+          "std_len": 2.336684787568996,
           "median_len": 3.0,
           "p25_len": 1.0,
           "p75_len": 4.0,
           "iqr_len": 3.0,
           "p90_len": 6.0,
-          "entropy_bits": 2.70167099941066,
+          "entropy_bits": 2.6410712057048515,
           "histogram": {
-            "1": 320,
-            "2": 122,
-            "3": 183,
-            "4": 113,
-            "5": 63,
-            "6": 50,
-            "7": 28,
-            "8": 25,
-            "9+": 39
+            "1": 334,
+            "2": 128,
+            "3": 225,
+            "4": 105,
+            "5": 75,
+            "6": 47,
+            "7": 26,
+            "8": 19,
+            "9+": 34
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 823,
+            "hits": 873,
             "total": 2923,
-            "rate": 0.28156004105371196,
+            "rate": 0.2986657543619569,
             "enrichment": 1.0
           },
           "punct_space": {
@@ -2725,33 +2725,33 @@
             "hits": 5,
             "total": 995,
             "rate": 0.005025125628140704,
-            "enrichment": 0.017847438895571416
+            "enrichment": 0.016825248809914404
           },
           "subword_continuation": {
             "hits": 82,
             "total": 97,
             "rate": 0.845360824742268,
-            "enrichment": 3.0024176071952
+            "enrichment": 2.830457835878178
           },
           "word_initial_content": {
-            "hits": 736,
+            "hits": 786,
             "total": 1620,
-            "rate": 0.454320987654321,
-            "enrichment": 1.6135847471610938
+            "rate": 0.48518518518518516,
+            "enrichment": 1.6245089304654021
           }
         },
         "concept_clustering": {
-          "num_chunks": 485,
-          "mean_tokens_per_chunk": 3.2989690721649483,
+          "num_chunks": 519,
+          "mean_tokens_per_chunk": 3.0828516377649327,
           "median_tokens_per_chunk": 3.0,
-          "within_chunk_adj_cosine": 0.6783971145014057,
-          "across_chunk_adj_cosine": 0.643397424113439,
-          "semantic_clustering_gap": 0.034999690387966687,
+          "within_chunk_adj_cosine": 0.6782248906246718,
+          "across_chunk_adj_cosine": 0.6460360735327333,
+          "semantic_clustering_gap": 0.03218881709193855,
           "decoded_chunk_examples": [
             "[A] | [ man is] | [ sitting on a] | [ roof. he]",
-            "[A] | [ lady] | [ walks to a] | [ bar] | [bell. She bends down and] | [ grabs the] | [ pole. the] | [ lady]",
-            "[Two] | [ women in a] | [ child are shown in a] | [ canoe while a man pulls the] | [ canoe while standing in the] | [ water, with other individuals visible in the background. the child and a different man]",
-            "[A] | [ boy is running down a] | [ track. the boy]",
+            "[A] | [ lady] | [ walks to a] | [ bar] | [bell. She] | [ bends down and grabs the] | [ pole. the] | [ lady]",
+            "[Two] | [ women in a] | [ child are shown in a] | [ canoe while a] | [ man pulls the] | [ canoe while standing in the] | [ water, with other individuals visible in the background. the child and a different] | [ man]",
+            "[A] | [ boy is running down a] | [ track. the] | [ boy]",
             "[The] | [ boy] | [ lifts his] | [ body above the height of a] | [ pole. The boy lands on his back on to a red] | [ mat. the boy]",
             "[The] | [ boy] | [ lands on his back on to a red] | [ mat. The boy gets up from the] | [ mat. the boy]"
           ]
@@ -2760,49 +2760,49 @@
       "hs_drop": {
         "gate_alignment": {
           "n_tokens": 3402,
-          "spearman_rho": 0.8276665063281626,
-          "pearson_r": 0.7436542846004935,
-          "auroc_top25_gate": 0.8942936596371737,
-          "top25_iou": 0.48646288209606986
+          "spearman_rho": 0.8179951562731477,
+          "pearson_r": 0.7351440361056171,
+          "auroc_top25_gate": 0.8847443987542499,
+          "top25_iou": 0.46471600688468157
         },
         "pregate_suppression": {
-          "n_boundary": 1738,
-          "n_carried": 1664,
-          "boundary_alpha_mean": 0.045004034978075015,
-          "boundary_alpha_median": 0.04336836002767086,
-          "carried_alpha_mean": 0.018558328802240655,
-          "carried_alpha_median": 0.017660041339695454,
-          "carried_to_boundary_ratio": 0.4123703310443579,
-          "cohens_d_boundary_minus_carried": 2.254962338716984
+          "n_boundary": 1777,
+          "n_carried": 1625,
+          "boundary_alpha_mean": 0.04456397530779486,
+          "boundary_alpha_median": 0.04293955862522125,
+          "carried_alpha_mean": 0.018503700965299057,
+          "carried_alpha_median": 0.017564408481121063,
+          "carried_to_boundary_ratio": 0.41521656983017186,
+          "cohens_d_boundary_minus_carried": 2.269729263970557
         },
         "chunk_lengths": {
-          "num_chunks": 1738,
-          "realized_rate": 0.5108759553203998,
-          "mean_len": 1.9574223245109321,
-          "std_len": 1.512671687468925,
+          "num_chunks": 1777,
+          "realized_rate": 0.5223398001175779,
+          "mean_len": 1.9144625773776027,
+          "std_len": 1.4478358506406501,
           "median_len": 1.0,
           "p25_len": 1.0,
-          "p75_len": 3.0,
-          "iqr_len": 2.0,
+          "p75_len": 2.0,
+          "iqr_len": 1.0,
           "p90_len": 4.0,
-          "entropy_bits": 1.9155706046785594,
+          "entropy_bits": 1.8737748387863893,
           "histogram": {
-            "1": 997,
-            "2": 299,
-            "3": 214,
-            "4": 109,
-            "5": 60,
-            "6": 27,
-            "7": 12,
+            "1": 1030,
+            "2": 305,
+            "3": 232,
+            "4": 100,
+            "5": 58,
+            "6": 24,
+            "7": 10,
             "8": 10,
-            "9+": 10
+            "9+": 8
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 1618,
+            "hits": 1657,
             "total": 3282,
-            "rate": 0.49299207800121875,
+            "rate": 0.5048750761730652,
             "enrichment": 1.0
           },
           "punct_space": {
@@ -2812,36 +2812,36 @@
             "enrichment": 0.0
           },
           "stopword": {
-            "hits": 73,
+            "hits": 83,
             "total": 843,
-            "rate": 0.08659549228944247,
-            "enrichment": 0.17565290833989505
+            "rate": 0.09845788849347568,
+            "enrichment": 0.19501435729365554
           },
           "subword_continuation": {
-            "hits": 608,
+            "hits": 604,
             "total": 659,
-            "rate": 0.9226100151745068,
-            "enrichment": 1.8714499813366696
+            "rate": 0.9165402124430956,
+            "enrichment": 1.8153801914533736
           },
           "word_initial_content": {
-            "hits": 937,
+            "hits": 970,
             "total": 1575,
-            "rate": 0.594920634920635,
-            "enrichment": 1.2067549590911768
+            "rate": 0.6158730158730159,
+            "enrichment": 1.2198522861166194
           }
         },
         "concept_clustering": {
-          "num_chunks": 932,
-          "mean_tokens_per_chunk": 1.9291845493562232,
+          "num_chunks": 946,
+          "mean_tokens_per_chunk": 1.9006342494714588,
           "median_tokens_per_chunk": 1.0,
-          "within_chunk_adj_cosine": 0.6663550860474347,
-          "across_chunk_adj_cosine": 0.6371716898501194,
-          "semantic_clustering_gap": 0.029183396197315248,
+          "within_chunk_adj_cosine": 0.6644864010279168,
+          "across_chunk_adj_cosine": 0.6392487454441399,
+          "semantic_clustering_gap": 0.025237655583776886,
           "decoded_chunk_examples": [
             "[A] | [man] | [ i it] | [ing] | [ ona] | [ roof] | [he]",
-            "[Al] | [ady] | [ al] | [ks to a] | [ bar] | [bell. She] | [ eds] | [ d] | [wn] | [ad] | [ grabs the] | [ pole. the l]",
-            "[Two] | [ women in ] | [ child are shown] | [ n a] | [ canoe while a man] | [ puls the an] | [oe while stand] | [in in the] | [ wat] | [r, with the] | [ indiv] | [i]",
-            "[A] | [boy is] | [ rn] | [ning don a] | [ track. the boy]",
+            "[Al] | [ady] | [ al] | [ks to a] | [ bar] | [bell. She] | [ eds] | [ d] | [wn] | [ad grabs the] | [ pole. the l] | [dy]",
+            "[Two] | [ women in ] | [ child are shown] | [ n a] | [ canoe while a] | [ man] | [ puls the an] | [oe while stand] | [in in the] | [ wat] | [r, with the] | [ indiv]",
+            "[A] | [boy is] | [ rn] | [ning don a] | [ track. the] | [ boy]",
             "[The] | [ boy] | [ l] | [ft] | [sh] | [is] | [ o] | [dy above] | [ th] | [ hei] | [ht of] | [ ap]",
             "[The] | [ boy] | [ lands on] | [his] | [ b] | [ck on to a red] | [ mat. The boy gets up from the] | [ mat. e] | [ bo]"
           ]
@@ -2850,49 +2850,49 @@
       "hs_antspeak": {
         "gate_alignment": {
           "n_tokens": 13468,
-          "spearman_rho": 0.7935103770658194,
-          "pearson_r": 0.753338510367183,
-          "auroc_top25_gate": 0.8739818713088685,
-          "top25_iou": 0.4667828359834459
+          "spearman_rho": 0.797233382525201,
+          "pearson_r": 0.7589032064578045,
+          "auroc_top25_gate": 0.8767719479786458,
+          "top25_iou": 0.46892039258451473
         },
         "pregate_suppression": {
-          "n_boundary": 2237,
-          "n_carried": 11231,
-          "boundary_alpha_mean": 0.026598461634268385,
-          "boundary_alpha_median": 0.025098780170083046,
-          "carried_alpha_mean": 0.01938835039441952,
-          "carried_alpha_median": 0.019588403403759003,
-          "carried_to_boundary_ratio": 0.7289275094556729,
-          "cohens_d_boundary_minus_carried": 1.7044628824129908
+          "n_boundary": 3026,
+          "n_carried": 10442,
+          "boundary_alpha_mean": 0.025942715230814605,
+          "boundary_alpha_median": 0.024706348776817322,
+          "carried_alpha_mean": 0.01974465823208771,
+          "carried_alpha_median": 0.01981037762016058,
+          "carried_to_boundary_ratio": 0.7610868043848825,
+          "cohens_d_boundary_minus_carried": 1.529160381876966
         },
         "chunk_lengths": {
-          "num_chunks": 2237,
-          "realized_rate": 0.1660974160974161,
-          "mean_len": 6.020563254358516,
-          "std_len": 6.9230735113908315,
-          "median_len": 4.0,
+          "num_chunks": 3026,
+          "realized_rate": 0.22468072468072467,
+          "mean_len": 4.450760079312624,
+          "std_len": 4.620536761486596,
+          "median_len": 3.0,
           "p25_len": 1.0,
-          "p75_len": 8.0,
-          "iqr_len": 7.0,
-          "p90_len": 14.0,
-          "entropy_bits": 2.883627591188146,
+          "p75_len": 6.0,
+          "iqr_len": 5.0,
+          "p90_len": 10.0,
+          "entropy_bits": 2.8037639722830123,
           "histogram": {
-            "1": 604,
-            "2": 273,
-            "3": 134,
-            "4": 197,
-            "5": 185,
-            "6": 146,
-            "7": 123,
-            "8": 92,
-            "9+": 483
+            "1": 1051,
+            "2": 336,
+            "3": 158,
+            "4": 376,
+            "5": 273,
+            "6": 177,
+            "7": 144,
+            "8": 116,
+            "9+": 395
           }
         },
         "token_enrichment": {
           "overall": {
-            "hits": 2117,
+            "hits": 2906,
             "total": 13348,
-            "rate": 0.15860053940665267,
+            "rate": 0.2177105184297273,
             "enrichment": 1.0
           },
           "punct_space": {
@@ -2902,10 +2902,10 @@
             "enrichment": 0.0
           },
           "stopword": {
-            "hits": 5,
+            "hits": 62,
             "total": 1769,
-            "rate": 0.002826455624646693,
-            "enrichment": 0.017821223277177167
+            "rate": 0.035048049745618995,
+            "enrichment": 0.1609846414330772
           },
           "subword_continuation": {
             "hits": 0,
@@ -2914,30 +2914,30 @@
             "enrichment": 0.0
           },
           "word_initial_content": {
-            "hits": 2112,
+            "hits": 2844,
             "total": 8809,
-            "rate": 0.23975479623112725,
-            "enrichment": 1.511689664663716
+            "rate": 0.3228516290157793,
+            "enrichment": 1.4829399670002141
           }
         },
         "concept_clustering": {
-          "num_chunks": 1216,
-          "mean_tokens_per_chunk": 5.880756578947368,
-          "median_tokens_per_chunk": 4.0,
-          "within_chunk_adj_cosine": 0.7701448228847307,
-          "across_chunk_adj_cosine": 0.8019437622278929,
-          "semantic_clustering_gap": -0.031798939343162136,
+          "num_chunks": 1566,
+          "mean_tokens_per_chunk": 4.566411238825032,
+          "median_tokens_per_chunk": 3.0,
+          "within_chunk_adj_cosine": 0.7676659459073093,
+          "across_chunk_adj_cosine": 0.8034365577958078,
+          "semantic_clustering_gap": -0.035770611888498505,
           "decoded_chunk_examples": [
-            "[A  ] | [ M A] | [ N   I S   S I] | [ T T I] | [ N] | [ G   O N   A   R O O F .   H] | [ E]",
-            "[A  ] | [ L A] | [ D] | [ Y  ] | [ W A L K S   T O   A   B A] | [ R B] | [ E] | [ L L .   S H] | [ E   B E] | [ N D S   D O] | [ W N   A N D   G R A B S   T H] | [ E   P O L]",
-            "[T] | [ W] | [ O  ] | [ W O] | [ M] | [ E] | [ N   I] | [ N   A   C] | [ H I L D   A R] | [ E   S H O] | [ W N   I N   A   C A N O E   W H I L] | [ E   A   M A N   P U L L S   T H]",
-            "[A   B] | [ O] | [ Y   I S   R] | [ U] | [ N N I] | [ N] | [ G   D O] | [ W N   A   T] | [ R A C] | [ K .   T H] | [ E   B O Y]",
-            "[T] | [ H] | [ E   B O Y   L I F T S   H I S   B O D Y   A B O] | [ V] | [ E   T H] | [ E   H] | [ E I] | [ G H T   O F   A   P O L] | [ E .   T H] | [ E   B O Y   L A N D S   O N   H I S   B A C] | [ K   O N   T O   A   R E D   M A T .   T H] | [ E   B O Y]",
-            "[T] | [ H] | [ E   B O Y   L A N D S   O N   H I S   B A C] | [ K   O N   T O   A   R] | [ E D   M A T .   T H] | [ E   B O Y   G E T S   U P   F R O] | [ M   T H] | [ E   M A T .   T H] | [ E   B O Y]"
+            "[A  ] | [ M] | [ A] | [ N   I S   S I] | [ T T I] | [ N] | [ G   O N   A   R] | [ O O] | [ F .   H E]",
+            "[A  ] | [ L] | [ A] | [ D] | [ Y   W A] | [ L K S   T O   A   B A] | [ R B] | [ E] | [ L L .   S H] | [ E   B E] | [ N D S   D O] | [ W N   A N D   G R A B S   T H]",
+            "[T] | [ W] | [ O  ] | [ W] | [ O] | [ M] | [ E] | [ N   I] | [ N   A   C] | [ H I] | [ L D   A R] | [ E   S H]",
+            "[A   B] | [ O] | [ Y   I S   R] | [ U] | [ N] | [ N I] | [ N] | [ G   D O] | [ W] | [ N   A   T R A C] | [ K .   T H] | [ E   B O Y]",
+            "[T] | [ H] | [ E   B] | [ O Y   L I] | [ F T S   H I S   B O] | [ D Y   A B O] | [ V] | [ E   T H] | [ E   H E I] | [ G H T   O F   A   P O] | [ L] | [ E .   T H]",
+            "[T] | [ H] | [ E   B] | [ O Y   L A] | [ N D S   O N   H I S   B A C] | [ K   O N   T O   A   R E] | [ D   M A T .   T H] | [ E   B O Y   G E T S   U P   F R O] | [ M   T H E   M A T .   T H E   B O Y]"
           ]
         }
       }
     }
   },
-  "elapsed_seconds": 387.6765112876892
+  "elapsed_seconds": 473.32667088508606
 }

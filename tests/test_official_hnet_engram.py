@@ -408,6 +408,40 @@ def test_hnet_wsd_param_groups_and_dual_rate_controller() -> None:
     assert select_rate_feasible_checkpoint(recs, target_rate=0.25, tol=0.03)["step"] == 3
 
 
+def test_convergence_triggered_wsd_and_deadband_dual_controller() -> None:
+    """
+    Verify `ConvergenceWSDScheduler` completes a full cosine decay tail after patience triggers,
+    auto-decays before `max_steps`, and `DualRateController` respects its deadband and `freeze()`.
+    """
+    from memory.official_hnet import ConvergenceWSDScheduler, DualRateController
+
+    param = nn.Parameter(torch.ones(4))
+    opt = torch.optim.AdamW([{"params": [param], "lr": 1e-3}])
+    sched = ConvergenceWSDScheduler(opt, max_steps=1000, warmup_steps=10, decay_steps=20, min_lr_ratio=0.10)
+
+    assert abs(sched.step(0) - 0.1) < 1e-6
+    assert abs(sched.step(9) - 1.0) < 1e-6
+    assert abs(sched.step(50) - 1.0) < 1e-6
+    assert not sched.in_decay(50) and not sched.is_finished(51)
+
+    sched.trigger_decay(60)
+    assert sched.decay_start_step == 60
+    assert not sched.in_decay(59) and sched.in_decay(60)
+    assert abs(sched.step(60) - 1.0) < 1e-6
+    assert 0.50 < sched.step(69) < 0.65
+    assert not sched.is_finished(79)
+    assert sched.step(79) < 0.15
+    assert sched.is_finished(80)
+
+    # Deadband holds alpha steady when |ema_rate - target| <= 0.01; freeze() locks alpha permanently.
+    dual = DualRateController(target_rate=0.25, init_alpha=0.5, total_steps=1000, warmup_steps=10, deadband=0.01)
+    assert dual.update(15, 0.255) == 0.5
+    raised = dual.update(16, 0.60)
+    assert raised > 0.5
+    dual.freeze()
+    assert dual.update(17, 0.99) == raised
+
+
 def test_mechanistic_hnet_routing_metrics() -> None:
     """
     Verify Pre-Gate boundary-vs-carried gate suppression, router->gate AUROC/Spearman,
