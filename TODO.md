@@ -12,10 +12,10 @@
 - freeze-backbone-adapt-engram-hnet: Keep base LLM weights frozen and train only H-Net routing and Engram modules (scripts)
 - uv-per-model-envs: Always use uv with isolated per-model virtual environments (scripts)
 - official-hnet-unsupervised-training: Use verbatim goombalab/hnet modules trained unsupervised with LM and ratio loss (scripts)
-- wsd-primal-dual-hnet: Train verbatim H-Net routers with WSD, 3x/1x LR, and primal-dual rate control (scripts)
 - storage-bandwidth-pareto: Factorize storage (4/2-bit rows) from bandwidth (Pre-Gate EMA sparse routing) and score unified 6-task accuracy (scripts)
 - qwen4-fast-unified-eval: Evaluate all 16 Qwen4 modes on one L4 GPU via 20-21 GPU layers, chunked lm_head, and unified 96-160 splits (scripts)
+- convergence-triggered-wsd-hnet: Use convergence-triggered WSD with deadband dual control and expanded disjoint corpus (scripts)
 
 ## Recently done
 
-ground-qwen4-reviewer-ablations, cluster-engram-and-adapter, run-upstream-baselines-and-profiler, prepare-byte-matched-data, audit-qwen4-official-engram
+converged-wsd-hnet-relaunch, ground-qwen4-reviewer-ablations, cluster-engram-and-adapter, run-upstream-baselines-and-profiler, prepare-byte-matched-data, audit-qwen4-official-engram
