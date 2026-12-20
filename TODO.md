@@ -15,7 +15,8 @@
 - storage-bandwidth-pareto: Factorize storage (4/2-bit rows) from bandwidth (Pre-Gate EMA sparse routing) and score unified 6-task accuracy (scripts)
 - qwen4-fast-unified-eval: Evaluate all 16 Qwen4 modes on one L4 GPU via 20-21 GPU layers, chunked lm_head, and unified 96-160 splits (scripts)
 - convergence-triggered-wsd-hnet: Use convergence-triggered WSD with deadband dual control and expanded disjoint corpus (scripts)
+- acl-semiotic-semantic-suite: Add zero-retraining ACL semiotic & embedding-cloud audits (MAGPIE, WiC, PopQA clouds, FLORES EN-ZH) on Qwen4 and BLT-1B (scripts)
 
 ## Recently done
 
-converged-wsd-hnet-relaunch, ground-qwen4-reviewer-ablations, cluster-engram-and-adapter, run-upstream-baselines-and-profiler, prepare-byte-matched-data, audit-qwen4-official-engram
+run-semiotic-semantic-clouds, converged-wsd-hnet-relaunch, ground-qwen4-reviewer-ablations, cluster-engram-and-adapter, run-upstream-baselines-and-profiler, prepare-byte-matched-data, audit-qwen4-official-engram

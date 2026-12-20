@@ -122,3 +122,13 @@
 - rejected: fixed-horizon 10/70/20% WSD with `1200`/`600` caps and stable-phase stagnant counter, because early stopping aborted right at `freeze_step` before cosine annealing could finish and `alpha` without a deadband oscillated around `1/N`
 - evidence: `results/qwen4_official_hnet_training.json` (`brm_n4_int4` stopped at step 1000 with `best_step=300`, `val_rate=0.176`); `results/blt_1b_official_hnet_training.json` (`brm_n2_multi_int4` stopped at step 550, `brm_n2_multi_n6_int4` peaked at final step 600)
 - keywords: wsd, convergence-triggered, deadband, primal-dual, cosine decay, early stopping, max_steps, train_docs
+
+## acl-semiotic-semantic-suite: Add zero-retraining ACL semiotic & embedding-cloud audits (MAGPIE, WiC, PopQA clouds, FLORES EN-ZH) on Qwen4 and BLT-1B
+- status: active
+- decided by: user ("I want to explore other possibility of very appreciated semantic semiotic metrics for a conf like ACL. even those that habe embeeding in the space woith clusters-clouds... okm go on. Do all three. I want to run them for both the two models we have so far", 2026-12-18)
+- applies to: semantic, semiotic, and embedding-space cloud evaluation on converged `Qwen4-35B-A3B-FP8` and `facebook/blt-1b` checkpoints
+- not to: retraining routers or modifying `paper/` before experimental verification
+- chosen: run three zero-retraining ACL benchmarks on saved converged BRM checkpoints across both models: (A) `gsarti/magpie` paired figurative vs. literal MWEs (paired gate/routing delta, within-MWE Silhouette, same-layer compositionality shift); (B) `aps/super_glue` WiC full validation (Ethayarajh self-similarity, intra/inter sense cosine margin, unsupervised cosine AUROC, linear probe + V-info) plus `akariasai/PopQA` 8-category entity clouds (cosine Silhouette, Davies-Bouldin, 1/5-NN purity, Rudman ACL-2022 IsoScore, Hubness skewness, 3D PCA clouds); (C) `tomasmajercik/flores-parquet` EN-ZH parallel clouds (raw & CSLS Recall@1/5, Mutual k-NN, language-island Silhouette, 3D PCA clouds)
+- rejected: relying solely on global Avg-Cos anisotropy and 160-pair probes, which risks reading as an efficiency-only contribution at ACL
+- evidence: `src/evaluation/semiotic_metrics.py`, `src/data/semiotic_datasets.py`, `src/evaluation/audit_semiotic_semantics.py`
+- keywords: acl, semiotic, magpie, idioms, wic, polysemy, isoscore, hubness, silhouette, flores, cross-lingual, clouds
