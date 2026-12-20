@@ -17,6 +17,7 @@
 | `scripts/evaluation/plot_engram_adapter_and_clustering.sh` | `evaluation.plot_engram_adapter_and_clustering` | Render the combined official H-Net concept-clustering and frozen-backbone Engram recovery PNG figure. |
 | `scripts/evaluation/plot_blt_engram.sh` | `evaluation.plot_blt_engram` | Render the 4-panel official Meta BLT-1B 6-order byte hash n-gram Engram PNG figure. |
 | `scripts/evaluation/plot_blt_official_hnet.sh` | `evaluation.plot_blt_official_hnet` | Render the 3-panel official Meta BLT-1B end-to-end unsupervised H-Net training PNG figure. |
+| `scripts/evaluation/audit_semiotic_semantics.sh` | `evaluation.audit_semiotic_semantics` | Run ACL semiotic & embedding-cloud audits (MAGPIE idioms, WiC polysemy, PopQA category clouds + IsoScore/Hubness, FLORES EN-ZH clouds) on converged Qwen4-35B-A3B and Meta BLT-1B checkpoints. |
 
 Examples:
 ```bash

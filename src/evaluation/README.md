@@ -18,3 +18,5 @@
 | `python -m evaluation.plot_engram_adapter_and_clustering` | Renders the combined official H-Net concept-clustering and frozen-backbone Engram recovery figure. |
 | `python -m evaluation.plot_blt_engram` | Renders the 4-panel official Meta BLT-1B 6-order byte hash n-gram Engram overview figure. |
 | `python -m evaluation.plot_blt_official_hnet` | Renders the 3-panel official Meta BLT-1B end-to-end unsupervised H-Net training figure (rate-distortion, multilingual ZH control, 5-task downstream accuracy). |
+| `evaluation.semiotic_metrics` | Peer-reviewed ACL semiotic and embedding-space cloud metrics: Rudman IsoScore, hubness skewness, cosine Silhouette/Davies-Bouldin/1&5-NN purity, 3D PCA clouds, Ethayarajh WiC sense separation + V-info, MAGPIE paired MWE non-compositionality, and FLORES EN-ZH CSLS/Mutual k-NN. |
+| `python -m evaluation.audit_semiotic_semantics` | Zero-retraining dual-model ACL semiotic & embedding-cloud audit across converged `Qwen/Qwen4-35B-A3B-FP8` and `facebook/blt-1b` checkpoints (`results/qwen4_semiotic_audit.json`, `results/blt_1b_semiotic_audit.json`). |
