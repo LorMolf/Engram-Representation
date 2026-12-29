@@ -246,3 +246,9 @@ def test_eval_splits_disjoint_boundaries(tmp_path: Path) -> None:
     p.write_text("\n".join(f'{{"id": {i}}}' for i in range(10)), encoding="utf-8")
     assert len(read_jsonl_rows(p, 0)) == 10
     assert len(read_jsonl_rows(p, 4)) == 4
+
+    from data.eval_splits import _collect_unique_stream_texts  # noqa: PLC0415
+
+    stream = [{"text": "eval_dup"}, {"text": "eval_other"}, {"text": "eval_dup"}, {"text": "tr_a"}, {"text": "tr_a"}, {"text": "tr_b"}]
+    got = _collect_unique_stream_texts(stream, skip_count=2, target_count=2, char_cap=100)
+    assert got == ["tr_a", "tr_b"]

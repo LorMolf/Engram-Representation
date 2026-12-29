@@ -243,6 +243,32 @@ def _assert_train_val_disjoint(
     )
 
 
+def _collect_unique_stream_texts(
+    stream,
+    skip_count: int,
+    target_count: int,
+    char_cap: int,
+) -> list[str]:
+    """
+    Skip `skip_count` eval/cal docs, record their hashes, and collect `target_count` strictly unique docs.
+    """
+    seen: set[str] = set()
+    collected: list[str] = []
+    for idx, ex in enumerate(stream):
+        text = ex["text"][:char_cap]
+        digest = _sha256_text(text)
+        if idx < skip_count:
+            seen.add(digest)
+            continue
+        if digest in seen:
+            continue
+        seen.add(digest)
+        collected.append(text)
+        if len(collected) >= target_count:
+            break
+    return collected
+
+
 def build_multilingual_train_corpora_splits(
     data_dir: Path,
     train_docs: int = 3200,
@@ -251,14 +277,14 @@ def build_multilingual_train_corpora_splits(
     """
     Build strictly disjoint train and validation corpora with explicit `(domain_tag, text)` entries.
 
-    Partitions English FineWeb-Edu, Chinese FineWeb-2, and Python MBPP (`train` vs. `validation`)
-    strictly before cyclic interleaving so zero validation examples appear in training.
+    Deduplicates against held-out eval/calibration prefixes and within each stream before partitioning
+    English FineWeb-Edu, Chinese FineWeb-2, and Python MBPP (`train` vs. `validation`).
     """
     fw_rows = read_jsonl_rows(data_dir / "fineweb_edu_stream.jsonl", 0)
-    en_all = [row["text"][:FINEWEB_CHAR_CAP] for row in fw_rows[FINEWEB_TRAIN_START : FINEWEB_TRAIN_START + train_docs]]
+    en_all = _collect_unique_stream_texts(fw_rows, FINEWEB_TRAIN_START, train_docs, FINEWEB_CHAR_CAP)
     min_needed = min(train_docs, 64) if train_docs < 64 else train_docs
     assert len(en_all) >= min_needed, (
-        f"expected >={min_needed} unlabeled EN training docs starting at {FINEWEB_TRAIN_START}, got {len(en_all)}; "
+        f"expected >={min_needed} unique unlabeled EN training docs after {FINEWEB_TRAIN_START}, got {len(en_all)}; "
         "run STREAM_BYTES=30000000 bash scripts/data/prepare_streams.sh"
     )
 
@@ -267,18 +293,19 @@ def build_multilingual_train_corpora_splits(
 
     zh_count = max(CHINESE_TRAIN_DOCS, train_docs // 2)
     zh_stream = load_dataset("HuggingFaceFW/fineweb-2", name="cmn_Hani", split="train", streaming=True)
-    zh_all = [
-        ex["text"][:CHINESE_CHAR_CAP]
-        for idx, ex in zip(range(CHINESE_TRAIN_START + zh_count), zh_stream)
-        if idx >= CHINESE_TRAIN_START
-    ]
+    zh_all = _collect_unique_stream_texts(zh_stream, CHINESE_TRAIN_START, zh_count, CHINESE_CHAR_CAP)
     n_zh_val = max(1, min(len(zh_all) - 1, int(round(len(zh_all) * val_frac))))
     zh_train, zh_val = zh_all[:-n_zh_val], zh_all[-n_zh_val:]
 
     mbpp_train = load_dataset("google-research-datasets/mbpp", "full", split="train")
     mbpp_val = load_dataset("google-research-datasets/mbpp", "full", split="validation")
     code_train = [f"# {row['text']}\n{row['code']}"[:CODE_MATH_CHAR_CAP] for row in mbpp_train]
-    code_val = [f"# {row['text']}\n{row['code']}"[:CODE_MATH_CHAR_CAP] for row in mbpp_val]
+    code_train_hashes = {_sha256_text(t) for t in code_train}
+    code_val = [
+        text
+        for text in (f"# {row['text']}\n{row['code']}"[:CODE_MATH_CHAR_CAP] for row in mbpp_val)
+        if _sha256_text(text) not in code_train_hashes
+    ]
 
     multi_train = _interleave_multilingual_train(en_train, zh_train, code_train)
     multi_val = [("en", t) for t in en_val] + [("zh", t) for t in zh_val] + [("code", t) for t in code_val]
