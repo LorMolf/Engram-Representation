@@ -41,6 +41,11 @@ RUN uv pip install --system --no-cache \
         "matplotlib>=3.8.0" \
         "pytest>=8.0.0"
 
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        gcc \
+        libc6-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN python3 -c "\
 import torch, transformers, accelerate, datasets, scipy, sklearn, pytest; \
 from transformers.models.qwen4_moe.configuration_qwen4_moe import Qwen4MoeTextConfig; \
