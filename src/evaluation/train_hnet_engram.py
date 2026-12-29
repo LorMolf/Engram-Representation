@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import hashlib
 import json
 import math
 import os
@@ -42,6 +43,7 @@ from data.eval_splits import (
 )
 from evaluation.acl_bootstrap_stats import (
     collect_runtime_env_metadata,
+    json_sha256,
     model_slug_from_id,
     save_json_atomic,
     validate_or_init_resume_state,
@@ -75,6 +77,7 @@ from memory.official_hnet import (
     make_official_dechunk_layer,
     make_wsd_scheduler,
     official_load_balancing_loss,
+    prune_val_record_states,
     select_rate_feasible_checkpoint,
     ste_func,
 )
@@ -906,6 +909,12 @@ def _record_val_check(
     if stream_val_rates:
         rec["stream_val_rates"] = {k: float(v) for k, v in stream_val_rates.items()}
     val_records.append(rec)
+    prune_val_record_states(
+        val_records,
+        target_rate=target_rate,
+        tol=tol,
+        per_stream_tol=per_stream_tol if stream_val_rates else None,
+    )
 
     streams_ok = True
     if per_stream_tol is not None and stream_val_rates:
@@ -939,6 +948,8 @@ def _attach_val_summary(
         "best_step": int(best["step"]),
         "best_val_loss": float(best["val_loss"]),
         "best_val_rate": float(best["val_rate"]),
+        "rate_feasible": bool(best.get("rate_feasible", False)),
+        "feasibility_tier": str(best.get("feasibility_tier", "unknown")),
         "best_stream_val_rates": dict(best.get("stream_val_rates") or {}),
         "final_alpha": mean_alpha,
         "final_stream_alphas": dict(final_alpha) if isinstance(final_alpha, dict) else {},
@@ -1098,6 +1109,7 @@ def train_official_hnet_layer_recon(
     patience: int = 6,
     eval_every: int = 100,
     val_batches: list[dict[str, torch.Tensor]] | None = None,
+    require_feasible: bool | None = None,
 ) -> dict[str, object]:
     """
     Single-layer low-VRAM training: optimize verbatim official H-Net `RoutingModule` (+ optional
@@ -1119,7 +1131,11 @@ def train_official_hnet_layer_recon(
     )
 
     per_stream_tol = 0.015 if (module.fixed_stride is None and isinstance(dual, PerStreamDualRateController)) else None
-    best = select_rate_feasible_checkpoint(val_records, target_rate=target_rate, tol=0.01, per_stream_tol=per_stream_tol)
+    enforce_feasible = (module.fixed_stride is None and steps >= 200) if require_feasible is None else bool(require_feasible)
+    best = select_rate_feasible_checkpoint(
+        val_records, target_rate=target_rate, tol=0.01, per_stream_tol=per_stream_tol, require_feasible=enforce_feasible,
+    )
+    assert best.get("state") is not None, "selected validation snapshot state was unexpectedly pruned"
     _restore_module_and_ple(module, ple, best["state"])
     module.eval()
     stats = _summarize_train_history("layer_recon", "recon_loss", train_scope, compression_ratio, trainable, recon_hist, ratio_hist, rate_hist)
@@ -1202,17 +1218,20 @@ class OfficialHNetExperiment:
                 self.args.train_max_tokens,
                 self.args.train_batch_size,
             )
+            tr_sha = json_sha256([[d, hashlib.sha256(t.encode("utf-8")).hexdigest()] for d, t in tr_items])
+            va_sha = json_sha256([[d, hashlib.sha256(t.encode("utf-8")).hexdigest()] for d, t in val_items])
             tr_meta = {
                 "model_id": self.args.model_id,
                 "corpus_key": f"{corpus_key}_train",
                 "n_docs": len(tr_items),
+                "corpus_sha256": tr_sha,
                 "batch_size": int(self.args.train_batch_size),
                 "max_length": int(self.args.train_max_tokens),
                 "hidden_size": int(self.ple.hidden_size),
                 "hc_count": int(self.ple.hc_count),
                 "leak_free_mbpp": True,
             }
-            va_meta = dict(tr_meta, corpus_key=f"{corpus_key}_val", n_docs=len(val_items))
+            va_meta = dict(tr_meta, corpus_key=f"{corpus_key}_val", n_docs=len(val_items), corpus_sha256=va_sha)
             tr_batches = capture_layer2_recon_batches(
                 self.model,
                 self.tokenizer,
@@ -1415,6 +1434,8 @@ class OfficialHNetExperiment:
                     "corpus": corpus_key,
                     "objective": self.args.objective,
                     "bits": int(self.args.bits),
+                    "rate_feasible": bool(train_stats.get("rate_feasible", fixed_stride is not None)),
+                    "feasibility_tier": str(train_stats.get("feasibility_tier", "fixed_stride" if fixed_stride is not None else "unknown")),
                 },
             )
         return train_stats, module

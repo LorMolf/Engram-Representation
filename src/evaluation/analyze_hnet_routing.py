@@ -495,8 +495,10 @@ def run_qwen4_analysis(args: argparse.Namespace) -> dict:
 
     variants: dict[str, Path | None] = {"zero_shot_hnet": None}
     for vname, fname in (("brm_n2_int4", "brm_n2_int4.pt"), ("brm_n4_int4", "brm_n4_int4.pt"), ("brm_n4_en_only_int4", "brm_n4_en_only_int4.pt")):
-        if (args.ckpt_dir / fname).is_file():
-            variants[vname] = args.ckpt_dir / fname
+        cpath = args.ckpt_dir / fname
+        if not cpath.is_file():
+            raise FileNotFoundError(f"Missing required Qwen4 BRM checkpoint for mechanistic analysis: {cpath}")
+        variants[vname] = cpath
 
     out_variants = {}
     for vname, ckpt_path in variants.items():
@@ -572,7 +574,7 @@ def run_blt_analysis(args: argparse.Namespace) -> dict:
     for vname, fname in ckpt_names:
         cpath = args.ckpt_dir / fname
         if not cpath.is_file():
-            continue
+            raise FileNotFoundError(f"Missing required BLT BRM checkpoint for mechanistic analysis: {cpath}")
         per_stream = _analyze_blt_checkpoint(cpath, tok_emb, tokenizer, streams, args.batch_size, byte_offset, dev)
         out_variants[vname] = per_stream
         zh_u = per_stream["chinese_zh"]["utf8_enrichment"]
@@ -639,6 +641,8 @@ def main() -> None:
     t0 = time.time()
     payload = run_qwen4_analysis(args) if args.model == "qwen4" else run_blt_analysis(args)
     payload["runtime_env"] = runtime_env
+    payload["max_domain_docs"] = int(args.max_domain_docs)
+    payload["max_popqa"] = int(args.max_popqa)
     payload["elapsed_seconds"] = time.time() - t0
     save_json_atomic(args.out_path, payload)
     print(f"[hnet-mech] Saved {args.out_path} ({payload['elapsed_seconds']:.1f}s)", flush=True)

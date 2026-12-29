@@ -1,9 +1,10 @@
 """
-Deterministic manuscript metric extractor, table/figure verifier, and strict pre-submission auditor.
+Deterministic manuscript metric extractor, main-table/Hume-figure verifier, and strict artifact auditor.
 
-Reconciles every numeric table cell, PGFPlots coordinate, and logged Hume routing trace in `paper/`
-against the frozen BF16 raw JSON artifacts in `results/` under one uniform rounding rule, while
-enforcing zero `NaN`/`Inf`, zero `\\todocell`/`TODO`/`MOCK-TODO`, and zero `Holm` references.
+Audits all 13 required BF16 `results/*.json` artifacts (existence, zero `NaN`/`Inf`, BF16 runtime
+metadata, zero smoke flags, learned BRM rate-feasibility, and non-empty variant payloads), scans
+active `.tex` files for forbidden tokens, and reconciles `tab_main_cross_model.tex` and the logged
+Hume trace in `fig_overview.tex` within 0.5 ULP under one uniform rounding rule.
 
 Usage:
     python -m evaluation.sync_paper_artifacts --results-dir results --paper-dir paper --verify-strict
@@ -18,8 +19,13 @@ from pathlib import Path
 import re
 import sys
 
+from evaluation.acl_bootstrap_stats import save_json_atomic
+
 
 REQUIRED_RESULT_FILES: tuple[str, ...] = (
+    "qwen4_official_hnet_training.json",
+    "blt_1b_official_hnet_training.json",
+    "blt_7b_official_hnet_training.json",
     "qwen4_acl_suite.json",
     "blt_1b_acl_suite.json",
     "blt_7b_acl_suite.json",
@@ -111,12 +117,85 @@ def find_nonfinite_paths(obj: object, prefix: str = "") -> list[str]:
     return bad
 
 
+def _collect_runtime_envs(data: dict) -> list[dict]:
+    """
+    Collect top-level and per-pass `runtime_env` dictionaries from one result artifact.
+    """
+    envs: list[dict] = []
+    if isinstance(data.get("runtime_env"), dict):
+        envs.append(data["runtime_env"])
+    passes = data.get("passes")
+    if isinstance(passes, dict):
+        for pdata in passes.values():
+            if isinstance(pdata, dict) and isinstance(pdata.get("runtime_env"), dict):
+                envs.append(pdata["runtime_env"])
+    return envs
+
+
+def _has_smoke_flag(data: dict) -> bool:
+    """
+    Return True when any top-level or per-pass metadata block marks the artifact as a smoke run.
+    """
+    for key in ("resume_stamp", "manifests", "dataset_manifests"):
+        block = data.get(key)
+        if isinstance(block, dict) and block.get("smoke") is True:
+            return True
+    passes = data.get("passes")
+    if isinstance(passes, dict):
+        for pdata in passes.values():
+            if isinstance(pdata, dict):
+                rs = pdata.get("resume_stamp")
+                if isinstance(rs, dict) and rs.get("smoke") is True:
+                    return True
+    return False
+
+
+def _audit_artifact_semantics(fname: str, data: dict) -> list[str]:
+    """
+    Verify BF16 runtime metadata, absence of smoke flags, non-empty payloads, and BRM rate feasibility.
+    """
+    errs: list[str] = []
+    envs = _collect_runtime_envs(data)
+    if not envs:
+        errs.append(f"{fname}: missing runtime_env metadata")
+    elif any(env.get("bf16_supported") is not True for env in envs):
+        errs.append(f"{fname}: runtime_env.bf16_supported is not True (refusing non-BF16 artifact)")
+    if _has_smoke_flag(data):
+        errs.append(f"{fname}: smoke artifact detected (smoke=True)")
+
+    if fname.endswith("_official_hnet_training.json"):
+        ts = data.get("training_summary")
+        if not isinstance(ts, dict) or not ts:
+            errs.append(f"{fname}: empty training_summary")
+        else:
+            for vname, stats in ts.items():
+                if vname.startswith("brm_") and (not isinstance(stats, dict) or stats.get("rate_feasible") is not True):
+                    errs.append(f"{fname}: learned variant '{vname}' failed rate_feasible check")
+    elif fname.endswith("_hnet_mechanistic.json"):
+        variants = data.get("variants")
+        learned = [k for k in (variants or {}) if k.startswith("brm_")]
+        if not isinstance(variants, dict) or len(learned) < 3:
+            errs.append(f"{fname}: expected >=3 learned BRM variants in mechanistic output, got {len(learned)}")
+        else:
+            for vname in learned:
+                en_pg = (variants[vname].get("fineweb_en") or {}).get("pregate_suppression")
+                if isinstance(en_pg, dict):
+                    ratio = en_pg.get("carried_to_boundary_ratio")
+                    if not isinstance(ratio, (int, float)) or not math.isfinite(float(ratio)):
+                        errs.append(f"{fname}: learned variant '{vname}' has undefined carried_to_boundary_ratio")
+    elif fname.endswith("_form_meaning_audit.json") and not (data.get("modes") or {}):
+        errs.append(f"{fname}: empty form-meaning modes")
+    elif fname.endswith("_acl_suite.json") and not _shared_modes(data):
+        errs.append(f"{fname}: empty Pass-A shared modes")
+    return errs
+
+
 def audit_results_json_tree(
     results_dir: Path,
     required_files: tuple[str, ...] = REQUIRED_RESULT_FILES,
 ) -> tuple[dict[str, dict], list[str]]:
     """
-    Load all required result JSON files and report missing files or non-finite numeric entries.
+    Load all required result JSON files and report missing files, non-finite values, or metadata violations.
     """
     loaded: dict[str, dict] = {}
     errors: list[str] = []
@@ -130,6 +209,7 @@ def audit_results_json_tree(
         if bad_vals:
             sample = ", ".join(bad_vals[:5])
             errors.append(f"{fpath.name}: {len(bad_vals)} non-finite value(s) ({sample})")
+        errors.extend(_audit_artifact_semantics(fname, data))
         loaded[fname] = data
     return loaded, errors
 
@@ -216,6 +296,7 @@ def _extract_shared_row(mode_entry: dict) -> dict[str, float]:
     hs_noisy = float(sum(hs[k]["accuracy"] for k in noisy_keys) / len(noisy_keys)) if noisy_keys else math.nan
     blimp = mode_entry.get("blimp", {})
     eq_key = "accuracy_equal_tok_and_byte" if "accuracy_equal_tok_and_byte" in blimp else "accuracy_equal_byte"
+    eq_val = blimp.get(eq_key)
     return {
         "en_rate": float(doms["fineweb_en"]["realized_lookup_rate"]),
         "en_bpb": float(doms["fineweb_en"]["bpb"]),
@@ -230,7 +311,7 @@ def _extract_shared_row(mode_entry: dict) -> dict[str, float]:
         "arc_c": float(mode_entry["arc_challenge"]["accuracy"]),
         "xw_zh": float(mode_entry["xwinograd_zh"]["accuracy_clean_483"]),
         "blimp": float(blimp["accuracy_all"]),
-        "blimp_eq": float(blimp[eq_key]),
+        "blimp_eq": float(eq_val) if eq_val is not None else math.nan,
     }
 
 
@@ -422,8 +503,7 @@ def main() -> None:
     args = parse_args()
     summary, errors = run_strict_audit(args.results_dir, args.paper_dir)
     if args.export_summary is not None:
-        args.export_summary.parent.mkdir(parents=True, exist_ok=True)
-        args.export_summary.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        save_json_atomic(args.export_summary, summary)
         print(f"[sync-paper] Exported metric summary to {args.export_summary}", flush=True)
 
     if errors:

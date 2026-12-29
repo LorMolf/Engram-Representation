@@ -425,5 +425,38 @@ def test_popqa_leading_newline_stop_and_flores_official_tar_clusters() -> None:
         assert man["n_clusters"] == 281 and man["cluster_unit"] == "official_document_url"
 
 
+def test_matched_control_brm_dependency_stamp_and_smoke_merge_rejection(tmp_path: Path) -> None:
+    """
+    Verify `uniform_matched_n4` stamps depend on `brm_n4_int4.pt` and suite mergers reject smoke/full mixing.
+    """
+    import pytest  # noqa: PLC0415
+    from evaluation.eval_acl_blt_suite import _merge_blt_output
+    from evaluation.eval_acl_qwen4_suite import _build_mode_stamp, _merge_suite_output
+
+    ckpt_dir = tmp_path / "ckpts"
+    ckpt_dir.mkdir()
+    (ckpt_dir / "fixed_stride_n4_engram_int4.pt").write_bytes(b"stride-v1")
+    (ckpt_dir / "brm_n4_int4.pt").write_bytes(b"brm-v1")
+
+    class _DummyCtrl:
+        lexical_state = None
+
+    s1 = _build_mode_stamp({"pass": "shared"}, "uniform_matched_n4", ckpt_dir, _DummyCtrl())
+    assert s1["brm_ref_ckpt_sha256"] != ""
+    (ckpt_dir / "brm_n4_int4.pt").write_bytes(b"brm-v2-retrained")
+    s2 = _build_mode_stamp({"pass": "shared"}, "uniform_matched_n4", ckpt_dir, _DummyCtrl())
+    assert s2["ckpt_sha256"] == s1["ckpt_sha256"] and s2["brm_ref_ckpt_sha256"] != s1["brm_ref_ckpt_sha256"]
+
+    q_out = tmp_path / "qwen4_suite.json"
+    _merge_suite_output(q_out, "Qwen/Qwen4-35B-A3B-FP8", {"shared": {"resume_stamp": {"smoke": True}}}, None)
+    with pytest.raises(ValueError, match="smoke and non-smoke"):
+        _merge_suite_output(q_out, "Qwen/Qwen4-35B-A3B-FP8", {"axis": {"resume_stamp": {"smoke": False}}}, None)
+
+    b_out = tmp_path / "blt_suite.json"
+    _merge_blt_output(b_out, "facebook/blt-7b", {"shared": {"resume_stamp": {"smoke": False}}})
+    with pytest.raises(ValueError, match="smoke and non-smoke"):
+        _merge_blt_output(b_out, "facebook/blt-7b", {"repr": {"resume_stamp": {"smoke": True}}})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -615,3 +615,52 @@ def test_per_stream_dual_controller_and_anchored_patience() -> None:
     assert best_loss == 0.50 and stale == 1
     best_loss, stale = _record_val_check(val_recs, 30, 0.5005, 0.25, 0.2, {}, 0.25, best_loss, stale)
     assert best_loss == 0.50 and stale == 2
+
+
+def test_rate_feasibility_enforcement_and_bounded_snapshot_pruning() -> None:
+    """
+    Verify `require_feasible=True` refuses infeasible checkpoints (including aggregate-only stream
+    violations) and `prune_val_record_states` bounds retained CPU states to <= 4 without changing selection.
+    """
+    import pytest  # noqa: PLC0415
+    from memory.official_hnet import prune_val_record_states, select_rate_feasible_checkpoint
+
+    infeasible_stream = [
+        {"step": 100, "val_loss": 0.20, "val_rate": 0.25, "stream_val_rates": {"en": 0.40, "zh": 0.10}},
+    ]
+    res_agg = select_rate_feasible_checkpoint(infeasible_stream, target_rate=0.25, tol=0.01, per_stream_tol=0.015)
+    assert res_agg["rate_feasible"] is False and res_agg["feasibility_tier"] == "fallback_aggregate_only"
+    with pytest.raises(RuntimeError, match="No rate-feasible checkpoint"):
+        select_rate_feasible_checkpoint(infeasible_stream, target_rate=0.25, tol=0.01, per_stream_tol=0.015, require_feasible=True)
+
+    infeasible_far = [{"step": 100, "val_loss": 0.10, "val_rate": 0.56, "stream_val_rates": {"en": 0.56, "zh": 0.56}}]
+    res_far = select_rate_feasible_checkpoint(infeasible_far, target_rate=0.25, tol=0.01, per_stream_tol=0.015)
+    assert res_far["rate_feasible"] is False and res_far["feasibility_tier"] == "fallback_nearest_infeasible"
+    with pytest.raises(RuntimeError, match="No rate-feasible checkpoint"):
+        select_rate_feasible_checkpoint(infeasible_far, target_rate=0.25, tol=0.01, per_stream_tol=0.015, require_feasible=True)
+
+    # 80 synthetic validation steps: incremental pruning must keep <= 4 live states and match unpruned selection.
+    full_recs: list[dict] = []
+    pruned_recs: list[dict] = []
+    for i in range(1, 81):
+        rate = 0.25 + ((i % 13) - 6) * 0.003
+        loss = 1.0 / (1.0 + 0.02 * i) + 0.01 * (i % 5)
+        sr = {"en": rate + 0.004 * ((i % 3) - 1), "zh": rate - 0.004 * ((i % 3) - 1)}
+        rec = {
+            "step": i * 100,
+            "val_loss": loss,
+            "val_rate": rate,
+            "stream_val_rates": sr,
+            "state": {"id": i},
+        }
+        full_recs.append(dict(rec))
+        pruned_recs.append(dict(rec))
+        prune_val_record_states(pruned_recs, target_rate=0.25, tol=0.01, per_stream_tol=0.015)
+        live_count = sum(1 for r in pruned_recs if r.get("state") is not None)
+        assert live_count <= 4
+
+    best_full = select_rate_feasible_checkpoint(full_recs, target_rate=0.25, tol=0.01, per_stream_tol=0.015, require_feasible=True)
+    best_pruned = select_rate_feasible_checkpoint(pruned_recs, target_rate=0.25, tol=0.01, per_stream_tol=0.015, require_feasible=True)
+    assert best_pruned["step"] == best_full["step"]
+    assert best_pruned["state"] == best_full["state"]
+    assert best_pruned["rate_feasible"] is True and best_pruned["feasibility_tier"] == "strict_per_stream"

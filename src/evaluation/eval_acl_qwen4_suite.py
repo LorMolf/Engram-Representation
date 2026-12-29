@@ -401,6 +401,8 @@ def _build_mode_stamp(
     Build per-mode resume stamp, appending lexical or GateRQ calibration fingerprints where applicable.
     """
     stamp = {**pass_stamp, "ckpt_sha256": _mode_ckpt_sha256(mode, ckpt_dir)}
+    if mode.startswith(("uniform_matched_", "uniform_isocount_oracle_")):
+        stamp["brm_ref_ckpt_sha256"] = _mode_ckpt_sha256("brm_n4_int4", ckpt_dir)
     if mode in LEXICAL_MODE_NAMES and controller.lexical_state is not None:
         stamp["lexical_calibration_sha256"] = str(controller.lexical_state.calibration_sha256)
     if mode in ("gaterq_mixed_2_8", "brm_n4_gaterq"):
@@ -1225,10 +1227,12 @@ def _run_repr_pass(args, model, tokenizer, controller, ple_snap, ple_dev, runtim
     finally:
         collector.close()
 
-    if not args.resume or not state.get("depth_geometry_and_stability"):
+    dg_stamp = {m: _mode_ckpt_sha256(m, Path(args.ckpt_dir)) for m in QWEN4_DEPTH_GEOM_MODES if m in state["modes"]}
+    if not args.resume or not state.get("depth_geometry_and_stability") or state.get("depth_geometry_stamp") != dg_stamp:
         state["depth_geometry_and_stability"] = _eval_repr_depth_geometry_and_stability(
             args, model, tokenizer, controller, ple_snap, ple_dev, list(state["modes"]),
         )
+        state["depth_geometry_stamp"] = dg_stamp
     state["bootstrap_stats"] = _build_repr_bootstrap_stats(
         per_item_dir, list(state["modes"]), mid_key, data, flores_clusters, args.include_paws, 1000 if args.smoke else args.n_reps,
     )
@@ -1347,6 +1351,14 @@ def _merge_suite_output(
             )
     else:
         merged = {"model_id": model_id, "passes": {}}
+
+    smoke_vals = {
+        bool(pdata["resume_stamp"]["smoke"])
+        for pdata in (*merged.get("passes", {}).values(), *completed.values())
+        if isinstance(pdata, dict) and isinstance(pdata.get("resume_stamp"), dict) and "smoke" in pdata["resume_stamp"]
+    }
+    if len(smoke_vals) > 1:
+        raise ValueError(f"Refusing to merge smoke and non-smoke passes at {out_file}")
 
     merged["model_id"] = model_id
     if runtime_env is not None:

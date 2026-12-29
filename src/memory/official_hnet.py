@@ -565,6 +565,14 @@ def _streams_within_tolerance(rec: dict, target_rate: float, per_stream_tol: flo
     return all(abs(float(v) - target_rate) <= per_stream_tol for v in sr.values())
 
 
+def _max_stream_dev(rec: dict, target_rate: float) -> float:
+    """
+    Return the worst absolute per-stream rate deviation from `target_rate` in `rec`.
+    """
+    sr = rec.get("stream_val_rates") or {}
+    return max((abs(float(v) - target_rate) for v in sr.values()), default=0.0)
+
+
 def select_rate_feasible_checkpoint(
     records: list[dict],
     target_rate: float,
@@ -572,11 +580,12 @@ def select_rate_feasible_checkpoint(
     per_stream_tol: float | None = 0.015,
     tight_tol: float = 0.005,
     tight_loss_slack: float = 1e-4,
+    require_feasible: bool = False,
 ) -> dict:
     """
     Choose the validation snapshot with lowest `val_loss` within `|val_rate - target_rate| <= tol`
-    and optional per-stream feasibility `|r_s - target_rate| <= per_stream_tol`, preferring tight
-    `<= tight_tol` matches within `tight_loss_slack` of the feasible optimum.
+    and optional per-stream feasibility `|r_s - target_rate| <= per_stream_tol`, tagging explicit
+    feasibility metadata and optionally raising `RuntimeError` when no feasible checkpoint exists.
     """
     assert records, "validation records must be non-empty"
 
@@ -592,20 +601,63 @@ def select_rate_feasible_checkpoint(
             if abs(float(rec["val_rate"]) - target_rate) <= tight_tol
             and float(rec["val_loss"]) <= float(best["val_loss"]) + tight_loss_slack
         ]
-        if tight:
-            return min(tight, key=lambda rec: (float(rec["val_loss"]), abs(float(rec["val_rate"]) - target_rate)))
-        return best
+        chosen = min(tight, key=lambda rec: (float(rec["val_loss"]), abs(float(rec["val_rate"]) - target_rate))) if tight else best
+        return {**chosen, "rate_feasible": True, "feasibility_tier": "strict_per_stream"}
 
     overall_feasible = [rec for rec in records if abs(float(rec["val_rate"]) - target_rate) <= tol]
     if overall_feasible:
-        return min(
-            overall_feasible,
-            key=lambda rec: (
-                max((abs(float(v) - target_rate) for v in (rec.get("stream_val_rates") or {}).values()), default=0.0),
-                float(rec["val_loss"]),
-            ),
+        chosen = min(overall_feasible, key=lambda rec: (_max_stream_dev(rec, target_rate), float(rec["val_loss"])))
+        tier = "fallback_aggregate_only"
+    else:
+        chosen = min(records, key=lambda rec: (abs(float(rec["val_rate"]) - target_rate), float(rec["val_loss"])))
+        tier = "fallback_nearest_infeasible"
+
+    if require_feasible:
+        raise RuntimeError(
+            f"No rate-feasible checkpoint found for target_rate={target_rate:.4f} (tol=±{tol:.4f}, "
+            f"per_stream_tol={per_stream_tol}); closest step={chosen['step']} "
+            f"val_rate={float(chosen['val_rate']):.4f} stream_val_rates={chosen.get('stream_val_rates')} tier={tier}",
         )
-    return min(records, key=lambda rec: (abs(float(rec["val_rate"]) - target_rate), float(rec["val_loss"])))
+    return {**chosen, "rate_feasible": False, "feasibility_tier": tier}
+
+
+def prune_val_record_states(
+    records: list[dict],
+    target_rate: float,
+    tol: float = 0.01,
+    per_stream_tol: float | None = 0.015,
+    tight_tol: float = 0.005,
+) -> int:
+    """
+    Release CPU weight snapshots on validation records strictly dominated across all selection tiers,
+    keeping at most 4 live snapshots in memory with identical `select_rate_feasible_checkpoint` output.
+    """
+    live = [(idx, rec) for idx, rec in enumerate(records) if rec.get("state") is not None]
+    if len(live) <= 1:
+        return 0
+
+    keep: set[int] = set()
+    strict = [
+        (idx, rec) for idx, rec in live
+        if abs(float(rec["val_rate"]) - target_rate) <= tol
+        and _streams_within_tolerance(rec, target_rate, per_stream_tol)
+    ]
+    if strict:
+        keep.add(min(strict, key=lambda x: (float(x[1]["val_loss"]), abs(float(x[1]["val_rate"]) - target_rate)))[0])
+        tight = [(idx, rec) for idx, rec in strict if abs(float(rec["val_rate"]) - target_rate) <= tight_tol]
+        if tight:
+            keep.add(min(tight, key=lambda x: (float(x[1]["val_loss"]), abs(float(x[1]["val_rate"]) - target_rate)))[0])
+    overall = [(idx, rec) for idx, rec in live if abs(float(rec["val_rate"]) - target_rate) <= tol]
+    if overall:
+        keep.add(min(overall, key=lambda x: (_max_stream_dev(x[1], target_rate), float(x[1]["val_loss"])))[0])
+    keep.add(min(live, key=lambda x: (abs(float(x[1]["val_rate"]) - target_rate), float(x[1]["val_loss"])))[0])
+
+    pruned = 0
+    for idx, rec in live:
+        if idx not in keep:
+            rec["state"] = None
+            pruned += 1
+    return pruned
 
 
 __all__ = [
@@ -628,6 +680,7 @@ __all__ = [
     "make_official_dechunk_layer",
     "make_wsd_scheduler",
     "official_load_balancing_loss",
+    "prune_val_record_states",
     "pytorch_mamba_chunk_scan_combined",
     "select_rate_feasible_checkpoint",
     "ste_func",

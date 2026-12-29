@@ -574,6 +574,7 @@ def train_official_hnet_blt_lm(
     eval_every: int = 50,
     grad_checkpoint: bool = False,
     val_texts: list | None = None,
+    require_feasible: bool | None = None,
 ) -> dict[str, object]:
     """
     Train verbatim official `RoutingModule` on frozen BLT-1B/7B via next-byte CE + per-stream
@@ -603,7 +604,11 @@ def train_official_hnet_blt_lm(
         _restore_global_grad_checkpoint(saved_ckpt)
 
     per_stream_tol = 0.015 if isinstance(dual, PerStreamDualRateController) else None
-    best = select_rate_feasible_checkpoint(val_records, target_rate=dual.target_rate, tol=0.01, per_stream_tol=per_stream_tol)
+    enforce_feasible = (module.fixed_stride is None and steps >= 200) if require_feasible is None else bool(require_feasible)
+    best = select_rate_feasible_checkpoint(
+        val_records, target_rate=dual.target_rate, tol=0.01, per_stream_tol=per_stream_tol, require_feasible=enforce_feasible,
+    )
+    assert best.get("state") is not None, "selected validation snapshot state was unexpectedly pruned"
     module.routing_module.load_state_dict({k: v.to(dev) for k, v in best["state"].items()})
     module.eval()
     stats = _summarize_train_history("lm", "lm_loss", "router", compression_ratio, trainable, lm_hist, ratio_hist, rate_hist)
@@ -1031,6 +1036,8 @@ def _save_blt_router_ckpt(
     alpha: float,
     max_order: int,
     bits: int,
+    rate_feasible: bool | None = None,
+    feasibility_tier: str = "",
 ) -> None:
     """
     Save a BLT BRM `RoutingModule` checkpoint with its training configuration metadata.
@@ -1044,6 +1051,8 @@ def _save_blt_router_ckpt(
             "ratio_alpha": alpha,
             "max_ngram_order": max_order,
             "bits": bits,
+            "rate_feasible": bool(rate_feasible) if rate_feasible is not None else False,
+            "feasibility_tier": str(feasibility_tier),
         },
     }
     torch.save(payload, path)
@@ -1082,7 +1091,7 @@ def _fit_or_reload_blt_variant(
     """
     Reload a saved BLT router checkpoint under `--resume yes` or train and persist it from scratch.
     """
-    if args.resume == "yes" and ckpt_path.is_file():
+    if args.resume == "yes" and ckpt_path.is_file() and name in training_summary:
         sd = torch.load(ckpt_path, map_location=dev, weights_only=True)
         mod.routing_module.load_state_dict(sd["routing_module"])
         mod.eval()
@@ -1090,13 +1099,17 @@ def _fit_or_reload_blt_variant(
         return
     grad_ckpt = resolve_blt_grad_checkpoint(model, args.grad_checkpoint)
     tr_items, va_items = corpora[c_key]
-    training_summary[name] = train_official_hnet_blt_lm(
+    summary = train_official_hnet_blt_lm(
         model, tokenizer, patcher, blt_mod, mod, tr_items, ratio,
         args.steps, args.batch_size, args.lr, alpha, args.train_max_bytes, args.grad_accum,
         args.eval_batch_size, args.warmup_steps, args.decay_steps, args.patience, args.eval_every,
         grad_checkpoint=grad_ckpt, val_texts=va_items,
     )
-    _save_blt_router_ckpt(ckpt_path, mod.routing_module, name, c_key, ratio, alpha, max_order, args.bits)
+    training_summary[name] = summary
+    _save_blt_router_ckpt(
+        ckpt_path, mod.routing_module, name, c_key, ratio, alpha, max_order, args.bits,
+        rate_feasible=summary.get("rate_feasible"), feasibility_tier=str(summary.get("feasibility_tier", "")),
+    )
 
 
 def _run_blt_schedule_loop(

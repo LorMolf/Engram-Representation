@@ -97,14 +97,33 @@ def _write_fixture_results(res_dir: Path) -> tuple[dict[str, dict], dict[str, di
         {"token": " future", "brm_n4_int4_p": 0.01, "brm_n4_int4_b": False},
         {"token": " belief", "brm_n4_int4_p": 0.70, "brm_n4_int4_b": True},
     ]
+    bf16_env = {"bf16_supported": True, "cuda_device": "NVIDIA RTX PRO 6000 Blackwell"}
+    train_ok = {
+        "brm_n2_int4": {"rate_feasible": True, "feasibility_tier": "strict_per_stream"},
+        "brm_n4_int4": {"rate_feasible": True, "feasibility_tier": "strict_per_stream"},
+    }
+    mech_ok = {
+        "brm_n2_int4": {"fineweb_en": {"pregate_suppression": {"carried_to_boundary_ratio": 0.42}}},
+        "brm_n4_int4": {"fineweb_en": {"pregate_suppression": {"carried_to_boundary_ratio": 0.35}}},
+        "brm_n4_en_only_int4": {"fineweb_en": {"pregate_suppression": {"carried_to_boundary_ratio": 0.38}}},
+    }
     payloads = {
-        "blt_1b_acl_suite.json": {"model_id": "facebook/blt-1b", "passes": {"shared": {"modes": blt_modes}}},
-        "blt_7b_acl_suite.json": {"model_id": "facebook/blt-7b", "passes": {"shared": {"modes": blt_modes}}},
-        "qwen4_acl_suite.json": {"model_id": "Qwen/Qwen4-35B-A3B-FP8", "passes": {"shared": {"modes": q4_modes}}},
-        "qwen4_router_vs_lexical.json": {"model_id": "Qwen/Qwen4-35B-A3B-FP8", "candidate_traces": [{"id": "phil_hume_custom", "tokens": hume_tokens}]},
+        "qwen4_official_hnet_training.json": {"model_id": "Qwen/Qwen4-35B-A3B-FP8", "runtime_env": bf16_env, "training_summary": train_ok},
+        "blt_1b_official_hnet_training.json": {"model_id": "facebook/blt-1b", "runtime_env": bf16_env, "training_summary": train_ok},
+        "blt_7b_official_hnet_training.json": {"model_id": "facebook/blt-7b", "runtime_env": bf16_env, "training_summary": train_ok},
+        "blt_1b_acl_suite.json": {"model_id": "facebook/blt-1b", "runtime_env": bf16_env, "passes": {"shared": {"resume_stamp": {"smoke": False}, "modes": blt_modes}}},
+        "blt_7b_acl_suite.json": {"model_id": "facebook/blt-7b", "runtime_env": bf16_env, "passes": {"shared": {"resume_stamp": {"smoke": False}, "modes": blt_modes}}},
+        "qwen4_acl_suite.json": {"model_id": "Qwen/Qwen4-35B-A3B-FP8", "runtime_env": bf16_env, "passes": {"shared": {"resume_stamp": {"smoke": False}, "modes": q4_modes}}},
+        "qwen4_form_meaning_audit.json": {"model_id": "Qwen/Qwen4-35B-A3B-FP8", "runtime_env": bf16_env, "dataset_manifests": {"smoke": False}, "modes": {"on": {}}},
+        "blt_1b_form_meaning_audit.json": {"model_id": "facebook/blt-1b", "runtime_env": bf16_env, "dataset_manifests": {"smoke": False}, "modes": {"on": {}}},
+        "blt_7b_form_meaning_audit.json": {"model_id": "facebook/blt-7b", "runtime_env": bf16_env, "dataset_manifests": {"smoke": False}, "modes": {"on": {}}},
+        "qwen4_router_vs_lexical.json": {"model_id": "Qwen/Qwen4-35B-A3B-FP8", "runtime_env": bf16_env, "manifests": {"smoke": False}, "candidate_traces": [{"id": "phil_hume_custom", "tokens": hume_tokens}]},
+        "qwen4_hnet_mechanistic.json": {"model_id": "Qwen/Qwen4-35B-A3B-FP8", "runtime_env": bf16_env, "variants": mech_ok},
+        "blt_1b_hnet_mechanistic.json": {"model_id": "facebook/blt-1b", "runtime_env": bf16_env, "variants": mech_ok},
+        "blt_7b_hnet_mechanistic.json": {"model_id": "facebook/blt-7b", "runtime_env": bf16_env, "variants": mech_ok},
     }
     for fname in REQUIRED_RESULT_FILES:
-        (res_dir / fname).write_text(json.dumps(payloads.get(fname, {"model_id": fname})), encoding="utf-8")
+        (res_dir / fname).write_text(json.dumps(payloads[fname]), encoding="utf-8")
     return blt_modes, q4_modes
 
 
@@ -197,3 +216,52 @@ def test_strict_audit_passes_clean_and_flags_violations(tmp_path: Path) -> None:
     _, all_errs = run_strict_audit(res_dir, paper_dir)
     assert any("tab_main_cross_model.tex" in e for e in all_errs)
     assert any("fig_overview.tex" in e for e in all_errs)
+
+
+def test_strict_audit_rejects_t4_smoke_infeasible_empty_mech_and_handles_null_blimp_eq(tmp_path: Path) -> None:
+    """
+    Verify strict audit rejects non-BF16/T4 runs, smoke flags, infeasible BRM training, empty mechanistic
+    variants, and extracts `blimp_eq=None` safely without raising `TypeError`.
+    """
+    import math  # noqa: PLC0415
+    from evaluation.sync_paper_artifacts import extract_paper_metrics
+
+    res_dir = tmp_path / "results"
+    _write_fixture_results(res_dir)
+
+    # Null equal-length BLiMP field must yield NaN instead of crashing.
+    suite_p = res_dir / "blt_1b_acl_suite.json"
+    suite_d = json.loads(suite_p.read_text(encoding="utf-8"))
+    suite_d["passes"]["shared"]["modes"]["on"]["blimp"]["accuracy_equal_tok_and_byte"] = None
+    suite_p.write_text(json.dumps(suite_d), encoding="utf-8")
+    loaded, errs = audit_results_json_tree(res_dir)
+    assert errs == []
+    extracted = extract_paper_metrics(loaded)
+    assert math.isnan(extracted["shared"]["blt_1b"]["on"]["blimp_eq"])
+
+    # Non-BF16 (T4), smoke=True, infeasible BRM training, and empty mechanistic JSON must all fail.
+    fm_p = res_dir / "blt_1b_form_meaning_audit.json"
+    fm_d = json.loads(fm_p.read_text(encoding="utf-8"))
+    fm_d["runtime_env"]["bf16_supported"] = False
+    fm_p.write_text(json.dumps(fm_d), encoding="utf-8")
+
+    q_suite_p = res_dir / "qwen4_acl_suite.json"
+    q_suite_d = json.loads(q_suite_p.read_text(encoding="utf-8"))
+    q_suite_d["passes"]["shared"]["resume_stamp"]["smoke"] = True
+    q_suite_p.write_text(json.dumps(q_suite_d), encoding="utf-8")
+
+    tr_p = res_dir / "qwen4_official_hnet_training.json"
+    tr_d = json.loads(tr_p.read_text(encoding="utf-8"))
+    tr_d["training_summary"]["brm_n4_int4"]["rate_feasible"] = False
+    tr_p.write_text(json.dumps(tr_d), encoding="utf-8")
+
+    mech_p = res_dir / "blt_7b_hnet_mechanistic.json"
+    mech_d = json.loads(mech_p.read_text(encoding="utf-8"))
+    mech_d["variants"] = {}
+    mech_p.write_text(json.dumps(mech_d), encoding="utf-8")
+
+    _, bad_errs = audit_results_json_tree(res_dir)
+    assert any("bf16_supported" in e for e in bad_errs)
+    assert any("smoke artifact" in e for e in bad_errs)
+    assert any("rate_feasible" in e for e in bad_errs)
+    assert any("learned BRM variants" in e for e in bad_errs)

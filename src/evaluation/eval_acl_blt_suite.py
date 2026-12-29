@@ -1223,17 +1223,20 @@ def _run_blt_shared_pass(args, model, tokenizer, patcher, blt_mod, dev, runtime_
         "isolated_patching": isolated,
         "bos_asymmetry_note": "BLT scores bytes 0..nb-1 conditioned on BOS; Qwen scores tokens 1..L-1 conditioned on first token 0.",
     }
+    qwen_map_path = Path(args.qwen_first_tok_bytes_json) if args.qwen_first_tok_bytes_json else None
+    qwen_map_sha = file_sha256(qwen_map_path) if (qwen_map_path is not None and qwen_map_path.is_file()) else ""
     pass_stamp = {
         "model_id": args.model_id, "pass": "shared", "smoke": bool(args.smoke),
         "isolated_patching": isolated, "dataset_sha256": json_sha256(manifests),
+        "qwen_first_tok_bytes_sha256": qwen_map_sha,
         "transformers_git_sha": runtime_env["transformers_git_sha"],
     }
     state = validate_or_init_resume_state(out_path, args.resume, args.model_id, pass_stamp, lambda: {"modes": {}})
     state["manifests"], state["runtime_env"] = manifests, runtime_env
-    qwen_k_map = json.loads(Path(args.qwen_first_tok_bytes_json).read_text(encoding="utf-8")).get("first_tok_bytes") if args.qwen_first_tok_bytes_json else None
+    qwen_k_map = json.loads(qwen_map_path.read_text(encoding="utf-8")).get("first_tok_bytes") if qwen_map_path else None
 
     default_modes = BLT_7B_SHARED_MODES if "7b" in args.model_id.lower() else BLT_ACL_MODES
-    modes = list(BLT_SMOKE_MODES if args.smoke else (args.modes.split(",") if args.modes else default_modes))
+    modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(BLT_SMOKE_MODES if args.smoke else default_modes)
     perts = ("drop", "antspeak") if args.smoke else NOISY_PERTURBATIONS
     patch_cache: dict = {}
 
@@ -1338,7 +1341,7 @@ def _run_blt_axis_pass(args, model, tokenizer, patcher, blt_mod, dev, runtime_en
         state["mc_single_pass_parity"] = verify_blt_single_pass_mc_parity(model, tokenizer, patcher, blt_mod, None, data["mmlu_rows"], dev, n_items=16)
         _save_json_atomic(out_path, state)
 
-    modes = list(BLT_SMOKE_MODES if args.smoke else (args.modes.split(",") if args.modes else BLT_AXIS_MODES))
+    modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(BLT_SMOKE_MODES if args.smoke else BLT_AXIS_MODES)
     patch_cache: dict = {}
     for mode in modes:
         item_file, partial_file = per_item_dir / f"{mode}.json", per_item_dir / f"{mode}.partial.json"
@@ -1407,10 +1410,12 @@ def _blt_repr_bootstrap_specs(data: dict, flores_clusters: list[str], include_pa
 
 def _save_flores_ref(path: Path, mats: dict[str, dict[str, np.ndarray]]) -> None:
     """
-    Persist `on` mode FLORES stage matrices to `.npz` so Pass C resume avoids re-evaluating `on`.
+    Persist `on` mode FLORES stage matrices atomically to `.npz` so Pass C resume avoids re-evaluating `on`.
     """
     flat = {f"{lang}__{stage}": arr for lang, sdict in mats.items() for stage, arr in sdict.items()}
-    np.savez(path, **flat)
+    tmp = path.with_name(f"{path.stem}.tmp.npz")
+    np.savez(tmp, **flat)
+    tmp.replace(path)
 
 
 def _load_flores_ref(path: Path) -> dict[str, dict[str, np.ndarray]] | None:
@@ -1472,7 +1477,7 @@ def _run_blt_repr_pass(args, model, tokenizer, patcher, blt_mod, dev, runtime_en
     }
     state = validate_or_init_resume_state(out_path, args.resume, args.model_id, pass_stamp, lambda: {"modes": {}})
     state.update({"manifests": manifests, "runtime_env": runtime_env, "stages": list(BLT_REPR_STAGES), "primary_repr_stage": "global_out"})
-    modes = list(BLT_SMOKE_MODES if args.smoke else (args.modes.split(",") if args.modes else BLT_REPR_MODES))
+    modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(BLT_SMOKE_MODES if args.smoke else BLT_REPR_MODES)
     patch_cache: dict = {}
     flores_ref_path = per_item_dir / "flores_on_ref.npz"
     ref_flores = _load_flores_ref(flores_ref_path) if args.resume else None
@@ -1728,6 +1733,14 @@ def _merge_blt_output(out_file: Path, model_id: str, completed: dict[str, dict],
             )
     else:
         merged = {"model_id": model_id, "passes": {}}
+
+    smoke_vals = {
+        bool(pdata["resume_stamp"]["smoke"])
+        for pdata in (*merged.get("passes", {}).values(), *completed.values())
+        if isinstance(pdata, dict) and isinstance(pdata.get("resume_stamp"), dict) and "smoke" in pdata["resume_stamp"]
+    }
+    if len(smoke_vals) > 1:
+        raise ValueError(f"Refusing to merge smoke and non-smoke passes at {out_file}")
 
     merged["model_id"] = model_id
     if runtime_env is not None:

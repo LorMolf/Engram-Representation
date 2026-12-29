@@ -459,7 +459,7 @@ def analyze_cache_dir(cache_dir: Path, out_path: Path | str, n_reps: int = 10000
     for mode_name, m_meta in manifest["modes_meta"].items():
         npz_path = cache_dir / f"{mode_name}.npz"
         if not npz_path.is_file():
-            continue
+            raise FileNotFoundError(f"Missing cached form-meaning NPZ referenced by manifest: {npz_path}")
         flores_only = bool(m_meta.get("flores_only", False))
         with np.load(npz_path) as npz:
             per_layer, raw_layers = {}, {}
