@@ -648,6 +648,9 @@ def main() -> None:
     payload["max_popqa"] = int(args.max_popqa)
     payload["elapsed_seconds"] = time.time() - t0
     save_json_atomic(args.out_path, payload)
+    from evaluation.wandb_logger import log_mechanistic_to_wandb  # noqa: PLC0415
+
+    log_mechanistic_to_wandb(payload)
     print(f"[hnet-mech] Saved {args.out_path} ({payload['elapsed_seconds']:.1f}s)", flush=True)
 
 

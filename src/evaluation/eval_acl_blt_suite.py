@@ -1798,6 +1798,9 @@ def main() -> None:
 
     if args.output:
         _merge_blt_output(Path(args.output), args.model_id, completed, runtime_env=runtime_env)
+    from evaluation.wandb_logger import log_suite_passes_to_wandb  # noqa: PLC0415
+
+    log_suite_passes_to_wandb(args.model_id, completed, runtime_env, smoke=args.smoke)
 
 
 if __name__ == "__main__":

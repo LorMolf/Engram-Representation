@@ -1360,6 +1360,18 @@ def run_qwen38_nf4_parity_check(
         "passed": passed,
     }
     save_json_atomic(out_path, payload)
+    from evaluation.wandb_logger import WandbTracker  # noqa: PLC0415
+
+    with WandbTracker(stage="q38_nf4_parity", model_id=model_id, config={"n_docs": len(texts), "max_length": int(max_length)}) as wb:
+        wb.log_summary({
+            "passed": passed,
+            "fp8_bpb_on": fp8_res["bpb_on"],
+            "nf4_bpb_on": nf4_res["bpb_on"],
+            "delta_bpb_abs_diff": float(delta_gap),
+            "rel_bpb_on_diff": float(rel_on_gap),
+            "top1_agreement": float(top1_agree),
+            "mean_kl_nats": float(mean_kl),
+        })
     assert passed, f"Q38-0 NF4 parity gate failed: {json.dumps(payload, indent=2)}"
     return payload
 

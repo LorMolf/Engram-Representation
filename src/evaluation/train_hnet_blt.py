@@ -58,6 +58,8 @@ from evaluation.qwen4_router_ops import quantize_engram_rows
 from evaluation.train_hnet_engram import (
     _attach_val_summary,
     _fixed_stride_routing_output,
+    _log_train_step_wb,
+    _log_val_step_wb,
     _maybe_trigger_decay,
     _record_val_check,
     _should_eval_step,
@@ -67,6 +69,7 @@ from evaluation.train_hnet_engram import (
     mirror_output_dir,
     seed_everything,
 )
+from evaluation.wandb_logger import WandbTracker
 from memory.official_hnet import (
     ChunkLayer,
     ConvergenceWSDScheduler,
@@ -428,12 +431,14 @@ def _run_blt_train_loop(
     eval_every: int,
     patience: int,
     dev: torch.device,
+    wb: WandbTracker | None = None,
 ) -> tuple[list[float], list[float], list[float], list[dict], int]:
     """
     Run convergence-triggered WSD + per-stream deadband primal-dual steps on BLT with a full cosine decay tail.
     """
     lm_hist, ratio_hist, rate_hist, val_records = [], [], [], []
     best_patience, stagnant, stopped_step = float("inf"), 0, 0
+    prev_alpha: float | dict[str, float] | None = None
     for step in range(steps):
         sched.step(step)
         if sched.in_decay(step):
@@ -452,6 +457,9 @@ def _run_blt_train_loop(
         ratio_hist.append(rat_v)
         rate_hist.append(rate)
         stopped_step = step + 1
+        if wb is not None and ((step + 1) % 10 == 0 or step == 0):
+            phase = "decay" if sched.in_decay(step) else ("warmup" if step < sched.warmup_steps else "stable")
+            _log_train_step_wb(wb, step, lm_v, rat_v, rate, float(opt.param_groups[0]["lr"]), dual, s_rates, phase)
 
         if _should_eval_step(step, sched, eval_every):
             v_loss, v_rate, stream_val_rates = _eval_blt_val_lm(
@@ -470,7 +478,10 @@ def _run_blt_train_loop(
                 best_patience,
                 stagnant,
                 stream_val_rates=stream_val_rates or None,
+                prev_alpha=prev_alpha,
             )
+            prev_alpha = dict(alpha_snap) if isinstance(alpha_snap, dict) else float(alpha_snap)
+            _log_val_step_wb(wb, step, v_loss, v_rate, stream_val_rates or None, best_patience, stagnant, val_records[-1])
             _maybe_trigger_decay(
                 "blt-brm", step, v_loss, v_rate, best_patience, stagnant, patience, sched, dual,
                 stream_val_rates=stream_val_rates or None,
@@ -548,9 +559,9 @@ def _build_blt_dual_controller(
     if tr_items and isinstance(tr_items[0], tuple):
         stream_names = sorted({str(x[0]) for x in tr_items})
         return PerStreamDualRateController(
-            stream_names, target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, deadband=0.003, max_alpha=50.0,
+            stream_names, target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, decay_frac=0.0, deadband=0.003, max_alpha=50.0,
         )
-    return DualRateController(target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, deadband=0.003, max_alpha=50.0)
+    return DualRateController(target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, decay_frac=0.0, deadband=0.003, max_alpha=50.0)
 
 
 def train_official_hnet_blt_lm(
@@ -570,11 +581,12 @@ def train_official_hnet_blt_lm(
     eval_batch_size: int = 16,
     warmup_steps: int = 60,
     decay_steps: int = 200,
-    patience: int = 6,
+    patience: int = 8,
     eval_every: int = 50,
     grad_checkpoint: bool = False,
     val_texts: list | None = None,
     require_feasible: bool | None = None,
+    wb: WandbTracker | None = None,
 ) -> dict[str, object]:
     """
     Train verbatim official `RoutingModule` on frozen BLT-1B/7B via next-byte CE + per-stream
@@ -597,7 +609,7 @@ def train_official_hnet_blt_lm(
     try:
         lm_hist, ratio_hist, rate_hist, val_records, stopped_step = _run_blt_train_loop(
             model, tokenizer, patcher, hook, tr_items, va_items, trainable, opt, sched, dual,
-            compression_ratio, steps, batch_size, eval_batch_size, grad_accum, max_bytes, eff_eval, patience, dev,
+            compression_ratio, steps, batch_size, eval_batch_size, grad_accum, max_bytes, eff_eval, patience, dev, wb=wb,
         )
     finally:
         blt_mod.compute_hash_embeddings = orig_fn
@@ -949,7 +961,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--steps", type=int, default=5000)
     parser.add_argument("--warmup-steps", type=int, default=60)
     parser.add_argument("--decay-steps", type=int, default=200)
-    parser.add_argument("--patience", type=int, default=6)
+    parser.add_argument("--patience", type=int, default=8)
     parser.add_argument("--eval-every", type=int, default=50)
     parser.add_argument("--train-docs", type=int, default=3200)
     parser.add_argument("--train-max-bytes", type=int, default=BLT_TRAIN_MAX_BYTES)
@@ -1099,12 +1111,20 @@ def _fit_or_reload_blt_variant(
         return
     grad_ckpt = resolve_blt_grad_checkpoint(model, args.grad_checkpoint)
     tr_items, va_items = corpora[c_key]
-    summary = train_official_hnet_blt_lm(
-        model, tokenizer, patcher, blt_mod, mod, tr_items, ratio,
-        args.steps, args.batch_size, args.lr, alpha, args.train_max_bytes, args.grad_accum,
-        args.eval_batch_size, args.warmup_steps, args.decay_steps, args.patience, args.eval_every,
-        grad_checkpoint=grad_ckpt, val_texts=va_items,
-    )
+    slug = model_slug_from_id(args.model_id)
+    wb_cfg = {
+        "variant": name, "corpus": c_key, "compression_ratio": float(ratio), "ratio_alpha": float(alpha),
+        "max_ngram_order": int(max_order), "bits": int(args.bits), "steps": int(args.steps),
+        "patience": int(args.patience), "lr": float(args.lr), "seed": int(args.seed),
+    }
+    with WandbTracker(stage="train", model_id=args.model_id, name=f"{slug}/train/{name}", config=wb_cfg, tags=(name,)) as wb:
+        summary = train_official_hnet_blt_lm(
+            model, tokenizer, patcher, blt_mod, mod, tr_items, ratio,
+            args.steps, args.batch_size, args.lr, alpha, args.train_max_bytes, args.grad_accum,
+            args.eval_batch_size, args.warmup_steps, args.decay_steps, args.patience, args.eval_every,
+            grad_checkpoint=grad_ckpt, val_texts=va_items, wb=wb,
+        )
+        wb.log_summary({k: v for k, v in summary.items() if isinstance(v, (int, float, bool, str))})
     training_summary[name] = summary
     _save_blt_router_ckpt(
         ckpt_path, mod.routing_module, name, c_key, ratio, alpha, max_order, args.bits,

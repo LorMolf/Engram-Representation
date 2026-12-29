@@ -838,6 +838,9 @@ def main() -> None:
 
     if not args.parity_only:
         res = analyze_cache_dir(args.cache_dir, args.out_path, n_reps=args.n_reps)
+        from evaluation.wandb_logger import log_form_meaning_to_wandb  # noqa: PLC0415
+
+        log_form_meaning_to_wandb(res)
         print(f"[form-meaning] Finished offline stats -> {args.out_path} ({len(res['modes'])} modes)", flush=True)
 
 

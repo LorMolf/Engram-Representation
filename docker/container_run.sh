@@ -49,7 +49,7 @@ HF_DATASETS_CACHE="${HF_DATASETS_CACHE:-$HF_HOME/datasets}"
 
 mkdir -p "$ROOT/.cache/data" "$ROOT/.cache/runs" "$ROOT/.cache/offload" \
          "$ROOT/.cache/torch" "$ROOT/.cache/triton" "$ROOT/.cache/inductor" \
-         "$ROOT/results" "$HF_HOME" "$HF_DATASETS_CACHE"
+         "$ROOT/.cache/wandb" "$ROOT/results" "$HF_HOME" "$HF_DATASETS_CACHE"
 
 GPU_ARGS=()
 if [[ "${NO_GPU:-0}" != "1" ]]; then
@@ -73,6 +73,7 @@ ENV_ARGS=(
   -e "TORCH_HOME=$ROOT/.cache/torch"
   -e "TRITON_CACHE_DIR=$ROOT/.cache/triton"
   -e "TORCHINDUCTOR_CACHE_DIR=$ROOT/.cache/inductor"
+  -e "WANDB_DIR=$ROOT/.cache/wandb"
   -e "PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
   -e "OMP_NUM_THREADS=${RUN_THREADS:-8}"
   -e "MKL_NUM_THREADS=${RUN_THREADS:-8}"
@@ -80,7 +81,7 @@ ENV_ARGS=(
 )
 
 for var in \
-  HF_TOKEN WANDB_API_KEY WANDB_MODE \
+  HF_TOKEN WANDB_API_KEY WANDB_MODE WANDB_PROJECT WANDB_ENTITY WANDB_RUN_GROUP WANDB_TAGS WANDB_DISABLED \
   MODEL MODEL_ID PASSES MODES GPU_LAYERS CPU_LAYERS LUT_DEVICE INCLUDE_PAWS \
   SMOKE_ONLY SMOKE RESUME TRAIN_ONLY BATCH_SIZE LONG_BATCH_SIZE STREAM_BYTES \
   CLEANUP_RECON_CACHE GRAD_CHECKPOINT OVERWRITE \

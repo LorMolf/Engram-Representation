@@ -65,6 +65,7 @@ from evaluation.qwen4_router_ops import (
     snapshot_engram_projections,
     sparse_gather_qwen4_engram,
 )
+from evaluation.wandb_logger import WandbTracker
 from memory.official_hnet import (
     ChunkLayer,
     ConvergenceWSDScheduler,
@@ -878,6 +879,89 @@ def _step_layer_recon(
     return recon_loss, float(recon_loss.item()), 0.0, rate, {}
 
 
+def _max_alpha_rel_change(
+    prev_alpha: float | dict[str, float] | None,
+    cur_alpha: float | dict[str, float],
+) -> float:
+    """
+    Compute maximum relative change across dual rate multipliers since the previous validation check.
+    """
+    if prev_alpha is None:
+        return 0.0
+    if isinstance(cur_alpha, dict) and isinstance(prev_alpha, dict):
+        diffs = [
+            abs(float(cur_alpha[k]) - float(prev_alpha.get(k, cur_alpha[k]))) / max(abs(float(prev_alpha.get(k, cur_alpha[k]))), 1e-6)
+            for k in cur_alpha
+        ]
+        return max(diffs, default=0.0)
+    p = float(sum(prev_alpha.values()) / max(len(prev_alpha), 1)) if isinstance(prev_alpha, dict) else float(prev_alpha)
+    c = float(sum(cur_alpha.values()) / max(len(cur_alpha), 1)) if isinstance(cur_alpha, dict) else float(cur_alpha)
+    return abs(c - p) / max(abs(p), 1e-6)
+
+
+def _log_train_step_wb(
+    wb: WandbTracker | None,
+    step: int,
+    loss_val: float,
+    ratio_val: float,
+    rate: float,
+    lr: float,
+    dual: DualRateController | PerStreamDualRateController,
+    stream_rates: dict[str, float] | None,
+    phase: str,
+) -> None:
+    """
+    Emit one training step snapshot (loss, rate, LR, and per-stream dual multipliers) to W&B.
+    """
+    if wb is None or not wb.active:
+        return
+    alpha_mean = dual.mean_alpha() if isinstance(dual, PerStreamDualRateController) else dual.alpha
+    payload: dict[str, object] = {
+        "train/task_loss": float(loss_val),
+        "train/ratio_loss": float(ratio_val),
+        "train/rate": float(rate),
+        "train/lr": float(lr),
+        "train/alpha_mean": float(alpha_mean),
+        "train/in_decay": 1 if phase == "decay" else 0,
+    }
+    if isinstance(dual, PerStreamDualRateController):
+        for k, a_val in dual.alphas().items():
+            payload[f"train/alpha_{k}"] = float(a_val)
+    if stream_rates:
+        for k, r_val in stream_rates.items():
+            payload[f"train/rate_{k}"] = float(r_val)
+    wb.log(payload, step=step + 1)
+
+
+def _log_val_step_wb(
+    wb: WandbTracker | None,
+    step: int,
+    v_loss: float,
+    v_rate: float,
+    stream_val_rates: dict[str, float] | None,
+    best_patience_loss: float,
+    stagnant: int,
+    rec: dict[str, object],
+) -> None:
+    """
+    Emit one held-out validation snapshot to W&B including feasibility and dual-stationarity flags.
+    """
+    if wb is None or not wb.active:
+        return
+    payload: dict[str, object] = {
+        "val/loss": float(v_loss),
+        "val/rate": float(v_rate),
+        "val/best_patience_loss": float(best_patience_loss),
+        "val/stagnant": int(stagnant),
+        "val/rate_feasible": 1 if rec.get("rate_feasible_step") else 0,
+        "val/dual_stationary": 1 if rec.get("dual_stationary") else 0,
+    }
+    if stream_val_rates:
+        for k, r_val in stream_val_rates.items():
+            payload[f"val/rate_{k}"] = float(r_val)
+    wb.log(payload, step=step + 1)
+
+
 def _record_val_check(
     val_records: list[dict],
     step: int,
@@ -890,18 +974,28 @@ def _record_val_check(
     stagnant: int,
     *,
     stream_val_rates: dict[str, float] | None = None,
+    prev_alpha: float | dict[str, float] | None = None,
+    max_alpha_rel_tol: float = 0.05,
     tol: float = 0.01,
     per_stream_tol: float | None = 0.015,
 ) -> tuple[float, int]:
     """
-    Record a held-out validation snapshot and update the anchored rate-feasible patience counter.
+    Record a held-out validation snapshot and update the stationary-dual rate-feasible patience counter.
     """
     alpha_val = float(sum(alpha.values()) / max(len(alpha), 1)) if isinstance(alpha, dict) else float(alpha)
+    streams_ok = True
+    if per_stream_tol is not None and stream_val_rates:
+        streams_ok = all(abs(float(v) - target_rate) <= per_stream_tol for v in stream_val_rates.values())
+    is_feasible = abs(v_rate - target_rate) <= tol and streams_ok
+    dual_stationary = _max_alpha_rel_change(prev_alpha, alpha) <= max_alpha_rel_tol
+
     rec: dict[str, object] = {
         "step": step + 1,
         "val_loss": v_loss,
         "val_rate": v_rate,
         "alpha": alpha_val,
+        "rate_feasible_step": is_feasible,
+        "dual_stationary": dual_stationary,
         "state": state,
     }
     if isinstance(alpha, dict):
@@ -916,10 +1010,10 @@ def _record_val_check(
         per_stream_tol=per_stream_tol if stream_val_rates else None,
     )
 
-    streams_ok = True
-    if per_stream_tol is not None and stream_val_rates:
-        streams_ok = all(abs(float(v) - target_rate) <= per_stream_tol for v in stream_val_rates.values())
-    if abs(v_rate - target_rate) <= tol and streams_ok:
+    if not dual_stationary:
+        # Dual multiplier is still ramping; re-anchor patience so rate tightening cannot trigger early decay.
+        return (v_loss if is_feasible else float("inf")), 0
+    if is_feasible:
         if v_loss < best_patience_loss - 1e-4:
             stagnant = 0
             best_patience_loss = v_loss
@@ -962,9 +1056,9 @@ def _attach_val_summary(
 
 def _should_eval_step(step: int, sched: ConvergenceWSDScheduler, eval_every: int) -> bool:
     """
-    Return True when `step` should trigger a held-out validation snapshot.
+    Return True when `step` should trigger a held-out validation snapshot (finer 25-step cadence during decay).
     """
-    cadence = min(eval_every, 50) if sched.in_decay(step) else eval_every
+    cadence = min(eval_every, 25) if sched.in_decay(step) else eval_every
     return ((step + 1) % cadence == 0) or sched.is_finished(step + 1)
 
 
@@ -1019,12 +1113,14 @@ def _train_official_hnet_layer_recon_loop(
     steps: int,
     eval_every: int,
     patience: int,
+    wb: WandbTracker | None = None,
 ) -> tuple[list[float], list[float], list[float], list[dict], int]:
     """
     Execute convergence-triggered WSD Layer-2 reconstruction steps with per-stream rate balancing.
     """
     recon_hist, ratio_hist, rate_hist, val_records = [], [], [], []
     best_patience_loss, stagnant, stopped_step = float("inf"), 0, 0
+    prev_alpha: float | dict[str, float] | None = None
     for step in range(steps):
         sched.step(step)
         if sched.in_decay(step):
@@ -1045,6 +1141,9 @@ def _train_official_hnet_layer_recon_loop(
         ratio_hist.append(l_val)
         rate_hist.append(rate)
         stopped_step = step + 1
+        if wb is not None and ((step + 1) % 10 == 0 or step == 0):
+            phase = "decay" if sched.in_decay(step) else ("warmup" if step < sched.warmup_steps else "stable")
+            _log_train_step_wb(wb, step, r_val, l_val, rate, float(opt.param_groups[0]["lr"]), dual, stream_rates, phase)
 
         if _should_eval_step(step, sched, eval_every):
             v_loss, v_rate, stream_val_rates = _eval_layer_recon_val(ple, module, val_batches, device, ple_dtype)
@@ -1061,7 +1160,10 @@ def _train_official_hnet_layer_recon_loop(
                 best_patience_loss,
                 stagnant,
                 stream_val_rates=stream_val_rates if module.fixed_stride is None else None,
+                prev_alpha=prev_alpha,
             )
+            prev_alpha = dict(alpha_snap) if isinstance(alpha_snap, dict) else float(alpha_snap)
+            _log_val_step_wb(wb, step, v_loss, v_rate, stream_val_rates if module.fixed_stride is None else None, best_patience_loss, stagnant, val_records[-1])
             _maybe_trigger_decay(
                 "brm", step, v_loss, v_rate, best_patience_loss, stagnant, patience, sched, dual,
                 stream_val_rates=stream_val_rates if module.fixed_stride is None else None,
@@ -1089,9 +1191,9 @@ def _build_recon_dual_controller(
             if tags:
                 seen_streams.update(tags)
         return PerStreamDualRateController(
-            sorted(seen_streams), target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, deadband=0.003, max_alpha=50.0,
+            sorted(seen_streams), target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, decay_frac=0.0, deadband=0.003, max_alpha=50.0,
         )
-    return DualRateController(target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, deadband=0.003, max_alpha=50.0)
+    return DualRateController(target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, decay_frac=0.0, deadband=0.003, max_alpha=50.0)
 
 
 def train_official_hnet_layer_recon(
@@ -1106,10 +1208,11 @@ def train_official_hnet_layer_recon(
     ratio_alpha: float = HNET_RATIO_LOSS_ALPHA,
     warmup_steps: int = 100,
     decay_steps: int = 400,
-    patience: int = 6,
+    patience: int = 8,
     eval_every: int = 100,
     val_batches: list[dict[str, torch.Tensor]] | None = None,
     require_feasible: bool | None = None,
+    wb: WandbTracker | None = None,
 ) -> dict[str, object]:
     """
     Single-layer low-VRAM training: optimize verbatim official H-Net `RoutingModule` (+ optional
@@ -1127,7 +1230,7 @@ def train_official_hnet_layer_recon(
     module.train()
     recon_hist, ratio_hist, rate_hist, val_records, stopped_step = _train_official_hnet_layer_recon_loop(
         ple, module, train_batches, val_batches, device, ple_dtype, compression_ratio, train_scope,
-        trainable, opt, sched, dual, steps, eff_eval, patience,
+        trainable, opt, sched, dual, steps, eff_eval, patience, wb=wb,
     )
 
     per_stream_tol = 0.015 if (module.fixed_stride is None and isinstance(dual, PerStreamDualRateController)) else None
@@ -1372,6 +1475,7 @@ class OfficialHNetExperiment:
         scope: str,
         dechunk_pos: str,
         corpus_key: str,
+        wb: WandbTracker | None = None,
     ) -> dict[str, float | int | str]:
         """
         Optimize one BRM or stride-control module under `lm` or `layer_recon` and tag metadata.
@@ -1394,7 +1498,7 @@ class OfficialHNetExperiment:
                 self.ple, module, tr_batches, self.ple_dev, compression_ratio,
                 scope, self.args.steps, self.args.lr, self.args.ratio_alpha,
                 self.args.warmup_steps, self.args.decay_steps, self.args.patience, self.args.eval_every,
-                val_batches=va_batches,
+                val_batches=va_batches, wb=wb,
             )
         stats["dechunk_pos"] = dechunk_pos
         stats["corpus"] = corpus_key
@@ -1423,7 +1527,16 @@ class OfficialHNetExperiment:
             dechunk_pos=dechunk_pos,
             ple_embed_dim=self.ple_embed_dim,
         ).to(self.ple_dev)
-        train_stats = self._train_variant_module(module, compression_ratio, fixed_stride, scope, dechunk_pos, corpus_key)
+        slug = model_slug_from_id(self.args.model_id)
+        wb_cfg = {
+            "variant": name, "compression_ratio": float(compression_ratio), "fixed_stride": int(fixed_stride or 0),
+            "train_scope": scope, "dechunk_pos": dechunk_pos, "corpus": corpus_key, "bits": int(self.args.bits),
+            "steps": int(self.args.steps), "patience": int(self.args.patience), "lr": float(self.args.lr),
+            "seed": int(self.args.seed), "cuda_device": self.runtime_env.get("cuda_device"),
+        }
+        with WandbTracker(stage="train", model_id=self.args.model_id, name=f"{slug}/train/{name}", config=wb_cfg, tags=(name,)) as wb:
+            train_stats = self._train_variant_module(module, compression_ratio, fixed_stride, scope, dechunk_pos, corpus_key, wb=wb)
+            wb.log_summary({k: v for k, v in train_stats.items() if isinstance(v, (int, float, bool, str))})
 
         if ckpt_name is not None:
             save_brm_checkpoint(
@@ -1566,7 +1679,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--steps", type=int, default=10000)
     parser.add_argument("--warmup-steps", type=int, default=100)
     parser.add_argument("--decay-steps", type=int, default=400)
-    parser.add_argument("--patience", type=int, default=6)
+    parser.add_argument("--patience", type=int, default=8)
     parser.add_argument("--eval-every", type=int, default=100)
     parser.add_argument("--train-docs", type=int, default=3200)
     parser.add_argument("--train-max-tokens", type=int, default=TRAIN_MAX_TOKENS)

@@ -664,3 +664,32 @@ def test_rate_feasibility_enforcement_and_bounded_snapshot_pruning() -> None:
     assert best_pruned["step"] == best_full["step"]
     assert best_pruned["state"] == best_full["state"]
     assert best_pruned["rate_feasible"] is True and best_pruned["feasibility_tier"] == "strict_per_stream"
+
+
+def test_stationary_dual_patience_guard_and_wandb_tracker() -> None:
+    """
+    Verify moving dual multipliers reset patience (preventing premature decay while `alpha` ramps)
+    and `WandbTracker` sanitizes non-finite metrics and degrades cleanly when disabled.
+    """
+    from evaluation.train_hnet_engram import _record_val_check
+    from evaluation.wandb_logger import WandbTracker, sanitize_wandb_dict
+
+    recs: list[dict] = []
+    best_l, stag = float("inf"), 0
+    # Step 100: feasible at low alpha=5.0 -> anchors best_l=1.20.
+    best_l, stag = _record_val_check(recs, 100, 1.20, 0.258, {"en": 5.0, "zh": 5.0}, {"s": 1}, 0.25, best_l, stag, stream_val_rates={"en": 0.258, "zh": 0.258}, prev_alpha=None)
+    assert best_l == 1.20 and stag == 0
+    # Step 200: alpha ramps > 5% (5.0 -> 8.0), loss rises to 1.25 as rate tightens -> MUST reset stag=0 and re-anchor!
+    best_l, stag = _record_val_check(recs, 200, 1.25, 0.252, {"en": 8.0, "zh": 8.0}, {"s": 2}, 0.25, best_l, stag, stream_val_rates={"en": 0.252, "zh": 0.252}, prev_alpha={"en": 5.0, "zh": 5.0})
+    assert stag == 0 and best_l == 1.25 and recs[-1]["dual_stationary"] is False
+    # Step 300: alpha now stationary (8.0 -> 8.1, 1.25% <= 5%), loss stagnant at 1.251 -> increments stag=1!
+    best_l, stag = _record_val_check(recs, 300, 1.251, 0.251, {"en": 8.1, "zh": 8.0}, {"s": 3}, 0.25, best_l, stag, stream_val_rates={"en": 0.251, "zh": 0.251}, prev_alpha={"en": 8.0, "zh": 8.0})
+    assert stag == 1 and recs[-1]["dual_stationary"] is True
+
+    clean = sanitize_wandb_dict({"ok": 1.25, "bad_nan": float("nan"), "bad_inf": float("inf"), "flag": True})
+    assert clean == {"ok": 1.25, "flag": True}
+    with WandbTracker(stage="unit_test", model_id="Qwen/Qwen4-35B-A3B-FP8", enabled=False) as wb:
+        assert wb.active is False
+        wb.log({"x": 1.0}, step=1)
+        wb.log_table("tbl", [{"a": 1.0, "b": float("nan")}])
+        wb.log_summary({"done": True})

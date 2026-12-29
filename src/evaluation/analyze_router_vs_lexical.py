@@ -810,6 +810,9 @@ def run_router_vs_lexical_diagnostic(args: argparse.Namespace) -> dict[str, obje
     args.out_path.parent.mkdir(parents=True, exist_ok=True)
     save_json_atomic(args.out_path, report)
     mirror_output_dir(args.out_path.parent)
+    from evaluation.wandb_logger import log_router_vs_lexical_to_wandb  # noqa: PLC0415
+
+    log_router_vs_lexical_to_wandb(report)
     _print_diagnostic_summary(report)
     print(f"[router-vs-lexical] Wrote {args.out_path} in {report['elapsed_seconds']:.1f}s", flush=True)
     return report
