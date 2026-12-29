@@ -9,6 +9,7 @@ CKPT_DIR=${CKPT_DIR:-auto}
 DATA_DIR=${DATA_DIR:-.cache/data}
 OUT_PATH=${OUT_PATH:-auto}
 OFFLOAD_DIR=${OFFLOAD_DIR:-.cache/offload}
+LUT_CACHE_DIR=${LUT_CACHE_DIR:-.cache/qwen38_lut}
 GPU_LAYERS=${GPU_LAYERS:-2}
 CPU_LAYERS=${CPU_LAYERS:-0}
 CLUSTER_AUTO=${CLUSTER_AUTO:-no}
@@ -27,6 +28,7 @@ exec "$PYTHON" -m evaluation.analyze_router_vs_lexical \
   --data-dir "$DATA_DIR" \
   --out-path "$OUT_PATH" \
   --offload-dir "$OFFLOAD_DIR" \
+  --lut-cache-dir "$LUT_CACHE_DIR" \
   --gpu-layers "$GPU_LAYERS" \
   --cpu-layers "$CPU_LAYERS" \
   --cluster-auto "$CLUSTER_AUTO" \

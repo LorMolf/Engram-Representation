@@ -39,6 +39,7 @@ from evaluation.qwen4_router_ops import Qwen4ExtendedEngramController, build_uni
 
 BLIMP_QWEN4_PREFIX = "\n"
 QWEN4_FIXED_LAYERS = (2, 12, 20, 28)
+QWEN38_FIXED_LAYERS = (2, 14, 24, 34)
 
 
 def _lm_head_device(model) -> torch.device | None:
@@ -1476,7 +1477,7 @@ def eval_qwen4_depth_geometry_and_stability(
         tap.detach()
 
     geom_rows, stab_rows, drift_vec = _summarize_layer_geometry_and_stability(clean_layers, pert_layers, perts, clean_ref_layers)
-    mid_idx = min(20, len(clean_layers) - 1)
+    mid_idx = min(len(clean_layers) // 2, len(clean_layers) - 1)
     summary = {
         "n_rows": len(noisy_rows),
         "n_layers": len(clean_layers),

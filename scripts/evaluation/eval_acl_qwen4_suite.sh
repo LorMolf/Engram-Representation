@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run finalized frozen ACL 2027 benchmark passes (shared, axis, repr) on Qwen4-35B-A3B.
+# Run finalized frozen ACL 2027 benchmark passes (shared, axis, repr) on Qwen4 or Qwen3.8.
 set -euo pipefail
 UV_ENV=${UV_ENV:-qwen4}
 source "$(dirname "${BASH_SOURCE[0]}")/../environment.sh"
@@ -12,8 +12,10 @@ DATA_DIR=${DATA_DIR:-.cache/data}
 OUT_DIR=${OUT_DIR:-auto}
 OUTPUT=${OUTPUT:-auto}
 OFFLOAD_DIR=${OFFLOAD_DIR:-.cache/offload}
+LUT_CACHE_DIR=${LUT_CACHE_DIR:-.cache/qwen38_lut}
 GPU_LAYERS=${GPU_LAYERS:-40}
 CPU_LAYERS=${CPU_LAYERS:-0}
+EXPERT_QUANT=${EXPERT_QUANT:-auto}
 PASSES=${PASSES:-shared}
 REPR_LAYERS=${REPR_LAYERS:-auto}
 MODES=${MODES:-""}
@@ -32,8 +34,10 @@ exec "$PYTHON" -m evaluation.eval_acl_qwen4_suite \
   --out-dir "$OUT_DIR" \
   --output "$OUTPUT" \
   --offload-dir "$OFFLOAD_DIR" \
+  --lut-cache-dir "$LUT_CACHE_DIR" \
   --gpu-layers "$GPU_LAYERS" \
   --cpu-layers "$CPU_LAYERS" \
+  --expert-quant "$EXPERT_QUANT" \
   --passes "$PASSES" \
   --repr-layers "$REPR_LAYERS" \
   --modes "$MODES" \

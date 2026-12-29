@@ -1182,12 +1182,17 @@ class OfficialHNetExperiment:
         self.args.out_dir.mkdir(parents=True, exist_ok=True)
         self.runtime_env = collect_runtime_env_metadata()
         self.resume_stamp = _engram_resume_stamp(args, self.runtime_env)
+        max_loaded = 1 if (args.objective == "layer_recon" and "qwen3.8" in args.model_id.lower()) else None
         self.model, self.tokenizer = load_qwen_engram_model(
             args.model_id,
             args.offload_dir,
             args.gpu_layers,
             args.cpu_layers,
             args.cluster_auto == "yes",
+            expert_quant=args.expert_quant,
+            max_loaded_layer=max_loaded,
+            lut_cache_dir=args.lut_cache_dir,
+            stream_load=args.stream_load,
         )
         self.tokenizer.padding_side = "right"
         self.model.requires_grad_(False)
@@ -1548,9 +1553,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", default="auto")
     parser.add_argument("--offload-dir", type=Path, default=Path(".cache/offload"))
+    parser.add_argument("--lut-cache-dir", default=".cache/qwen38_lut")
     parser.add_argument("--gpu-layers", type=int, default=40)
     parser.add_argument("--cpu-layers", type=int, default=0)
     parser.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
+    parser.add_argument("--expert-quant", choices=("auto", "none", "nf4"), default="auto")
+    parser.add_argument("--stream-load", choices=("auto", "yes", "no"), default="auto")
     parser.add_argument("--objective", choices=("lm", "layer_recon"), default="layer_recon")
     parser.add_argument("--schedule", choices=("full", "canonical"), default="full")
     parser.add_argument("--bits", type=int, default=4)

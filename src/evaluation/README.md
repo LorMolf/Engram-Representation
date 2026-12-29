@@ -2,7 +2,8 @@
 
 | Command / Module | Purpose |
 | :--- | :--- |
-| `evaluation.engram_adapters` | Unified 3-model loaders (`Qwen4-35B-A3B`, `BLT-1B`, `BLT-7B`), `CPUHashEmbedding`, verbatim `SpaceByte` UTF-8 boundary rules, BLT byte-hash controller, and H-Net concept-clustering coherence diagnostics. |
+| `evaluation.engram_adapters` | Unified 4-model loaders (`Qwen4-35B-A3B`, `Qwen3.8-Flash-Next`, `BLT-1B`, `BLT-7B`), `CPUHashEmbedding`, verbatim `SpaceByte` UTF-8 boundary rules, BLT byte-hash controller, and H-Net concept-clustering coherence diagnostics. |
+| `evaluation.qwen38_stream_loader` | Shard-streamed loader, packed NF4 MoE expert bank (`PackedNF4Experts`), direct-slice `FP8EmbeddingTable` with disk-headroom safety guard, and `Q38-0` native-FP8 vs. NF4 parity gate for `Qwen/Qwen3.8-Flash-Next-FP8`. |
 | `evaluation.qwen4_router_ops` | Official `goombalab/hnet` `RoutingModule` + `DeChunkLayer` controller for Qwen4 Layer-2 PLE, 1D physical sparse CPU LUT gather, causal/oracle placement controls, Layer-0 lexical/rarity controls, `INT4`/`INT2`/`GateRQ` quantization, and sparse CPU gather microbenchmark. |
 | `evaluation.acl_bootstrap_stats` | 10,000-replicate paired cluster-bootstrap CIs, conditional gap retention, dual PopQA EM scoring, dense-surprisal stratification, and strict resume-stamp validation. |
 | `evaluation.acl_qwen4_scorers` | Strict zero-truncation Qwen4 scorers (7-stream BPB, byte-normalized MC, KV-cached stepwise PopQA 15-shot, Pass-C Few-NERD/WiC/FLORES/PAWS, 42-layer geometry & 5-corruption stability, and disjoint `GateRQ` calibration). |

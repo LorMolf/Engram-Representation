@@ -1,5 +1,5 @@
 #!/bin/bash
-# Train verbatim official goombalab/hnet (BRM) checkpoints on frozen Qwen4-35B-A3B.
+# Train verbatim official goombalab/hnet (BRM) checkpoints on frozen Qwen4 / Qwen3.8 Engram LLMs.
 set -euo pipefail
 UV_ENV=${UV_ENV:-qwen4}
 source "$(dirname "${BASH_SOURCE[0]}")/../environment.sh"
@@ -8,9 +8,12 @@ MODEL_ID=${MODEL_ID:-Qwen/Qwen4-35B-A3B-FP8}
 DATA_DIR=${DATA_DIR:-.cache/data}
 OUT_DIR=${OUT_DIR:-auto}
 OFFLOAD_DIR=${OFFLOAD_DIR:-.cache/offload}
+LUT_CACHE_DIR=${LUT_CACHE_DIR:-.cache/qwen38_lut}
 GPU_LAYERS=${GPU_LAYERS:-40}
 CPU_LAYERS=${CPU_LAYERS:-0}
 CLUSTER_AUTO=${CLUSTER_AUTO:-no}
+EXPERT_QUANT=${EXPERT_QUANT:-auto}
+STREAM_LOAD=${STREAM_LOAD:-auto}
 OBJECTIVE=${OBJECTIVE:-layer_recon}
 SCHEDULE=${SCHEDULE:-full}
 BITS=${BITS:-4}
@@ -36,9 +39,12 @@ exec "$PYTHON" -m evaluation.train_hnet_engram \
   --data-dir "$DATA_DIR" \
   --out-dir "$OUT_DIR" \
   --offload-dir "$OFFLOAD_DIR" \
+  --lut-cache-dir "$LUT_CACHE_DIR" \
   --gpu-layers "$GPU_LAYERS" \
   --cpu-layers "$CPU_LAYERS" \
   --cluster-auto "$CLUSTER_AUTO" \
+  --expert-quant "$EXPERT_QUANT" \
+  --stream-load "$STREAM_LOAD" \
   --objective "$OBJECTIVE" \
   --schedule "$SCHEDULE" \
   --bits "$BITS" \

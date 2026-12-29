@@ -765,12 +765,15 @@ def run_router_vs_lexical_diagnostic(args: argparse.Namespace) -> dict[str, obje
     """
     t0 = time.time()
     runtime_env = collect_runtime_env_metadata()
+    max_loaded = 1 if "qwen3.8" in args.model_id.lower() else None
     model, tokenizer = load_qwen_engram_model(
         args.model_id,
         args.offload_dir,
         gpu_layers=args.gpu_layers,
         cpu_layers=args.cpu_layers,
         cluster_auto=(args.cluster_auto == "yes"),
+        max_loaded_layer=max_loaded,
+        lut_cache_dir=args.lut_cache_dir,
     )
     tc = getattr(getattr(model, "config", None), "text_config", getattr(model, "config", None))
     ple_ids = getattr(tc, "ple_layer_ids", None)
@@ -822,6 +825,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--data-dir", type=Path, default=Path(".cache/data"))
     p.add_argument("--out-path", default="auto")
     p.add_argument("--offload-dir", type=Path, default=Path(".cache/offload"))
+    p.add_argument("--lut-cache-dir", default=".cache/qwen38_lut")
     p.add_argument("--gpu-layers", type=int, default=2)
     p.add_argument("--cpu-layers", type=int, default=0)
     p.add_argument("--cluster-auto", choices=("yes", "no"), default="no")

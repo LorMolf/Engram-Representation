@@ -12,9 +12,11 @@ DATA_DIR=${DATA_DIR:-.cache/data}
 CACHE_DIR=${CACHE_DIR:-auto}
 OUT_PATH=${OUT_PATH:-auto}
 OFFLOAD_DIR=${OFFLOAD_DIR:-.cache/offload}
+LUT_CACHE_DIR=${LUT_CACHE_DIR:-.cache/qwen38_lut}
 GPU_LAYERS=${GPU_LAYERS:-40}
 CPU_LAYERS=${CPU_LAYERS:-0}
 CLUSTER_AUTO=${CLUSTER_AUTO:-no}
+EXPERT_QUANT=${EXPERT_QUANT:-auto}
 LUT_DEVICE=${LUT_DEVICE:-auto}
 BATCH_SIZE=${BATCH_SIZE:-0}
 BPB_DOCS=${BPB_DOCS:-96}
@@ -34,9 +36,11 @@ exec "$PYTHON" -m evaluation.audit_form_meaning \
   --cache-dir "$CACHE_DIR" \
   --out-path "$OUT_PATH" \
   --offload-dir "$OFFLOAD_DIR" \
+  --lut-cache-dir "$LUT_CACHE_DIR" \
   --gpu-layers "$GPU_LAYERS" \
   --cpu-layers "$CPU_LAYERS" \
   --cluster-auto "$CLUSTER_AUTO" \
+  --expert-quant "$EXPERT_QUANT" \
   --lut-device "$LUT_DEVICE" \
   --batch-size "$BATCH_SIZE" \
   --bpb-docs "$BPB_DOCS" \

@@ -38,6 +38,15 @@ REQUIRED_RESULT_FILES: tuple[str, ...] = (
     "blt_7b_hnet_mechanistic.json",
 )
 
+QWEN38_RESULT_FILES: tuple[str, ...] = (
+    "qwen38_nf4_parity.json",
+    "qwen38_official_hnet_training.json",
+    "qwen38_acl_suite.json",
+    "qwen38_form_meaning_audit.json",
+    "qwen38_router_vs_lexical.json",
+    "qwen38_hnet_mechanistic.json",
+)
+
 FORBIDDEN_TEX_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("todocell", re.compile(r"\\todocell\b")),
     ("MOCK-TODO", re.compile(r"MOCK-TODO")),
@@ -187,6 +196,8 @@ def _audit_artifact_semantics(fname: str, data: dict) -> list[str]:
         errs.append(f"{fname}: empty form-meaning modes")
     elif fname.endswith("_acl_suite.json") and not _shared_modes(data):
         errs.append(f"{fname}: empty Pass-A shared modes")
+    elif fname.endswith("_nf4_parity.json") and data.get("passed") is not True:
+        errs.append(f"{fname}: Q38-0 NF4 parity gate did not pass")
     return errs
 
 
@@ -334,6 +345,7 @@ def extract_paper_metrics(loaded: dict[str, dict]) -> dict[str, object]:
         ("blt_1b", "blt_1b_acl_suite.json"),
         ("blt_7b", "blt_7b_acl_suite.json"),
         ("qwen4", "qwen4_acl_suite.json"),
+        ("qwen38", "qwen38_acl_suite.json"),
     )
     for model_key, fname in suite_map:
         if fname not in loaded:
@@ -472,11 +484,16 @@ def verify_main_cross_model_table(paper_dir: Path, shared_metrics: dict[str, dic
     return errors
 
 
-def run_strict_audit(results_dir: Path, paper_dir: Path) -> tuple[dict[str, object], list[str]]:
+def run_strict_audit(
+    results_dir: Path,
+    paper_dir: Path,
+    include_qwen38: bool = False,
+) -> tuple[dict[str, object], list[str]]:
     """
     Execute all JSON integrity, LaTeX hygiene, Hume trace, and table ULP checks.
     """
-    loaded, errors = audit_results_json_tree(results_dir)
+    req = REQUIRED_RESULT_FILES + (QWEN38_RESULT_FILES if include_qwen38 else ())
+    loaded, errors = audit_results_json_tree(results_dir, required_files=req)
     errors.extend(audit_paper_tex_hygiene(paper_dir))
     summary = extract_paper_metrics(loaded)
     errors.extend(verify_hume_trace_in_figures(paper_dir, list(summary["hume_trace"])))
@@ -492,6 +509,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--results-dir", type=Path, default=Path("results"))
     parser.add_argument("--paper-dir", type=Path, default=Path("paper"))
     parser.add_argument("--export-summary", type=Path, default=None)
+    parser.add_argument("--include-qwen38", action="store_true")
     parser.add_argument("--verify-strict", action="store_true")
     return parser.parse_args()
 
@@ -501,7 +519,7 @@ def main() -> None:
     Run manuscript artifact extraction and optional strict pre-submission verification.
     """
     args = parse_args()
-    summary, errors = run_strict_audit(args.results_dir, args.paper_dir)
+    summary, errors = run_strict_audit(args.results_dir, args.paper_dir, include_qwen38=args.include_qwen38)
     if args.export_summary is not None:
         save_json_atomic(args.export_summary, summary)
         print(f"[sync-paper] Exported metric summary to {args.export_summary}", flush=True)

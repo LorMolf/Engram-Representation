@@ -53,6 +53,7 @@ from evaluation.form_meaning_collectors import (
     BLT_FM_STAGES,
     BLTFormMeaningCollector,
     BLTResampleOrQuantHashHook,
+    QWEN38_FM_LAYERS,
     QWEN4_FM_LAYERS,
     Qwen4FormMeaningCollector,
     extract_blt_stream,
@@ -440,7 +441,7 @@ def run_qwen4_audit(args: argparse.Namespace, datasets: dict, manifest: dict) ->
     """
     model, tokenizer = load_qwen_engram_model(
         args.model_id, offload_dir=args.offload_dir, gpu_layers=args.gpu_layers, cpu_layers=args.cpu_layers,
-        cluster_auto=(args.cluster_auto == "yes"),
+        cluster_auto=(args.cluster_auto == "yes"), expert_quant=args.expert_quant, lut_cache_dir=args.lut_cache_dir,
     )
     num_layers = int(getattr(getattr(model.config, "text_config", model.config), "num_hidden_layers", 40))
     decoder_taps = qwen_decoder_taps_for_layers(num_layers)
@@ -734,9 +735,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--cache-dir", default="auto")
     p.add_argument("--out-path", default="auto")
     p.add_argument("--offload-dir", type=Path, default=Path(".cache/offload"))
+    p.add_argument("--lut-cache-dir", default=".cache/qwen38_lut")
     p.add_argument("--gpu-layers", type=int, default=40)
     p.add_argument("--cpu-layers", type=int, default=0)
     p.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
+    p.add_argument("--expert-quant", choices=("auto", "none", "nf4"), default="auto")
     p.add_argument("--lut-device", choices=("auto", "cpu", "cuda"), default="auto")
     p.add_argument("--batch-size", type=int, default=0)
     p.add_argument("--bpb-docs", type=int, default=96)
@@ -768,7 +771,7 @@ def _init_form_meaning_manifest(args: argparse.Namespace, datasets: dict, ds_man
     Validate or initialize `<cache_dir>/manifest.json` with strict model-ID and resume-stamp checks.
     """
     if args.model == "qwen4":
-        init_layers = list(QWEN4_FM_LAYERS)
+        init_layers = list(QWEN38_FM_LAYERS if "qwen3.8" in args.model_id.lower() else QWEN4_FM_LAYERS)
         init_primary = qwen_primary_layer_from_layers(init_layers)
     else:
         init_layers = list(BLT_FM_STAGES)
@@ -783,6 +786,8 @@ def _init_form_meaning_manifest(args: argparse.Namespace, datasets: dict, ds_man
         "prefix_causal_spans": args.model == "blt",
         "transformers_git_sha": runtime_env["transformers_git_sha"],
     }
+    if "qwen3.8" in args.model_id.lower():
+        fm_stamp["expert_quant"] = args.expert_quant
     fresh_factory = lambda: {
         "model": args.model,
         "model_id": args.model_id,

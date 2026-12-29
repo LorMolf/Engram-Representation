@@ -2,7 +2,8 @@
 
 | Launcher | Module | Purpose |
 | :--- | :--- | :--- |
-| `scripts/evaluation/train_hnet_engram.sh` | `evaluation.train_hnet_engram` | Train verbatim official `goombalab/hnet` (BRM) checkpoints on frozen `Qwen/Qwen4-35B-A3B-FP8`. |
+| `scripts/evaluation/qwen38_stream_loader.sh` | `evaluation.qwen38_stream_loader` | Run the `Q38-0` native-FP8 vs. packed-NF4 parity gate on `Qwen/Qwen3.8-Flash-Next-FP8`. |
+| `scripts/evaluation/train_hnet_engram.sh` | `evaluation.train_hnet_engram` | Train verbatim official `goombalab/hnet` (BRM) checkpoints on frozen `Qwen4-35B-A3B` or `Qwen3.8-Flash-Next`. |
 | `scripts/evaluation/train_hnet_blt.sh` | `evaluation.train_hnet_blt` | Train end-to-end unsupervised `goombalab/hnet` (BRM) checkpoints on frozen Meta `facebook/blt-1b` or `facebook/blt-7b`. |
 | `scripts/evaluation/eval_acl_qwen4_suite.sh` | `evaluation.eval_acl_qwen4_suite` | Run unified ACL evaluation passes (`shared`, `axis`, `repr`) and controls on `Qwen/Qwen4-35B-A3B-FP8`. |
 | `scripts/evaluation/eval_acl_blt_suite.sh` | `evaluation.eval_acl_blt_suite` | Run unified ACL evaluation passes (`shared`, `axis`, `repr`, `orders`) on Meta `facebook/blt-1b` or `facebook/blt-7b`. |

@@ -2,11 +2,12 @@
 
 Boundary-Routed Memory (**BRM**): dynamic H-Net boundary routing (`goombalab/hnet`) and low-bit quantization (`INT4`/`INT2`) for off-accelerator hashed $n$-gram (Engram) lookup tables across token-level and byte-level open-weight language models, keeping 100% of base backbone weights strictly frozen.
 
-## Locked 3-Model Study
+## Locked 4-Model Study
 
 1. **`Qwen/Qwen4-35B-A3B-FP8`** — 40-layer MoE token-level LLM with a native `20.5B` Layer-2 bigram+trigram context-gated Engram table (`layers.1.ple`, `19.1 GB` FP8).
-2. **`facebook/blt-1b`** — 1.0B byte-level Meta BLT LLM with 6 un-gated Layer-0 byte hash tables ($n \in \{3..8\}$, `3.07B` params, `6.14 GB` BF16).
-3. **`facebook/blt-7b`** — 7.0B byte-level Meta BLT LLM with 6 un-gated Layer-0 byte hash tables ($n \in \{3..8\}$, `3.84B` params, `7.68 GB` BF16).
+2. **`Qwen/Qwen3.8-Flash-Next-FP8`** — 48-layer MoE token-level LLM (`512` experts, `d=2560`) with a native `51.2B` Layer-2 bigram+trigram context-gated Engram table (`layers.1.ple`, `51.2 GB` FP8), shard-streamed with native FP8 Stage A (`L0..L1`) and packed NF4 MoE Stage B (`~74.8 GB` VRAM + `51.2 GB` CPU LUT).
+3. **`facebook/blt-1b`** — 1.0B byte-level Meta BLT LLM with 6 un-gated Layer-0 byte hash tables ($n \in \{3..8\}$, `3.07B` params, `6.14 GB` BF16).
+4. **`facebook/blt-7b`** — 7.0B byte-level Meta BLT LLM with 6 un-gated Layer-0 byte hash tables ($n \in \{3..8\}$, `3.84B` params, `7.68 GB` BF16).
 
 ## Repository Layout
 
@@ -80,6 +81,14 @@ MODEL_ID=facebook/blt-7b PASSES="shared repr axis orders" INCLUDE_PAWS=yes \
   bash scripts/evaluation/eval_acl_blt_suite.sh
 MODEL=blt MODEL_ID=facebook/blt-7b bash scripts/evaluation/audit_form_meaning.sh
 MODEL=blt MODEL_ID=facebook/blt-7b bash scripts/evaluation/analyze_hnet_routing.sh
+
+# --- Model 4: Qwen3.8-Flash-Next-FP8 (96+ GB GPU; Stage A native FP8 L0..1 + Stage B Packed NF4 48L) ---
+bash scripts/evaluation/qwen38_stream_loader.sh
+MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 bash scripts/evaluation/train_hnet_engram.sh
+MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 GPU_LAYERS=48 PASSES="shared axis repr" bash scripts/evaluation/eval_acl_qwen4_suite.sh
+MODEL=qwen4 MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 GPU_LAYERS=48 bash scripts/evaluation/audit_form_meaning.sh
+MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 bash scripts/evaluation/analyze_router_vs_lexical.sh
+MODEL=qwen4 MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 bash scripts/evaluation/analyze_hnet_routing.sh
 ```
 
 ### 4. Strict Manuscript & Artifact Verification

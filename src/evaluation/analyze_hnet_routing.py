@@ -479,8 +479,10 @@ def run_qwen4_analysis(args: argparse.Namespace) -> dict:
     """
     Execute all Qwen4 mechanistic H-Net analyses using fast Layer-2 early-exit collection.
     """
+    max_loaded = 1 if "qwen3.8" in args.model_id.lower() else None
     model, tokenizer = load_qwen_engram_model(
         args.model_id, args.offload_dir, args.gpu_layers, args.cpu_layers, args.cluster_auto == "yes",
+        max_loaded_layer=max_loaded, lut_cache_dir=args.lut_cache_dir,
     )
     ple = model.model.language_model.layers[1].ple
     ple_dev, ple_snap = next(ple.norm_conv.parameters()).device, snapshot_engram_projections(ple)
@@ -618,6 +620,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--ckpt-dir", default="auto")
     parser.add_argument("--out-path", default="auto")
     parser.add_argument("--offload-dir", type=Path, default=Path(".cache/offload"))
+    parser.add_argument("--lut-cache-dir", default=".cache/qwen38_lut")
     parser.add_argument("--gpu-layers", type=int, default=40)
     parser.add_argument("--cpu-layers", type=int, default=0)
     parser.add_argument("--cluster-auto", choices=("yes", "no"), default="no")

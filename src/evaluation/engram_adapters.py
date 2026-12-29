@@ -21,6 +21,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from transformers import AutoConfig, AutoModelForImageTextToText, AutoTokenizer
 
+from evaluation.qwen38_stream_loader import load_qwen38_streamed
 from evaluation.qwen4_router_ops import (
     ModeSpec,
     build_qwen4_device_map,
@@ -265,18 +266,40 @@ def load_qwen_engram_model(
     cluster_auto: bool = False,
     expert_quant: str = "none",
     max_loaded_layer: int | None = None,
-    lut_cache_dir: Path | str = ".cache/offload",
+    lut_cache_dir: Path | str = ".cache/qwen38_lut",
     stream_load: str = "auto",
 ):
     """
-    Load official `Qwen/Qwen4-35B-A3B-FP8` with CPU-pinned 20.5B Layer-2 Engram LUT.
+    Load official `Qwen/Qwen4-35B-A3B-FP8` or shard-streamed `Qwen/Qwen3.8-Flash-Next-FP8` with CPU-pinned LUT.
     """
-    del expert_quant, max_loaded_layer, lut_cache_dir, stream_load
     offload_dir.mkdir(parents=True, exist_ok=True)
     cfg = AutoConfig.from_pretrained(model_id, trust_remote_code=True)
     tc = getattr(cfg, "text_config", cfg)
     num_layers = int(tc.num_hidden_layers)
     ple_idx = int(tc.ple_layer_ids[0]) - 1 if getattr(tc, "ple_layer_ids", None) else 1
+
+    resolved_quant = ("nf4" if (num_layers == 48 and max_loaded_layer is None) else "none") if expert_quant == "auto" else expert_quant
+    eff_gpu_layers = int(gpu_layers)
+    eff_cpu_layers = int(cpu_layers)
+    if num_layers == 48 and resolved_quant == "nf4" and max_loaded_layer is None and (eff_gpu_layers + eff_cpu_layers) == 40:
+        eff_gpu_layers = 48
+        eff_cpu_layers = 0
+
+    use_stream = num_layers == 48 and (
+        stream_load == "yes"
+        or resolved_quant == "nf4"
+        or max_loaded_layer is not None
+        or (stream_load == "auto" and not cluster_auto)
+    )
+    if use_stream:
+        return load_qwen38_streamed(
+            model_id=model_id,
+            gpu_layers=eff_gpu_layers,
+            cpu_layers=eff_cpu_layers,
+            expert_quant=resolved_quant,
+            max_loaded_layer=max_loaded_layer,
+            lut_cache_dir=lut_cache_dir,
+        )
 
     tok_kwargs = {"subfolder": "tokenizer-compat"} if "Qwen4-35B" in model_id else {"trust_remote_code": True}
     tokenizer = AutoTokenizer.from_pretrained(model_id, **tok_kwargs)

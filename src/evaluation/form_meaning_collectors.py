@@ -34,15 +34,16 @@ from evaluation.qwen4_router_ops import (
 
 QWEN4_FM_LAYERS = ("L0", "L2", "L12", "L20", "L28", "L36")
 QWEN4_DECODER_TAPS = (2, 12, 20, 28, 36)
+QWEN38_FM_LAYERS = ("L0", "L2", "L14", "L24", "L34", "L44")
+QWEN38_DECODER_TAPS = (2, 14, 24, 34, 44)
 BLT_FM_STAGES = ("enc_out", "global_mid", "global_out", "dec_mid", "dec_out")
 
 
 def qwen_decoder_taps_for_layers(num_hidden_layers: int) -> tuple[int, ...]:
     """
-    Return form-vs-meaning decoder layer taps (`(2, 12, 20, 28, 36)` for 40L Qwen4).
+    Return form-vs-meaning decoder layer taps (`(2, 12, 20, 28, 36)` for 40L Qwen4, `(2, 14, 24, 34, 44)` for 48L Qwen3.8).
     """
-    del num_hidden_layers
-    return QWEN4_DECODER_TAPS
+    return QWEN38_DECODER_TAPS if int(num_hidden_layers) >= 48 else QWEN4_DECODER_TAPS
 
 
 def qwen_fm_layers_for_taps(decoder_taps: tuple[int, ...]) -> tuple[str, ...]:

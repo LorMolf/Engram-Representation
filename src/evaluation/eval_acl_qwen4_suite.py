@@ -60,6 +60,7 @@ from evaluation.acl_bootstrap_stats import (
 )
 from evaluation.acl_qwen4_scorers import (
     BLIMP_QWEN4_PREFIX,
+    QWEN38_FIXED_LAYERS,
     QWEN4_FIXED_LAYERS,
     _choice_letter_token_ids,
     _encode_strict_continuations,
@@ -869,6 +870,8 @@ def _run_shared_pass(args, model, tokenizer, controller, ple_snap, ple_dev, runt
         "model_id": args.model_id, "pass": "shared", "smoke": bool(args.smoke),
         "dataset_sha256": json_sha256(manifests), "transformers_git_sha": runtime_env["transformers_git_sha"],
     }
+    if "qwen3.8" in args.model_id.lower():
+        pass_stamp["expert_quant"] = args.expert_quant
     state = validate_or_init_resume_state(out_path, args.resume, args.model_id, pass_stamp, lambda: {"modes": {}})
     state["manifests"], state["runtime_env"] = manifests, runtime_env
     modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(SMOKE_MODES if args.smoke else QWEN4_SHARED_MODES)
@@ -968,6 +971,8 @@ def _run_axis_pass(args, model, tokenizer, controller, ple_snap, ple_dev, runtim
         "model_id": args.model_id, "pass": "axis", "smoke": bool(args.smoke),
         "dataset_sha256": json_sha256(manifests), "transformers_git_sha": runtime_env["transformers_git_sha"],
     }
+    if "qwen3.8" in args.model_id.lower():
+        pass_stamp["expert_quant"] = args.expert_quant
     state = validate_or_init_resume_state(out_path, args.resume, args.model_id, pass_stamp, lambda: {"modes": {}})
     state["manifests"], state["runtime_env"] = manifests, runtime_env
     modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(SMOKE_MODES if args.smoke else QWEN4_AXIS_MODES)
@@ -1071,14 +1076,13 @@ def _load_repr_datasets(args) -> tuple[dict, dict, list[str]]:
 
 def resolve_qwen_repr_layers(repr_layers_arg: str, num_hidden_layers: int) -> tuple[int, ...]:
     """
-    Resolve Pass-C decoder tap indices (`2, 12, 20, 28` on 40L Qwen4).
+    Resolve Pass-C decoder tap indices (`2, 12, 20, 28` on 40L Qwen4; `2, 14, 24, 34` on 48L Qwen3.8).
     """
-    del num_hidden_layers
     if repr_layers_arg and repr_layers_arg != "auto":
         parsed = tuple(int(x.strip()) for x in repr_layers_arg.split(",") if x.strip())
         assert len(parsed) >= 1, f"invalid --repr-layers: {repr_layers_arg!r}"
         return parsed
-    return QWEN4_FIXED_LAYERS
+    return QWEN38_FIXED_LAYERS if int(num_hidden_layers) >= 48 else QWEN4_FIXED_LAYERS
 
 
 def mid_depth_layer_key(repr_layers: tuple[int, ...]) -> str:
@@ -1202,6 +1206,8 @@ def _run_repr_pass(args, model, tokenizer, controller, ple_snap, ple_dev, runtim
         "repr_layers": list(repr_layers), "include_paws": bool(args.include_paws),
         "dataset_sha256": json_sha256(manifests), "transformers_git_sha": runtime_env["transformers_git_sha"],
     }
+    if "qwen3.8" in args.model_id.lower():
+        pass_stamp["expert_quant"] = args.expert_quant
     state = validate_or_init_resume_state(out_path, args.resume, args.model_id, pass_stamp, lambda: {"modes": {}})
     state.update({"manifests": manifests, "runtime_env": runtime_env, "repr_layers": list(repr_layers), "primary_repr_layer": mid_key})
     raw_modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(SMOKE_MODES if args.smoke else QWEN4_REPR_MODES)
@@ -1324,7 +1330,8 @@ def _dry_run_qwen4_lengths(args) -> None:
     # Tokenizer-only dry run avoids importing full model weights on CPU.
     from transformers import AutoTokenizer  # noqa: PLC0415
 
-    tokenizer = AutoTokenizer.from_pretrained(args.model_id, subfolder="tokenizer-compat")
+    tok_kwargs = {"subfolder": "tokenizer-compat"} if "Qwen4-35B" in args.model_id else {"trust_remote_code": True}
+    tokenizer = AutoTokenizer.from_pretrained(args.model_id, **tok_kwargs)
     report: dict[str, int] = {}
     if "shared" in args.passes:
         report.update(_check_shared_lengths(args, tokenizer))
@@ -1380,8 +1387,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--out-dir", default="auto")
     p.add_argument("--output", default="auto")
     p.add_argument("--offload-dir", default=".cache/offload")
+    p.add_argument("--lut-cache-dir", default=".cache/qwen38_lut")
     p.add_argument("--gpu-layers", type=int, default=40)
     p.add_argument("--cpu-layers", type=int, default=0)
+    p.add_argument("--expert-quant", choices=("auto", "none", "nf4"), default="auto")
     p.add_argument("--passes", nargs="+", default=["shared"])
     p.add_argument("--repr-layers", default="auto")
     p.add_argument("--modes", default="")
@@ -1426,6 +1435,8 @@ def main() -> None:
         Path(args.offload_dir),
         gpu_layers=args.gpu_layers,
         cpu_layers=args.cpu_layers,
+        expert_quant=args.expert_quant,
+        lut_cache_dir=args.lut_cache_dir,
     )
     controller = Qwen4ExtendedEngramController(model)
     ple_snap = snapshot_engram_projections(controller.ple)

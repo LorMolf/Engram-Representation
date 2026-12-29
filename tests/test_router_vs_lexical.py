@@ -499,6 +499,7 @@ def test_candidate_sentences_and_thin_launcher_cli_parity(monkeypatch) -> None:
         "--data-dir": ".cache/data",
         "--out-path": "auto",
         "--offload-dir": "/tmp/offload",
+        "--lut-cache-dir": ".cache/qwen38_lut",
         "--gpu-layers": "2",
         "--cpu-layers": "0",
         "--cluster-auto": "no",
