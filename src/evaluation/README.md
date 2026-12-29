@@ -17,3 +17,4 @@
 | `python -m evaluation.analyze_form_meaning_stats` | Offline 10,000-replicate cluster-bootstrap and depth-crossover analyzer for cached form-vs-meaning `.npz` embeddings. |
 | `python -m evaluation.analyze_hnet_routing` | Checkpoint-driven mechanistic H-Net routing analysis (Pre-Gate EMA gate suppression, router-to-gate alignment, linguistic/entity/UTF-8 enrichment, and chunk-length distributions). |
 | `python -m evaluation.analyze_router_vs_lexical` | Fast Layer-0..1 contextual-vs-lexical router disagreement (IoU, kappa), repeated-type (`len(occ) >= 2`) position-matched repetition drops, and live candidate sentence traces. |
+| `python -m evaluation.sync_paper_artifacts` | Deterministic metric extractor and strict pre-submission verifier reconciling `paper/` tables, Hume routing traces, and forbidden tokens against `results/*.json`. |

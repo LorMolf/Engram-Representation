@@ -10,6 +10,7 @@
 | `tests/test_qwen4_kv_step_parity.py` | Verifies batched `step_dechunk_layer` (`B >= 1`), 2-token cached n-gram hashing (`state_idx=2`), KV-cached stepwise `RoutingModule.step()` parity against `use_cache=False`, and bit-exact `quantize_on_gather`. |
 | `tests/test_blt7b_axis_repr.py` | Verifies `ensure_blt_rope_capacity`, single-pass `" A".." D"` BLT MC equivalence, prefix-causal BLT span extraction, BOS-preserving resample hooks, `CPUHashEmbedding` bit-exact parity, and shell launcher CLI parity. |
 | `tests/test_router_vs_lexical.py` | Verifies Layer-0 lexical/rarity masks, Unicode combining mark / CJK classification, repeated-type (`len(occ) >= 2`) position-matched repetition drops, candidate traces, and launcher parity. |
+| `tests/test_sync_paper_artifacts.py` | Verifies uniform rounding, 0.5-ULP table reconciliation, logged Hume trace checking, NaN rejection, and forbidden LaTeX token detection. |
 
 Run:
 ```bash

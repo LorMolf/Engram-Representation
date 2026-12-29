@@ -10,6 +10,7 @@
 | `scripts/evaluation/analyze_form_meaning_stats.sh` | `evaluation.analyze_form_meaning_stats` | Run offline 10,000-replicate cluster-bootstrap stats on cached form-vs-meaning embeddings. |
 | `scripts/evaluation/analyze_hnet_routing.sh` | `evaluation.analyze_hnet_routing` | Run checkpoint-driven mechanistic H-Net routing and UTF-8 / linguistic enrichment analyses. |
 | `scripts/evaluation/analyze_router_vs_lexical.sh` | `evaluation.analyze_router_vs_lexical` | Run the Layer-0..1 contextual-vs-lexical router disagreement, repeated-type repetition, and live-trace diagnostic on `Qwen4-35B-A3B`. |
+| `scripts/evaluation/sync_paper_artifacts.sh` | `evaluation.sync_paper_artifacts` | Strictly audit all `paper/` tables, traces, and LaTeX hygiene against frozen `results/*.json`. |
 
 Examples:
 ```bash

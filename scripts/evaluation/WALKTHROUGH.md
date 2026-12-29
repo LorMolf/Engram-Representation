@@ -1,7 +1,7 @@
 # evaluation: walkthroughs
 
 ## qwen4-official-engram-audit: Live trace of official Qwen/Qwen4-35B-A3B-FP8 20.5B Layer-2 Engram causal audit
-- commit: 3aa4d9e
+- commit: b64e7a4
 - source: Colab G4 (NVIDIA RTX PRO 6000 Blackwell, 102 GB VRAM, CC 12.0, 176 GiB RAM) run (`notebooks/06_qwen4_engram_audit.ipynb`) and unified `evaluation.qwen4_router_ops` / `evaluation.eval_acl_qwen4_suite` verification
 - code: notebooks/06_qwen4_engram_audit.ipynb
 
@@ -25,7 +25,7 @@ Every measurement below is copied from the live Blackwell run (`GPU_LAYERS=40 CP
 - `plot_qwen4_engram.py` / `plot_qwen4_engram.sh` rendered all four verified figures (`qwen4_engram_gate_anatomy.png`, `qwen4_engram_depth_ablation.png`, `qwen4_engram_causal_quality.png`, `qwen4_engram_perturbation_and_shift.png`); `notebooks/06_qwen4_engram_audit.ipynb` reproduces the full workflow.
 
 ## blt-1b-engram-audit: Live L4 trace of official Meta `facebook/blt-1b` 6-order byte hash n-gram Engram audit and unified 3-model adapters
-- commit: 3aa4d9e
+- commit: b64e7a4
 - source: Colab NVIDIA L4 (`23 GB` VRAM, BF16) unified full-split run (`results/blt_1b_engram_audit.json`) and `pytest -v tests/test_engram_cluster_adapters.py`
 - code: src/evaluation/engram_adapters.py, tests/test_engram_cluster_adapters.py
 
@@ -45,7 +45,7 @@ Every measurement below is copied from the live NVIDIA L4 unified full-split exe
 - Unified Engram adapters and thin bash launchers (`audit_qwen38_flash_next.sh`, `audit_deepseek_v41_engram.sh`, `plot_engram_adapter_and_clustering.sh`) support `Qwen/Qwen3.8-Flash-Next-FP8` (`device_map=auto` + CPU LUT) and `deepseek-ai/DeepSeek-V4.1-Flash` (dual layers `[1, 14]`), verified by `pytest -v tests/test_engram_cluster_adapters.py` (`5 passed in 9.28s`). Multi-GPU execution of `Qwen3.8-Flash-Next` and `DeepSeek-V4.1-Flash` is deferred to cluster runs outside single-GPU Colab scope.
 
 ## official-hnet-engram-training: Live L4 trace of convergence-triggered WSD verbatim `goombalab/hnet` unsupervised training on Meta `facebook/blt-1b` and `Qwen/Qwen4-35B-A3B-FP8`
-- commit: 3aa4d9e
+- commit: b64e7a4
 - source: Colab NVIDIA L4 (`23 GB` VRAM, `53 GiB` RAM) runs of `train_hnet_blt.sh` (`results/blt_1b_official_hnet_training.json`) and `train_hnet_engram.sh` (`results/qwen4_official_hnet_training.json`), plus per-stream WSD / 1D sparse gather verification at `3aa4d9e`
 - code: src/memory/official_hnet.py, src/evaluation/train_hnet_blt.py, src/evaluation/train_hnet_engram.py, scripts/evaluation/train_hnet_blt.sh, scripts/evaluation/train_hnet_engram.sh, tests/test_official_hnet_engram.py
 
@@ -76,7 +76,7 @@ Every measurement below comes from saved raw JSON outputs; zero LLM backbone wei
   - `brm_n4_router_only_int4` (Pre-Gate EMA, `8.4M` router only, unchanged PLE projections): decay `1700->2100`, `best_step=1750`, `best_val_loss=0.06069` (`+36.0%` worse val MSE) at `best_val_rate=0.2792`.
 
 ## qwen4-reviewer-and-mechanistic-suite: Live L4 trace of Qwen4 router ops and dual-model mechanistic linguistic audit
-- commit: 3aa4d9e
+- commit: b64e7a4
 - source: Colab NVIDIA L4 (`23 GB` VRAM, `53 GiB` RAM) runs of `analyze_hnet_routing.sh` (`results/qwen4_hnet_mechanistic.json`, `results/blt_1b_hnet_mechanistic.json`) and `qwen4_router_ops.py` 1D sparse gather verification at `3aa4d9e`
 - code: src/evaluation/qwen4_router_ops.py, src/evaluation/analyze_hnet_routing.py, scripts/evaluation/analyze_hnet_routing.sh
 
