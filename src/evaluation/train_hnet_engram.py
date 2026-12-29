@@ -185,7 +185,7 @@ def _fixed_stride_routing_output(valid_mask: torch.Tensor, stride: int) -> Routi
 class OfficialHNetQwenEngram(nn.Module):
     """
     Couples verbatim `goombalab/hnet` `RoutingModule`, `ChunkLayer`, `DeChunkLayer`, and `ste_func`
-    directly around Qwen4 / Qwen3.8 Layer-2 PLE with Pre-Gate (default) or Post-Gate EMA dechunking.
+    directly around Qwen4 Layer-2 PLE with Pre-Gate (default) or Post-Gate EMA dechunking.
     """
 
     def __init__(
@@ -1491,7 +1491,10 @@ class OfficialHNetExperiment:
 
             if cleanup_cache:
                 shutil.rmtree(self.args.out_dir / "recon_cache", ignore_errors=True)
-            print(f"[brm] Saved {out_path} ({time.time() - t0:.1f}s)", flush=True)
+            results_copy = Path("results") / f"{model_slug_from_id(self.args.model_id)}_official_hnet_training.json"
+            results_copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(out_path, results_copy)
+            print(f"[brm] Saved {out_path} -> {results_copy} ({time.time() - t0:.1f}s)", flush=True)
 
         del self.model
         gc.collect()

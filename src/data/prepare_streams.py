@@ -19,8 +19,8 @@ from pathlib import Path
 from datasets import load_dataset
 
 
-# Default byte budget for fast single-A100 validation slices (5 MB of UTF-8 text).
-DEFAULT_STREAM_BYTES = 5_000_000
+# Default byte budget (~6,100 FineWeb-Edu docs covering 500 eval + 640 cal + 3,200 train + 10% val).
+DEFAULT_STREAM_BYTES = 30_000_000
 
 # BLT and H-Net character-drop and character-repeat rates.
 NOISY_DROP_RATE = 0.10
@@ -242,10 +242,14 @@ def main() -> None:
         output_path=args.output_dir / "fineweb_edu_stream.jsonl",
     )
     diag_info = export_diagnostic_benchmarks(args.output_dir, max_rows=args.max_eval_rows, seed=args.seed)
+    from data.acl_benchmark_datasets import load_flores_official_multilang  # noqa: PLC0415
+
+    _, _, flores_info = load_flores_official_multilang(args.output_dir / "flores_cache")
 
     manifest = {
         "stream": stream_info,
         "diagnostics": diag_info,
+        "flores200_official": flores_info,
     }
     (args.output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(json.dumps(manifest, indent=2))

@@ -87,6 +87,7 @@ QWEN4_DEFAULT_MODES = (
     "fixed_stride_n2_engram_int4",
     "brm_n4_int4",
     "brm_n4_int2",
+    "brm_n4_postgate_int4_trained",
     "brm_n4_hardzero_int4",
     "brm_n4_ffill_int4",
     "fixed_stride_n4_engram_int4",
@@ -393,7 +394,7 @@ def _run_qwen4_mode_loop(
     ple_dev: torch.device,
 ) -> None:
     """
-    Iterate over requested Qwen4/Qwen3.8 form-meaning modes, caching verified `.npz` outputs.
+    Iterate over requested Qwen4 form-meaning modes, caching verified `.npz` outputs.
     """
     modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(QWEN4_DEFAULT_MODES)
     lex_cal: dict[str, int | float | str] | None = None
@@ -732,8 +733,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--cache-dir", default="auto")
     p.add_argument("--out-path", default="auto")
     p.add_argument("--offload-dir", type=Path, default=Path(".cache/offload"))
-    p.add_argument("--gpu-layers", type=int, default=20)
-    p.add_argument("--cpu-layers", type=int, default=20)
+    p.add_argument("--gpu-layers", type=int, default=40)
+    p.add_argument("--cpu-layers", type=int, default=0)
     p.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
     p.add_argument("--lut-device", choices=("auto", "cpu", "cuda"), default="auto")
     p.add_argument("--batch-size", type=int, default=0)

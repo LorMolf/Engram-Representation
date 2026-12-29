@@ -751,7 +751,10 @@ def _ensure_flores200_official(cache_dir: Path) -> Path:
         return root_dir
 
     tar_path = cache_dir / "flores200_dataset.tar.gz"
-    if not tar_path.is_file():
+    parent_tar = cache_dir.parent / "flores200_dataset.tar.gz"
+    if not tar_path.is_file() and parent_tar.is_file():
+        tar_path = parent_tar
+    elif not tar_path.is_file():
         tmp = tar_path.with_suffix(".tmp")
         urllib.request.urlretrieve(FLORES200_OFFICIAL_TAR_URL, tmp)
         tmp.replace(tar_path)

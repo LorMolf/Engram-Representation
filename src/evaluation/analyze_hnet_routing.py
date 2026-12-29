@@ -35,7 +35,7 @@ from data.eval_splits import (
     DEFAULT_POPQA_ROWS,
     load_unified_eval_data,
 )
-from evaluation.acl_bootstrap_stats import model_slug_from_id
+from evaluation.acl_bootstrap_stats import model_slug_from_id, save_json_atomic
 from evaluation.engram_adapters import (
     BLT_EVAL_MAX_BYTES,
     _encode_byte_batch,
@@ -599,7 +599,7 @@ def resolve_hnet_routing_paths(
     """
     slug = model_slug_from_id(model_id)
     ck = Path(".cache/runs") / f"{slug}_hnet_conv" if str(ckpt_dir).strip().lower() == "auto" else Path(ckpt_dir)
-    op = ck / f"{slug}_hnet_mechanistic.json" if str(out_path).strip().lower() == "auto" else Path(out_path)
+    op = Path("results") / f"{slug}_hnet_mechanistic.json" if str(out_path).strip().lower() == "auto" else Path(out_path)
     return ck, op
 
 
@@ -613,9 +613,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--ckpt-dir", default="auto")
     parser.add_argument("--out-path", default="auto")
-    parser.add_argument("--offload-dir", type=Path, default=Path("/content/offload"))
-    parser.add_argument("--gpu-layers", type=int, default=16)
-    parser.add_argument("--cpu-layers", type=int, default=24)
+    parser.add_argument("--offload-dir", type=Path, default=Path(".cache/offload"))
+    parser.add_argument("--gpu-layers", type=int, default=40)
+    parser.add_argument("--cpu-layers", type=int, default=0)
     parser.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
     parser.add_argument("--lut-device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--max-domain-docs", type=int, default=DEFAULT_DOMAIN_DOCS)
@@ -636,8 +636,7 @@ def main() -> None:
     t0 = time.time()
     payload = run_qwen4_analysis(args) if args.model == "qwen4" else run_blt_analysis(args)
     payload["elapsed_seconds"] = time.time() - t0
-    args.out_path.parent.mkdir(parents=True, exist_ok=True)
-    args.out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    save_json_atomic(args.out_path, payload)
     print(f"[hnet-mech] Saved {args.out_path} ({payload['elapsed_seconds']:.1f}s)", flush=True)
 
 

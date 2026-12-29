@@ -1,7 +1,7 @@
 """
 Unified, strictly disjoint evaluation and multilingual training split loaders.
 
-Provides one canonical dataset interface shared across token-level (Qwen4 / Qwen3.8 / DeepSeek)
+Provides one canonical dataset interface shared across token-level (`Qwen4-35B-A3B`)
 and byte-level (Meta BLT-1B / BLT-7B) evaluations so every table row uses identical splits,
 zero calibration/train/eval overlap, and configurable caps (`0` loads full official splits).
 

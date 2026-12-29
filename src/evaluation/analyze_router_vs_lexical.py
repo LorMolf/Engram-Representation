@@ -3,7 +3,7 @@ Fast Layer-0..1 diagnostic comparing trained H-Net routers (`brm_n4_int4`, `brm_
 naive lexical/frequency routing baselines (`lexical_no_stopword`, `lexical_content_stride`, `static_rarity`).
 
 Places Layers 0-1 on GPU (`< 5 GB` VRAM; Layers 2-39 disk-offloaded on Qwen4 via `gpu_layers=2, cpu_layers=0`,
-or Stage-A partial-loaded on Qwen3.8 via `max_loaded_layer=1`) and exits early right before `ple_embedding`
+(loaded with `gpu_layers=2` on Qwen4) and exits early right before `ple_embedding`
 so forward passes perform zero CPU LUT gathers and zero Layers 2+ compute. Measures:
 1. Exact token-level routing disagreement (Jaccard IoU, precision, recall, F1, Cohen's kappa,
    content-word skip rate, subword-continuation hit rate, rare-token skip rate, common-token hit rate)

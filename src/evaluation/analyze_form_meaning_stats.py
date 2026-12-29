@@ -293,7 +293,7 @@ def _contrast_pair_rosters(model_kind: str) -> tuple[list[tuple[str, str, str]],
 
 def resolve_primary_layer(manifest: dict) -> str:
     """
-    Resolve the mid-depth primary layer (`L20` on 40L Qwen4, `L24` on 48L Qwen3.8, `global_out` on BLT).
+    Resolve the mid-depth primary layer (`L20` on 40L Qwen4, `global_out` on BLT).
     """
     if manifest.get("primary_layer"):
         return str(manifest["primary_layer"])
@@ -312,7 +312,7 @@ def _compute_flores_crossover(
     n_reps: int,
 ) -> dict:
     """
-    Compute paired cluster-level L2-vs-mid (`L20` Qwen4 / `L24` Qwen3.8) language-silhouette crossover tests.
+    Compute paired cluster-level L2-vs-mid (`L20` on Qwen4) language-silhouette crossover tests.
     """
     layers = list(manifest["layers"])
     if manifest["model"] != "qwen4" or "L2" not in layers or primary_layer not in layers:

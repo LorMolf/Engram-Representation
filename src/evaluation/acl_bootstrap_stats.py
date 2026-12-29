@@ -170,12 +170,19 @@ def collect_runtime_env_metadata() -> dict[str, str | list[int] | None]:
 
     cuda_dev = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
     cuda_cap = list(torch.cuda.get_device_capability(0)) if torch.cuda.is_available() else None
+    bf16_ok = bool(torch.cuda.is_bf16_supported()) if torch.cuda.is_available() else None
+    if torch.cuda.is_available():
+        assert bf16_ok, (
+            f"Refusing non-BF16 GPU ({cuda_dev}, compute capability {cuda_cap}); "
+            "ACL 2027 protocol requires native BF16 hardware (SM >= 8.0, never FP16/T4)"
+        )
     return {
         "torch_version": str(torch.__version__),
         "transformers_version": tf_ver,
         "transformers_git_sha": tf_sha,
         "cuda_device": cuda_dev,
         "cuda_capability": cuda_cap,
+        "bf16_supported": bf16_ok,
     }
 
 

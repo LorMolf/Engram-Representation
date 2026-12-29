@@ -1182,7 +1182,12 @@ def main() -> None:
             results["on"] = _eval_blt_suite(model, tokenizer, patcher, blt_mod, None, data, args.eval_batch_size)
             _save_blt_progress(out_path, args.model_id, args.bits, data["counts"], training_summary, results, t0, resume_stamp, runtime_env)
         _run_blt_schedule_loop(model, tokenizer, patcher, blt_mod, data, corpora, args, dev, out_path, results, training_summary, t0, resume_stamp, runtime_env)
-        print(f"[blt-brm] Saved {out_path} ({time.time() - t0:.1f}s)", flush=True)
+        results_copy = Path("results") / f"{model_slug_from_id(args.model_id)}_official_hnet_training.json"
+        results_copy.parent.mkdir(parents=True, exist_ok=True)
+        import shutil  # noqa: PLC0415
+
+        shutil.copy2(out_path, results_copy)
+        print(f"[blt-brm] Saved {out_path} -> {results_copy} ({time.time() - t0:.1f}s)", flush=True)
 
     del model
     gc.collect()

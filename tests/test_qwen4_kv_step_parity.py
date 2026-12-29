@@ -284,7 +284,7 @@ class _MockQwen4Model(nn.Module):
 
 class _MockLanguageModel(nn.Module):
     """
-    Inner language model exposing `embed_tokens` and `layers` matching Qwen4 / Qwen3.8 structure.
+    Inner language model exposing `embed_tokens` and `layers` matching Qwen4 structure.
     """
 
     def __init__(self, vocab_size: int, hidden_size: int, hc_count: int) -> None:
@@ -317,7 +317,7 @@ class _MockLanguageModel(nn.Module):
 
 class _WordHashTokenizer:
     """
-    Deterministic reversible word-piece-like mock tokenizer for offline RULER tests.
+    Deterministic reversible word-piece-like mock tokenizer for offline KV-decode tests.
     """
 
     pad_token_id = 0
@@ -466,7 +466,7 @@ def test_kv_stepwise_brm_matches_uncached_across_all_modes(batch_size: int, spec
 @pytest.mark.parametrize("bits", [4, 2])
 def test_quantize_on_gather_bit_exact_int4_and_int2(head_dim: int, bits: int) -> None:
     """
-    Verify `quantize_on_gather` (`group_size=32`) matches pre-quantized tables bit-for-bit on Qwen4 and Qwen3.8.
+    Verify `quantize_on_gather` (`group_size=32`) matches pre-quantized tables bit-for-bit on Qwen4.
     """
     torch.manual_seed(31)
     num_heads = 16

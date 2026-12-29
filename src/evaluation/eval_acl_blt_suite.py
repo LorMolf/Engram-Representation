@@ -104,25 +104,7 @@ BLT_ACL_MODES = (
     "entropy_patch_ffill_int4",
     "off",
 )
-BLT_7B_SHARED_MODES = (
-    "on",
-    "int4_all",
-    "int2_all",
-    "order_le6_int4",
-    "brm_n2_multi_int4",
-    "brm_n2_multi_int2",
-    "brm_n2_multi_n6_int4",
-    "brm_n4_multi_int4",
-    "brm_n4_multi_int2",
-    "brm_n4_en_only_int4",
-    "spacebyte_ffill_int4",
-    "spacebyte_utf8_ffill_int4",
-    "spacebyte_pred_utf8_ffill_int4",
-    "entropy_patch_ffill_int4",
-    "fixed_stride_n2_ffill_int4",
-    "fixed_stride_n4_ffill_int4",
-    "off",
-)
+BLT_7B_SHARED_MODES = BLT_ACL_MODES
 BLT_AXIS_MODES = (
     "on",
     "int4_all",
@@ -899,6 +881,82 @@ def _eval_blt_shared_domains(
     return dom_summary
 
 
+def _load_shared_partial(partial_file: Path | None, mode_stamp: dict | None, resume: bool) -> tuple[dict, dict]:
+    """
+    Reload matching subtask partial state for one Pass-A BLT mode when resuming across VM evictions.
+    """
+    if not (resume and partial_file is not None and partial_file.is_file()):
+        return {}, {}
+    saved = json.loads(partial_file.read_text(encoding="utf-8"))
+    if mode_stamp is not None and saved.get("resume_stamp") != mode_stamp:
+        return {}, {}
+    return dict(saved.get("summary", {})), dict(saved.get("items", {}))
+
+
+def _persist_shared_partial(partial_file: Path | None, mode_stamp: dict | None, summary: dict, items: dict) -> None:
+    """
+    Atomically save completed Pass-A subtasks so mid-mode preemptions resume without losing finished blocks.
+    """
+    if partial_file is not None:
+        _save_json_atomic(partial_file, {"resume_stamp": mode_stamp, "summary": summary, "items": items})
+
+
+def _eval_blt_core_downstream(
+    args,
+    mode: str,
+    model,
+    tokenizer,
+    patcher,
+    blt_mod,
+    hook,
+    data: dict,
+    patch_cache: dict,
+    isolated_patching: bool,
+    partial_file: Path | None,
+    mode_stamp: dict | None,
+    summary_part: dict,
+    mode_items: dict,
+    t0: float,
+) -> dict:
+    """
+    Evaluate clean HellaSwag, ARC-Challenge, XWinograd-ZH, and BLiMP with per-subtask partial checkpoints.
+    """
+    hs_res = dict(summary_part.get("hellaswag", {}))
+    if "clean" not in hs_res:
+        pr = _eval_blt_mc(
+            model, tokenizer, patcher, blt_mod, hook, data["hs_rows"], "ctx_clean", args.batch_size,
+            pert_key=None, patch_cache=patch_cache, cache_tag="hs_clean", isolated_patching=isolated_patching,
+        )
+        mode_items["hs_clean"] = pr.pop("per_item_correct")
+        hs_res["clean"] = pr
+        summary_part["hellaswag"] = hs_res
+        _persist_shared_partial(partial_file, mode_stamp, summary_part, mode_items)
+        print(f"[blt-shared:{mode}] hs_clean done ({time.time() - t0:.0f}s) HS-C={hs_res['clean']['accuracy']*100:.1f}%", flush=True)
+
+    if "arc_challenge" not in summary_part:
+        arc = _eval_blt_mc(model, tokenizer, patcher, blt_mod, hook, data["arc_rows"], "ctx", args.batch_size, patch_cache=patch_cache, cache_tag="arc", isolated_patching=isolated_patching)
+        mode_items["arc"] = arc.pop("per_item_correct")
+        summary_part["arc_challenge"] = arc
+        _persist_shared_partial(partial_file, mode_stamp, summary_part, mode_items)
+
+    if "xwinograd_zh" not in summary_part:
+        xw = _eval_blt_xwinograd_zh(model, tokenizer, patcher, blt_mod, hook, data["xw_rows"], args.batch_size, patch_cache=patch_cache, isolated_patching=isolated_patching)
+        mode_items["xw_all"] = xw.pop("per_item_correct_all")
+        mode_items["xw_clean"] = [h for h, ok in zip(mode_items["xw_all"], xw.pop("clean_mask")) if ok]
+        summary_part["xwinograd_zh"] = xw
+        _persist_shared_partial(partial_file, mode_stamp, summary_part, mode_items)
+        print(f"[blt-shared:{mode}] arc+xw done ({time.time() - t0:.0f}s) ARC={summary_part['arc_challenge']['accuracy']*100:.1f}% XW={xw['accuracy_clean_483']*100:.1f}%", flush=True)
+
+    if "blimp" not in summary_part:
+        blimp = _eval_blt_blimp(model, tokenizer, patcher, blt_mod, hook, data["blimp_rows"], args.batch_size * 2, patch_cache=patch_cache, isolated_patching=isolated_patching)
+        mode_items["blimp_all"] = blimp.pop("per_item_correct")
+        mode_items["blimp_eq"] = [h for h, ok in zip(mode_items["blimp_all"], blimp.pop("equal_byte_mask")) if ok]
+        summary_part["blimp"] = blimp
+        _persist_shared_partial(partial_file, mode_stamp, summary_part, mode_items)
+        print(f"[blt-shared:{mode}] blimp done ({time.time() - t0:.0f}s) BLiMP={blimp['accuracy_all']*100:.1f}%", flush=True)
+    return hs_res
+
+
 def _eval_blt_one_mode(
     args,
     mode: str,
@@ -912,43 +970,48 @@ def _eval_blt_one_mode(
     patch_cache: dict,
     isolated_patching: bool = False,
     qwen_first_tok_map: dict[str, list[int]] | None = None,
+    partial_file: Path | None = None,
+    mode_stamp: dict | None = None,
 ) -> tuple[dict, dict]:
     """
-    Evaluate one Meta BLT mode across Pass A (7-stream BPB, Noisy HellaSwag, ARC-C, XWinograd-ZH, BLiMP).
+    Evaluate one Meta BLT mode across Pass A with per-subtask partial checkpointing (`domains`, `hs`, `arc`, `xw`, `blimp`).
     """
     t0 = time.time()
     hook = _build_blt_hook(mode, model, Path(args.ckpt_dir), blt_mod, dev)
-    mode_items: dict = {}
-    dom_summary = _eval_blt_shared_domains(
-        args, model, tokenizer, patcher, blt_mod, hook, data["domains"], patch_cache,
-        isolated_patching, qwen_first_tok_map, mode_items,
+    summary_part, mode_items = _load_shared_partial(partial_file, mode_stamp, args.resume)
+
+    if "domains" not in summary_part:
+        summary_part["domains"] = _eval_blt_shared_domains(
+            args, model, tokenizer, patcher, blt_mod, hook, data["domains"], patch_cache,
+            isolated_patching, qwen_first_tok_map, mode_items,
+        )
+        _persist_shared_partial(partial_file, mode_stamp, summary_part, mode_items)
+        print(f"[blt-shared:{mode}] domains done ({time.time() - t0:.0f}s) EN={summary_part['domains']['fineweb_en']['bpb']:.3f}", flush=True)
+
+    hs_res = _eval_blt_core_downstream(
+        args, mode, model, tokenizer, patcher, blt_mod, hook, data, patch_cache,
+        isolated_patching, partial_file, mode_stamp, summary_part, mode_items, t0,
     )
-    print(f"[blt-shared:{mode}] domains done ({time.time() - t0:.0f}s) EN={dom_summary['fineweb_en']['bpb']:.3f}", flush=True)
-    hs_res = {}
-    for key_name, pert in (("clean", None), *[(p, p) for p in perts]):
+
+    for pert in perts:
+        if pert in hs_res:
+            continue
         pr = _eval_blt_mc(
             model, tokenizer, patcher, blt_mod, hook, data["hs_rows"], "ctx_clean", args.batch_size,
-            pert_key=pert, patch_cache=patch_cache, cache_tag=f"hs_{key_name}", isolated_patching=isolated_patching,
+            pert_key=pert, patch_cache=patch_cache, cache_tag=f"hs_{pert}", isolated_patching=isolated_patching,
         )
-        mode_items[f"hs_{key_name}"] = pr.pop("per_item_correct")
-        hs_res[key_name] = pr
-    print(f"[blt-shared:{mode}] hellaswag done ({time.time() - t0:.0f}s) HS-C={hs_res['clean']['accuracy']*100:.1f}%", flush=True)
+        mode_items[f"hs_{pert}"] = pr.pop("per_item_correct")
+        hs_res[pert] = pr
+        summary_part["hellaswag"] = hs_res
+        _persist_shared_partial(partial_file, mode_stamp, summary_part, mode_items)
+        print(f"[blt-shared:{mode}] hs_{pert} done ({time.time() - t0:.0f}s) acc={pr['accuracy']*100:.1f}%", flush=True)
 
-    arc = _eval_blt_mc(model, tokenizer, patcher, blt_mod, hook, data["arc_rows"], "ctx", args.batch_size, patch_cache=patch_cache, cache_tag="arc", isolated_patching=isolated_patching)
-    mode_items["arc"] = arc.pop("per_item_correct")
-    xw = _eval_blt_xwinograd_zh(model, tokenizer, patcher, blt_mod, hook, data["xw_rows"], args.batch_size, patch_cache=patch_cache, isolated_patching=isolated_patching)
-    mode_items["xw_all"] = xw.pop("per_item_correct_all")
-    mode_items["xw_clean"] = [h for h, ok in zip(mode_items["xw_all"], xw.pop("clean_mask")) if ok]
-    print(f"[blt-shared:{mode}] arc+xw done ({time.time() - t0:.0f}s) ARC={arc['accuracy']*100:.1f}% XW={xw['accuracy_clean_483']*100:.1f}%", flush=True)
-    blimp = _eval_blt_blimp(model, tokenizer, patcher, blt_mod, hook, data["blimp_rows"], args.batch_size * 2, patch_cache=patch_cache, isolated_patching=isolated_patching)
-    mode_items["blimp_all"] = blimp.pop("per_item_correct")
-    mode_items["blimp_eq"] = [h for h, ok in zip(mode_items["blimp_all"], blimp.pop("equal_byte_mask")) if ok]
     summary = {
-        "domains": dom_summary,
+        "domains": summary_part["domains"],
         "hellaswag": hs_res,
-        "arc_challenge": arc,
-        "xwinograd_zh": xw,
-        "blimp": blimp,
+        "arc_challenge": summary_part["arc_challenge"],
+        "xwinograd_zh": summary_part["xwinograd_zh"],
+        "blimp": summary_part["blimp"],
         "elapsed_seconds": float(time.time() - t0),
     }
     return summary, mode_items
@@ -1173,15 +1236,19 @@ def _run_blt_shared_pass(args, model, tokenizer, patcher, blt_mod, dev, runtime_
 
     for mode in modes:
         item_file = per_item_dir / f"{mode}.json"
+        partial_file = per_item_dir / f"partial_{mode}.json"
         mode_stamp = {**pass_stamp, "ckpt_sha256": _blt_mode_ckpt_sha256(mode, Path(args.ckpt_dir))}
         if args.resume and mode in state["modes"] and _blt_item_cache_matches(item_file, mode_stamp):
             continue
         summary, mode_items = _eval_blt_one_mode(
             args, mode, model, tokenizer, patcher, blt_mod, dev, data, perts, patch_cache,
             isolated_patching=isolated, qwen_first_tok_map=qwen_k_map,
+            partial_file=partial_file, mode_stamp=mode_stamp,
         )
         mode_items["resume_stamp"] = mode_stamp
         _save_json_atomic(item_file, mode_items)
+        if partial_file.is_file():
+            partial_file.unlink()
         state["modes"][mode] = summary
         _save_json_atomic(out_path, state)
         print(f"[blt-shared] {mode}: EN={summary['domains']['fineweb_en']['bpb']:.3f} HS={summary['hellaswag']['clean']['accuracy']:.3f} ARC={summary['arc_challenge']['accuracy']:.3f} XW483={summary['xwinograd_zh']['accuracy_clean_483']:.3f} BLiMP={summary['blimp']['accuracy_all']:.3f}", flush=True)
@@ -1556,7 +1623,7 @@ def _run_blt_orders_pass(args, model, tokenizer, patcher, blt_mod, dev, runtime_
     out_path = out_dir / "blt_acl_pass_orders.json"
     isolated = resolve_blt_isolated_patching(args.isolated_patching, "orders")
     domains, dom_man = load_seven_stream_bpb_eval(Path(args.data_dir), docs_per_stream=16 if args.smoke else args.bpb_docs, seed=args.seed)
-    order_domains = ("fineweb_en", "chinese_zh", "python_code", "math_gsm8k")
+    order_domains = ("fineweb_en", "fw2_cmn_Hani", "python_code", "math_gsm8k")
     pass_stamp = {
         "model_id": args.model_id,
         "pass": "orders",
@@ -1589,12 +1656,13 @@ def _run_blt_orders_pass(args, model, tokenizer, patcher, blt_mod, dev, runtime_
             row[dname] = float(dr["bpb"])
         state["cumulative_orders"][name] = row
         _save_json_atomic(out_path, state)
-        print(f"[blt-orders] {name:16s}: EN={row['fineweb_en']:.4f} ZH={row['chinese_zh']:.4f} CODE={row['python_code']:.4f}", flush=True)
+        print(f"[blt-orders] {name:16s}: EN={row['fineweb_en']:.4f} ZH={row['fw2_cmn_Hani']:.4f} CODE={row['python_code']:.4f}", flush=True)
 
     if not state.get("cpu_sparse_gather_profile"):
+        first_tbl = model.encoder_hash_tok_embedding[0]
         state["cpu_sparse_gather_profile"] = _benchmark_blt_sparse_cpu_gather(
-            int(model.encoder_hash_byte_group_vocab),
-            int(model.local_encoder.dim),
+            int(first_tbl.num_embeddings),
+            int(first_tbl.embedding_dim),
             len(model.encoder_hash_tok_embedding),
             repeats=10 if args.smoke else 20,
         )

@@ -635,7 +635,6 @@ def test_all_evaluation_shell_launchers_parse_against_python_cli(tmp_path: Path)
     extra_paths = [
         str(repo_root / "src"),
         str(repo_root / "third_party" / "Engram"),
-        str(repo_root / "third_party" / "ConceptMoE"),
         str(repo_root / "third_party" / "hnet"),
         str(repo_root / "third_party" / "blt"),
     ]

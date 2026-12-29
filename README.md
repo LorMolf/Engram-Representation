@@ -23,37 +23,63 @@ Every folder contains a plain `README.md`. Plans, decisions, and experiment logs
 | [results/](results/README.md) | Frozen raw JSON evaluation artifacts for `Qwen4-35B-A3B`, `BLT-1B`, and `BLT-7B`. |
 | [tests/](tests/README.md) | Automated unit and integration test suite covering routing parity, sparse physical gather, split disjointness, and scorers. |
 
-## Quickstart (`uv`)
+## Hosted BF16 GPU Quickstart (`uv`)
 
-Each model family runs in an isolated `uv` virtual environment under `.venvs/<env>` (`base`, `qwen4`, `blt`), selected automatically via [scripts/environment.sh](scripts/environment.sh).
+All trainers and evaluators require a native BF16 GPU (`SM >= 8.0`, e.g., `A100`, `H100`, `L40S`, `RTX 4090/6000`, `L4`) and refuse FP16-only hardware (`T4`). Each model family runs in an isolated `uv` virtualenv under `.venvs/<env>` (`base`, `qwen4`, `blt`), selected automatically via [scripts/environment.sh](scripts/environment.sh).
+
+### 1. Provision Environments, Upstream Repos, and Data
 
 ```bash
-# 1. Provision isolated per-model uv environments
+# Export your HuggingFace token (required for gated facebook/blt-1b and facebook/blt-7b)
+export HF_TOKEN="hf_..."
+
+# Create isolated uv virtual environments (.venvs/base, .venvs/qwen4, .venvs/blt)
 UV_ENV=all bash scripts/setup/setup_uv_env.sh
 
-# 2. Clone pinned upstream repositories verbatim (hnet, blt, Engram)
+# Clone pinned upstream repositories verbatim (hnet, blt, Engram)
 BASELINE_GROUPS=core bash scripts/setup/fetch_baselines.sh
 
-# 3. Run unit and forensic regression tests
+# Verify full offline test suite (zero GPU required)
 .venvs/base/bin/pytest -v
 
-# 4. Prepare local streams and splits
+# Prepare 30 MB FineWeb-Edu stream (~6,163 docs), diagnostic splits, and official FLORES-200 archive
 bash scripts/data/prepare_streams.sh
+```
 
-# 5. Train BRM checkpoints (0 backbone weights trained; BF16 GPU)
-bash scripts/evaluation/train_hnet_engram.sh
+### 2. Optional 2-Minute Live Smoke Check
+
+```bash
+SMOKE_ONLY=yes bash scripts/evaluation/train_hnet_engram.sh
+MODEL_ID=facebook/blt-1b SMOKE_ONLY=yes bash scripts/evaluation/train_hnet_blt.sh
+```
+
+### 3. Full 3-Model BF16 Training & Evaluation (Independent Per Model)
+
+> On GPUs with `>= 48 GB` VRAM, default `GPU_LAYERS=40 CPU_LAYERS=0` fits all 40 Qwen4 layers on GPU (with the 20.5B Engram LUT pinned in host CPU RAM). On `24 GB` GPUs (e.g., L4), pass `GPU_LAYERS=20 CPU_LAYERS=20` for Qwen4 and `LUT_DEVICE=cpu` for BLT-7B. All launchers are `--resume yes` by default and write final JSONs directly into `results/`.
+
+```bash
+# --- Model 1: Meta BLT-1B (4 checkpoints -> Pass A/Orders -> Form-vs-Meaning -> Mechanistic) ---
 MODEL_ID=facebook/blt-1b bash scripts/evaluation/train_hnet_blt.sh
-MODEL_ID=facebook/blt-7b bash scripts/evaluation/train_hnet_blt.sh
-
-# 6. Run unified ACL evaluation suites, form-vs-meaning audits, and mechanistic diagnostics
-PASSES="shared axis repr" bash scripts/evaluation/eval_acl_qwen4_suite.sh
 MODEL_ID=facebook/blt-1b PASSES="shared orders" bash scripts/evaluation/eval_acl_blt_suite.sh
-MODEL_ID=facebook/blt-7b PASSES="shared repr axis orders" bash scripts/evaluation/eval_acl_blt_suite.sh
-MODEL=qwen4 bash scripts/evaluation/audit_form_meaning.sh
 MODEL=blt MODEL_ID=facebook/blt-1b bash scripts/evaluation/audit_form_meaning.sh
+MODEL=blt MODEL_ID=facebook/blt-1b bash scripts/evaluation/analyze_hnet_routing.sh
+
+# --- Model 2: Meta BLT-7B (4 checkpoints -> Pass A/C/B/Orders -> Form-vs-Meaning -> Mechanistic) ---
+MODEL_ID=facebook/blt-7b bash scripts/evaluation/train_hnet_blt.sh
+MODEL_ID=facebook/blt-7b PASSES="shared repr axis orders" INCLUDE_PAWS=yes bash scripts/evaluation/eval_acl_blt_suite.sh
 MODEL=blt MODEL_ID=facebook/blt-7b bash scripts/evaluation/audit_form_meaning.sh
+MODEL=blt MODEL_ID=facebook/blt-7b bash scripts/evaluation/analyze_hnet_routing.sh
+
+# --- Model 3: Qwen4-35B-A3B (7 checkpoints -> Pass A/B/C -> Form-vs-Meaning -> Router-vs-Lexical -> Mechanistic) ---
+bash scripts/evaluation/train_hnet_engram.sh
+PASSES="shared axis repr" bash scripts/evaluation/eval_acl_qwen4_suite.sh
+MODEL=qwen4 bash scripts/evaluation/audit_form_meaning.sh
 bash scripts/evaluation/analyze_router_vs_lexical.sh
 MODEL=qwen4 bash scripts/evaluation/analyze_hnet_routing.sh
-MODEL=blt MODEL_ID=facebook/blt-1b bash scripts/evaluation/analyze_hnet_routing.sh
-MODEL=blt MODEL_ID=facebook/blt-7b bash scripts/evaluation/analyze_hnet_routing.sh
+```
+
+### 4. Strict Manuscript & Artifact Verification
+
+```bash
+bash scripts/evaluation/sync_paper_artifacts.sh
 ```

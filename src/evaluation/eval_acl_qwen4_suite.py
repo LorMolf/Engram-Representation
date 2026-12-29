@@ -171,11 +171,12 @@ QWEN4_DEPTH_GEOM_MODES = (
     "brm_n2_int4",
     "brm_n4_int4",
     "brm_n4_ffill_int4",
+    "brm_n4_postgate_int4_trained",
     "brm_n4_hardzero_int4",
     "fixed_stride_n4_engram_int4",
     "off",
 )
-UNSEEN_ISO_STREAMS = ("turkish_tr", "arabic_ar", "hindi_hi", "math_gsm8k")
+UNSEEN_ISO_STREAMS = ("fw2_tur_Latn", "fw2_arb_Arab", "fw2_hin_Deva", "math_gsm8k")
 SMOKE_MODES = (
     "on",
     "brm_n4_int4",
@@ -1380,7 +1381,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--blimp-per-paradigm", type=int, default=200)
     p.add_argument("--n-reps", type=int, default=10000)
     p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--include-paws", choices=("yes", "no"), default="no")
+    p.add_argument("--include-paws", choices=("yes", "no"), default="yes")
     p.add_argument("--resume", choices=("yes", "no"), default="yes")
     p.add_argument("--smoke", choices=("yes", "no"), default="no")
     p.add_argument("--dry-run-lengths", choices=("yes", "no"), default="no")

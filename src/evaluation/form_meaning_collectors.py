@@ -276,7 +276,7 @@ def extract_qwen4_stream(
     strict_no_trunc: bool = False,
 ) -> dict:
     """
-    Extract `L0..L_max` final/mean span embeddings and exact per-item routing/gate diagnostics on Qwen4/Qwen3.8.
+    Extract `L0..L_max` final/mean span embeddings and exact per-item routing/gate diagnostics on Qwen4.
     """
     dev = input_device(model)
     batches = make_sorted_batches(texts, batch_size, cluster_ids=cluster_ids if is_resample else None)
