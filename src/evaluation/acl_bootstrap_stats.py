@@ -219,6 +219,11 @@ def validate_or_init_resume_state(
         state["resume_stamp"] = dict(expected_stamp)
         return state
 
+    if prev_stamp != expected_stamp:
+        raise ValueError(
+            f"Resume stamp mismatch at {path}: existing={prev_stamp!r} != expected={expected_stamp!r}; "
+            "pass --resume no (or --overwrite yes) to restart cleanly"
+        )
     existing["model_id"] = expected_model_id
     existing["resume_stamp"] = dict(expected_stamp)
     return existing

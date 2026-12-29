@@ -1171,15 +1171,15 @@ class Qwen4ExtendedEngramController:
             return gv_pre, alpha_q.squeeze(-1)
 
         alpha_q = alpha_full if spec.bits >= 8 else self._signed_gate(embs_q, q_norm)
-        gv_all = (alpha_q * self.ple.value_proj(embs_q).float().unsqueeze(-2)).to(q_norm.dtype)
+        gv_all = alpha_q * self.ple.value_proj(embs_q).float().unsqueeze(-2)
         eff_alpha = forward_fill_chunk(alpha_q, mask).squeeze(-1)
         if spec.dechunk == "ffill":
-            gv_out = forward_fill_chunk(gv_all, mask)
+            gv_out = forward_fill_chunk(gv_all.to(q_norm.dtype), mask)
         else:
             gv_out = dechunk_with_official_hnet(
                 gv_all, mask, p_score, valid_mask=valid_mask,
                 chunk_layer=self.chunk_layer, dechunk_layer=self.post_dechunk_layer,
-            )
+            ).to(q_norm.dtype)
         self._last_prefill_post = gv_out.flatten(-2)
         return gv_out, eff_alpha
 
@@ -1418,12 +1418,12 @@ class Qwen4ExtendedEngramController:
             if b_mask.any():
                 embs_full[b_mask, 0] = embs_sel
             if spec.router == "gaterq_mixed":
-                embs_2b = self._quantize_gathered(embs_full, 2)
+                embs_2b = self._quantize_gathered(embs_full, 2).to(h_dtype)
                 a_2b = self._signed_gate(embs_2b, q_norm)
                 hi = (a_2b.squeeze(-1).mean(dim=-1) >= spec.threshold).unsqueeze(-1)
                 embs_full = torch.where(hi, embs_full, embs_2b)
             alpha_q = self._signed_gate(embs_full, q_norm)
-            gv = alpha_q * ple.value_proj(embs_full).unsqueeze(-2)
+            gv = (alpha_q * ple.value_proj(embs_full).float().unsqueeze(-2)).to(h_dtype)
             if spec.dechunk == "zero" and spec.router not in ("all", "gaterq_mixed"):
                 m4 = b_mask[:, None, None, None]
                 return gv * m4.to(gv.dtype), (alpha_q * m4.to(alpha_q.dtype)).squeeze(-1)
@@ -1439,14 +1439,14 @@ class Qwen4ExtendedEngramController:
                     self.pre_dechunk_layer, embs_sel.float().unsqueeze(1), b_mask, b_prob, sess.pre_dechunk_state,
                 ).to(h_dtype)
             alpha_q = self._signed_gate(embs_carried, q_norm)
-            return alpha_q * ple.value_proj(embs_carried).unsqueeze(-2), alpha_q.squeeze(-1)
+            return (alpha_q * ple.value_proj(embs_carried).float().unsqueeze(-2)).to(h_dtype), alpha_q.squeeze(-1)
 
         if b_mask.any():
             alpha_sel = self._signed_gate(embs_sel.unsqueeze(1), q_norm[b_mask])
-            gv_sel = (alpha_sel * ple.value_proj(embs_sel.unsqueeze(1)).unsqueeze(-2)).flatten(-2)
+            gv_sel = (alpha_sel * ple.value_proj(embs_sel.unsqueeze(1)).float().unsqueeze(-2)).flatten(-2)
             sess.ffill_alpha_last[b_mask] = alpha_sel[:, 0, :, 0].float()
         else:
-            gv_sel = q_norm.new_zeros((0, 1, ple.hc_count * ple.hidden_size))
+            gv_sel = q_norm.new_zeros((0, 1, ple.hc_count * ple.hidden_size), dtype=torch.float32)
 
         if spec.dechunk == "ffill":
             if b_mask.any():

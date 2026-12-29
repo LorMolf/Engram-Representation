@@ -291,6 +291,7 @@ def load_qwen_engram_model(
 
     model = AutoModelForImageTextToText.from_pretrained(
         model_id,
+        dtype="auto",
         device_map=dmap,
         offload_folder=str(offload_dir),
         offload_buffers=True,

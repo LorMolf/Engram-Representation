@@ -21,6 +21,7 @@ import argparse
 import gc
 import json
 import math
+import shutil
 import time
 from pathlib import Path
 
@@ -1110,7 +1111,8 @@ def _run_blt_schedule_loop(
     for name, c_key, ratio, alpha, stride, max_order, ckpt in _blt_schedule(args.schedule, alpha_n2=args.alpha_n2, alpha_n4=args.alpha_n4):
         ckpt_path = (args.out_dir / ckpt) if ckpt is not None else None
         ckpt_ready = ckpt_path is None or ckpt_path.is_file()
-        if (args.train_only == "yes" and (stride is not None or (ckpt_path is not None and ckpt_ready and args.resume == "yes"))) or (name in results and ckpt_ready):
+        train_done = ckpt_path is not None and ckpt_ready and name in training_summary and args.resume == "yes"
+        if (args.train_only == "yes" and (stride is not None or train_done)) or (name in results and ckpt_ready):
             continue
         seed_everything(args.seed)
         mod = OfficialHNetBLTEngram(d_model=d_model, bits=args.bits, fixed_stride=stride, max_ngram_order=max_order, byte_group_sizes=sizes).to(dev)
@@ -1140,10 +1142,25 @@ def _blt_resume_stamp(args: argparse.Namespace, runtime_env: dict) -> dict:
     Build deterministic resume-stamp dictionary for BLT BRM training runs.
     """
     return {
-        "model_id": args.model_id, "schedule": args.schedule, "bits": int(args.bits), "seed": int(args.seed),
-        "train_docs": int(args.train_docs), "train_max_bytes": int(args.train_max_bytes),
-        "alpha_n2": float(args.alpha_n2), "alpha_n4": float(args.alpha_n4),
-        "per_stream_rate": True, "leak_free_mbpp": True, "isolated_patching": True,
+        "model_id": args.model_id,
+        "schedule": args.schedule,
+        "bits": int(args.bits),
+        "seed": int(args.seed),
+        "steps": int(args.steps),
+        "warmup_steps": int(args.warmup_steps),
+        "decay_steps": int(args.decay_steps),
+        "patience": int(args.patience),
+        "eval_every": int(args.eval_every),
+        "lr": float(args.lr),
+        "batch_size": int(args.batch_size),
+        "grad_accum": int(args.grad_accum),
+        "train_docs": int(args.train_docs),
+        "train_max_bytes": int(args.train_max_bytes),
+        "alpha_n2": float(args.alpha_n2),
+        "alpha_n4": float(args.alpha_n4),
+        "per_stream_rate": True,
+        "leak_free_mbpp": True,
+        "isolated_patching": True,
         "transformers_git_sha": runtime_env["transformers_git_sha"],
     }
 
@@ -1184,9 +1201,8 @@ def main() -> None:
         _run_blt_schedule_loop(model, tokenizer, patcher, blt_mod, data, corpora, args, dev, out_path, results, training_summary, t0, resume_stamp, runtime_env)
         results_copy = Path("results") / f"{model_slug_from_id(args.model_id)}_official_hnet_training.json"
         results_copy.parent.mkdir(parents=True, exist_ok=True)
-        import shutil  # noqa: PLC0415
-
-        shutil.copy2(out_path, results_copy)
+        if out_path.is_file():
+            shutil.copy2(out_path, results_copy)
         print(f"[blt-brm] Saved {out_path} -> {results_copy} ({time.time() - t0:.1f}s)", flush=True)
 
     del model

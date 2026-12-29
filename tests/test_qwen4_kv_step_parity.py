@@ -589,3 +589,48 @@ def test_real_transformers_v5_dynamic_cache_conv_state_parity() -> None:
     for t in range(5, 9):
         step_out.append(compute_qwen4_ngram_hash_ids(pe, ids[:, t : t + 1], cache=real_cache))
     assert torch.equal(torch.cat(step_out, dim=1), ref)
+
+
+def test_kv_stepwise_brm_bfloat16_no_dtype_crash_and_dense_postgate_parity() -> None:
+    """
+    Verify BF16 KV-cached decode runs without dtype errors across all mode families and dense/sparse post-gate match.
+    """
+    torch.manual_seed(37)
+    model = _MockQwen4Model(vocab_size=96, hidden_size=64, hc_count=4).to(torch.bfloat16).eval()
+    controller = Qwen4ExtendedEngramController(model)
+    router = RoutingModule(d_model=64).eval()
+    controller.official_router = router
+    tok = _WordHashTokenizer()
+    seqs = [[3, 9, 14, 21, 5, 8], [7, 19, 4, 28, 11]]
+    specs = (
+        ModeSpec("on", "all", "zero", 8),
+        ModeSpec("int4_all", "all", "zero", 4),
+        ModeSpec("int2_all", "all", "zero", 2),
+        ModeSpec("gaterq_mixed_2_8", "gaterq_mixed", "zero", 8, threshold=0.5),
+        ModeSpec("brm_n4_int4", "hnet_official", "ema", 4, 0.0, 0.25, "pre"),
+        ModeSpec("brm_n4_ffill_int4", "hnet_official", "ffill", 4, 0.0, 0.25, "pre"),
+        ModeSpec("brm_n4_postgate_int4", "hnet_official", "ema", 4, 0.0, 0.25, "post"),
+        ModeSpec("brm_n4_hardzero_int4", "hnet_official", "zero", 4, 0.0, 0.25, "pre"),
+        ModeSpec("fixed_stride_n4_engram_int4", "fixed_stride", "ema", 4, 0.0, 0.25, "pre"),
+        ModeSpec("uniform_matched_n4", "uniform_matched", "ema", 4, 0.0, 0.25, "pre"),
+        ModeSpec("off", "off", "zero", 8),
+    )
+    for spec in specs:
+        controller.spec = spec
+        controller.reset_stats()
+        kw = {"batch_targets": [2, 2], "batch_decode_targets": [2, 1], "batch_decode_steps": [4, 4]} if spec.router == "uniform_matched" else {}
+        texts, _, stats = _greedy_generate_kv(
+            model, tok, controller, seqs, max_new_tokens=5, pad=0, eos_id=95, dev=torch.device("cpu"), stop_on_newline=False, **kw,
+        )
+        assert len(texts) == 2 and stats["decode_total"] > 0
+
+    ids = torch.tensor([[3, 9, 14, 21, 5, 8, 12, 6], [7, 19, 4, 28, 11, 15, 22, 9]], dtype=torch.long)
+    attn = torch.ones_like(ids)
+    controller.spec = ModeSpec("brm_n4_postgate_int4", "hnet_official", "ema", 4, 0.0, 0.25, "post")
+    controller.force_dense = False
+    with torch.no_grad():
+        logits_sparse = model(input_ids=ids, attention_mask=attn).logits
+        controller.force_dense = True
+        logits_dense = model(input_ids=ids, attention_mask=attn).logits
+    controller.force_dense = False
+    assert float((logits_sparse.float() - logits_dense.float()).abs().max().item()) == 0.0

@@ -291,3 +291,47 @@ def test_per_stream_wsd_training_end_to_end_qwen4_and_blt() -> None:
     assert set(b_stats["final_stream_alphas"]) == {"en", "zh", "code"}
     assert set(b_stats["best_stream_val_rates"]) == {"en", "zh", "code"}
     assert math.isfinite(float(b_stats["best_val_loss"]))
+
+
+def test_qwen4_router_gate_alignment_excludes_pos0_and_blt_fm_stride_exact_ffill(tmp_path: Path) -> None:
+    """
+    Verify Qwen4 router-gate alignment excludes forced `p_0=1.0` positions and BLT form-meaning stride uses exact FFill.
+    """
+    from evaluation.analyze_hnet_routing import _analyze_qwen4_stream_for_router
+
+    torch.manual_seed(41)
+    q_model = _make_qwen4_with_mixer(vocab_size=64, hidden_size=32, hc_count=4)
+    ple = q_model.model.language_model.layers[1].ple
+    tok = _SimpleHFTokenizer(vocab_size=64)
+    batches = [
+        {
+            "h_in": torch.randn(2, 10, 128),
+            "embs": torch.randn(2, 10, int(ple.value_proj.in_features)),
+            "input_ids": torch.randint(2, 60, (2, 10)),
+            "valid": torch.ones(2, 10, dtype=torch.bool),
+            "alpha_dense": torch.rand(2, 10),
+        }
+        for _ in range(2)
+    ]
+    res = _analyze_qwen4_stream_for_router(ple, None, batches, tok, torch.device("cpu"))
+    assert res["gate_alignment"]["n_tokens"] == 36
+
+    b_model, _, _, blt_mod = _make_blt_bundle()
+    b_model = b_model.to(torch.bfloat16).eval()
+    orig_fn = blt_mod.compute_hash_embeddings
+    d_model = int(b_model.local_encoder.tok_embeddings.embedding_dim)
+    sizes = list(b_model.encoder_hash_byte_group_size)
+    tokens = torch.randint(4, 120, (2, 16), dtype=torch.long)
+    valid = torch.ones(2, 16, dtype=torch.bool)
+    try:
+        fm_hook, _, _, _ = _configure_blt_fm_mode("fixed_stride_n4_ffill_int4", blt_mod, orig_fn, d_model, sizes, tmp_path, torch.device("cpu"))
+        suite_hook = blt_suite._build_blt_hook("fixed_stride_n4_ffill_int4", b_model, tmp_path, blt_mod, torch.device("cpu"))
+        assert isinstance(fm_hook, blt_suite._SimpleBLTHashHook)
+        fm_hook.valid_mask = valid
+        suite_hook.valid_mask = valid
+        with torch.no_grad():
+            out_fm = fm_hook(tokens, b_model.local_encoder, b_model.encoder_hash_tok_embedding, 1, sizes, 64)
+            out_suite = suite_hook(tokens, b_model.local_encoder, b_model.encoder_hash_tok_embedding, 1, sizes, 64)
+        assert torch.equal(out_fm, out_suite)
+    finally:
+        blt_mod.compute_hash_embeddings = orig_fn

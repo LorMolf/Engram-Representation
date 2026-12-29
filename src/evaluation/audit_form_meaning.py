@@ -505,9 +505,10 @@ def _configure_blt_fm_mode(
         blt_mod.compute_hash_embeddings = hook
         return hook, "", True, off
     if mode in ("fixed_stride_n4_ffill_int4", "fixed_stride_n2_ffill_int4"):
+        from evaluation.eval_acl_blt_suite import _SimpleBLTHashHook  # noqa: PLC0415
+
         stride = 4 if "n4" in mode else 2
-        mod = OfficialHNetBLTEngram(d_model=d_model, bits=4, fixed_stride=stride, byte_group_sizes=byte_group_sizes).to(dev).eval()
-        hook = _BLTComputeHashHook(mod, blt_mod.byte_group_hash_function)
+        hook = _SimpleBLTHashHook("fixed_stride", 4, stride, blt_mod.byte_group_hash_function)
         blt_mod.compute_hash_embeddings = hook
         return hook, "", False, 0
 

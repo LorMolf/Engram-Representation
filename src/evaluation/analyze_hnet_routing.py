@@ -35,7 +35,7 @@ from data.eval_splits import (
     DEFAULT_POPQA_ROWS,
     load_unified_eval_data,
 )
-from evaluation.acl_bootstrap_stats import model_slug_from_id, save_json_atomic
+from evaluation.acl_bootstrap_stats import collect_runtime_env_metadata, model_slug_from_id, save_json_atomic
 from evaluation.engram_adapters import (
     BLT_EVAL_MAX_BYTES,
     _encode_byte_batch,
@@ -437,13 +437,15 @@ def _analyze_qwen4_stream_for_router(
                 tok_str_rows.append([tokenizer.decode([int(t)]) for t in v_ids])
                 b_rows.append(bm_np[r][vm_np[r]])
 
+    v_align_all = [np.where(np.arange(x.shape[1])[None, :] > 0, x, False) if x.ndim == 2 else x for x in v_all]
     p_cat = np.concatenate([x.reshape(-1) for x in p_all])
     a_den = np.concatenate([x.reshape(-1) for x in a_dense_all])
     v_cat = np.concatenate([x.reshape(-1) for x in v_all])
+    v_align_cat = np.concatenate([x.reshape(-1) for x in v_align_all])
     a_pre_flat = np.concatenate([x.reshape(-1) for x in a_pre_all])
     b_flat = np.concatenate([x.reshape(-1) for x in b_all])
     return {
-        "gate_alignment": compute_router_gate_alignment(p_cat, a_den, v_cat),
+        "gate_alignment": compute_router_gate_alignment(p_cat, a_den, v_align_cat),
         "pregate_suppression": compute_boundary_vs_carried_gate(a_pre_flat, b_flat, v_cat),
         "chunk_lengths": compute_chunk_length_stats(b_all, v_all),
         "token_enrichment": compute_token_class_enrichment(tok_str_rows, b_rows, entity_rows=entity_masks),
@@ -633,8 +635,10 @@ def main() -> None:
     Execute mechanistic H-Net routing analysis for Qwen4 or BLT and save JSON.
     """
     args = parse_args()
+    runtime_env = collect_runtime_env_metadata()
     t0 = time.time()
     payload = run_qwen4_analysis(args) if args.model == "qwen4" else run_blt_analysis(args)
+    payload["runtime_env"] = runtime_env
     payload["elapsed_seconds"] = time.time() - t0
     save_json_atomic(args.out_path, payload)
     print(f"[hnet-mech] Saved {args.out_path} ({payload['elapsed_seconds']:.1f}s)", flush=True)

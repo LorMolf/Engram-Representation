@@ -293,6 +293,22 @@ def test_resume_stamps_protect_unstamped_files_reject_cross_model_and_stamp_reco
     with pytest.raises(ValueError):
         validate_or_init_resume_state(stamped, True, "facebook/blt-7b", stamp_b7, lambda: {"modes": {}})
 
+    # Same-model resume-stamp mismatch (e.g. smoke=True vs smoke=False) must fail on resume=True.
+    smoke_stamped = tmp_path / "b7_smoke_state.json"
+    smoke_stamped.write_text(
+        json.dumps({"model_id": "facebook/blt-7b", "resume_stamp": {"model_id": "facebook/blt-7b", "pass": "shared", "smoke": True}, "modes": {"on": {}}}),
+        encoding="utf-8",
+    )
+    full_stamp = {"model_id": "facebook/blt-7b", "pass": "shared", "smoke": False}
+    with pytest.raises(ValueError):
+        validate_or_init_resume_state(smoke_stamped, True, "facebook/blt-7b", full_stamp, lambda: {"modes": {}})
+    fresh = validate_or_init_resume_state(smoke_stamped, False, "facebook/blt-7b", full_stamp, lambda: {"modes": {}})
+    assert fresh["modes"] == {} and fresh["resume_stamp"] == full_stamp
+
+    from evaluation.eval_acl_blt_suite import BLT_7B_CONTRASTS  # noqa: PLC0415
+
+    assert len({frozenset(p) for p in BLT_7B_CONTRASTS}) == len(BLT_7B_CONTRASTS)
+
     # Merged output guards reject unstamped or cross-model files.
     with pytest.raises(ValueError):
         _merge_suite_output(unstamped, "Qwen/Qwen4-35B-A3B-FP8", {"shared": {"modes": {}}}, None)

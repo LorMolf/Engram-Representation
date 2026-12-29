@@ -203,7 +203,7 @@ def test_uv_per_model_env_builder() -> None:
     """
     assert resolve_env_targets("all") == ["base", "qwen4", "blt"]
     cmds = build_uv_commands("blt", Path(".venvs"), "3.12", "https://download.pytorch.org/whl/cu130")
-    assert cmds[0] == ["uv", "venv", "--python", "3.12", ".venvs/blt"]
+    assert cmds[0] == ["uv", "venv", "--clear", "--python", "3.12", ".venvs/blt"]
     assert ".[dev,blt]" in cmds[1]
     assert "mslk" in cmds[2]
 

@@ -51,7 +51,7 @@ def build_uv_commands(
         install_cmd.extend(["--extra-index-url", torch_index, "--index-strategy", "unsafe-best-match"])
 
     cmds = [
-        ["uv", "venv", "--python", python_version, str(venv_dir)],
+        ["uv", "venv", "--clear", "--python", python_version, str(venv_dir)],
         install_cmd,
     ]
     if env_name == "blt" and "cu130" in torch_index:

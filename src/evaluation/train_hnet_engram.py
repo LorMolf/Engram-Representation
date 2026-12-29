@@ -1132,10 +1132,24 @@ def _engram_resume_stamp(args: argparse.Namespace, runtime_env: dict) -> dict:
     Build deterministic resume-stamp dictionary for Qwen4 BRM training runs.
     """
     return {
-        "model_id": args.model_id, "objective": args.objective, "schedule": args.schedule,
-        "bits": int(args.bits), "seed": int(args.seed), "train_docs": int(args.train_docs),
-        "train_max_tokens": int(args.train_max_tokens), "train_batch_size": int(args.train_batch_size),
-        "train_only": args.train_only, "per_stream_rate": True, "leak_free_mbpp": True,
+        "model_id": args.model_id,
+        "objective": args.objective,
+        "schedule": args.schedule,
+        "bits": int(args.bits),
+        "seed": int(args.seed),
+        "steps": int(args.steps),
+        "warmup_steps": int(args.warmup_steps),
+        "decay_steps": int(args.decay_steps),
+        "patience": int(args.patience),
+        "eval_every": int(args.eval_every),
+        "lr": float(args.lr),
+        "ratio_alpha": float(args.ratio_alpha),
+        "train_docs": int(args.train_docs),
+        "train_max_tokens": int(args.train_max_tokens),
+        "train_batch_size": int(args.train_batch_size),
+        "train_only": args.train_only,
+        "per_stream_rate": True,
+        "leak_free_mbpp": True,
         "transformers_git_sha": runtime_env["transformers_git_sha"],
     }
 
@@ -1461,7 +1475,7 @@ class OfficialHNetExperiment:
                 empty_factory=lambda: {"training_summary": {}},
             )
             training_summary = dict(prior.get("training_summary", {}))
-            cleanup_cache = self.args.cleanup_recon_cache == "yes"
+            cleanup_cache = self.args.cleanup_recon_cache in ("auto", "yes")
 
             last_corpus: str | None = None
             for name, ratio, stride, ckpt, scope, dechunk_pos, corpus_key in self._variant_plan():
@@ -1493,7 +1507,8 @@ class OfficialHNetExperiment:
                 shutil.rmtree(self.args.out_dir / "recon_cache", ignore_errors=True)
             results_copy = Path("results") / f"{model_slug_from_id(self.args.model_id)}_official_hnet_training.json"
             results_copy.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(out_path, results_copy)
+            if out_path.is_file():
+                shutil.copy2(out_path, results_copy)
             print(f"[brm] Saved {out_path} -> {results_copy} ({time.time() - t0:.1f}s)", flush=True)
 
         del self.model

@@ -138,9 +138,7 @@ BLT_CONTRASTS = (
     ("brm_n4_multi_int4", "brm_n4_en_only_int4"),
     ("brm_n4_multi_int4", "off"),
 )
-BLT_7B_CONTRASTS = BLT_CONTRASTS + (
-    ("int4_all", "order_le6_int4"),
-)
+BLT_7B_CONTRASTS = BLT_CONTRASTS
 
 
 def resolve_blt_suite_paths(
@@ -1137,27 +1135,32 @@ def recompute_blt_suite_stats_offline(
     Recompute exact byte-weighted ratio-of-sums BPB bootstrap CIs offline from a frozen BLT suite JSON without GPU.
     """
     source = json.loads(source_json.read_text(encoding="utf-8"))
+    is_merged = "passes" in source and "shared" in source["passes"]
+    shared_block = source["passes"]["shared"] if is_merged else source
     domains, _ = load_seven_stream_bpb_eval(data_dir, docs_per_stream=bpb_docs, seed=seed)
-    modes = list(source["modes"])
+    modes = list(shared_block["modes"])
     cached = {m: json.loads((per_item_dir / f"{m}.json").read_text(encoding="utf-8")) for m in modes if (per_item_dir / f"{m}.json").is_file()}
     assert len(cached) == len(modes), f"missing per_item files in {per_item_dir}: {len(cached)}/{len(modes)}"
 
     contrasts = _blt_contrasts_for_model(source.get("model_id", "facebook/blt-1b"))
-    boot_stats = dict(source.get("bootstrap_stats", {}))
+    boot_stats = dict(shared_block.get("bootstrap_stats", {}))
     verification: dict[str, dict] = {}
     max_bpb_err = 0.0
     for dname, raw_texts in domains.items():
-        nb_vec, nats_by_mode, s_err = _verify_and_recover_stream_nats(dname, raw_texts, modes, source, cached)
+        nb_vec, nats_by_mode, s_err = _verify_and_recover_stream_nats(dname, raw_texts, modes, shared_block, cached)
         max_bpb_err = max(max_bpb_err, s_err)
         boot_stats[f"bpb_{dname}"] = _compute_blt_ratio_contrasts(nats_by_mode, nb_vec, n_reps=n_reps, cluster_ids=None, contrasts=contrasts)
         verification[dname] = {"utf8_bytes": int(sum(nb_vec)), "n_modes": len(modes), "max_bpb_abs_diff": s_err}
 
     recomputed_payload = {
         **source,
-        "bootstrap_stats": boot_stats,
         "recomputed_bpb_verification": {"source_json": str(source_json), "per_item_dir": str(per_item_dir), "max_bpb_abs_diff": max_bpb_err, "by_stream": verification},
         "runtime_env": collect_runtime_env_metadata(),
     }
+    if is_merged:
+        recomputed_payload["passes"] = {**source["passes"], "shared": {**shared_block, "bootstrap_stats": boot_stats}}
+    else:
+        recomputed_payload["bootstrap_stats"] = boot_stats
     _save_json_atomic(out_path, recomputed_payload)
     return recomputed_payload
 
@@ -1739,9 +1742,11 @@ def main() -> None:
     """
     args = parse_args()
     if args.recompute_stats_only:
-        src = Path(args.source_suite_json or "results/blt_1b_acl_suite.json")
+        slug = model_slug_from_id(args.model_id)
+        src = Path(args.source_suite_json or f"results/{slug}_acl_suite.json")
         pi_dir = Path(args.out_dir) / "per_item"
-        out_p = Path(args.output or "results/blt_1b_acl_suite_recomputed.json")
+        default_out = Path(f"results/{slug}_acl_suite_recomputed.json")
+        out_p = default_out if (not args.output or Path(args.output) == src) else Path(args.output)
         res = recompute_blt_suite_stats_offline(
             src, pi_dir, Path(args.data_dir), out_p, n_reps=args.n_reps, seed=args.seed, bpb_docs=args.bpb_docs,
         )

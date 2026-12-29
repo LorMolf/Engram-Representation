@@ -80,6 +80,8 @@ MODEL=qwen4 bash scripts/evaluation/analyze_hnet_routing.sh
 
 ### 4. Strict Manuscript & Artifact Verification
 
+The LaTeX manuscript lives in its own Overleaf repository under `paper/`; once the freshly generated `results/*.json` artifacts are placed alongside `paper/`, run:
+
 ```bash
 bash scripts/evaluation/sync_paper_artifacts.sh
 ```
