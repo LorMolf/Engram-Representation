@@ -9,7 +9,7 @@ description = "Representation analysis and H-Net-guided n-gram table optimizatio
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "torch>=2.3.0",
+    "torch>=2.6.0",
     "transformers>=4.46.0",
     "datasets>=3.0.0",
     "accelerate>=1.0.0",
@@ -26,22 +26,25 @@ dependencies = [
 eval = [
     "lm-eval>=0.4.5",
     "mteb>=1.20.0",
+    "wonderwords==2.2.0",
 ]
 dev = [
     "pytest>=8.0.0",
 ]
 qwen4 = [
-    "transformers @ git+https://github.com/huggingface/transformers.git",
+    "transformers @ git+https://github.com/huggingface/transformers.git@d21dedb0b9e270a24da1f0df4cc169510b54dd8d",
     "huggingface-hub>=0.28.0",
     "safetensors>=0.4.5",
+    "kernels>=0.11.0",
+    "wonderwords==2.2.0",
 ]
 deepseek = [
-    "transformers @ git+https://github.com/huggingface/transformers.git",
+    "transformers @ git+https://github.com/huggingface/transformers.git@d21dedb0b9e270a24da1f0df4cc169510b54dd8d",
     "huggingface-hub>=0.28.0",
     "safetensors>=0.4.5",
 ]
 blt = [
-    "transformers @ git+https://github.com/huggingface/transformers.git",
+    "transformers @ git+https://github.com/huggingface/transformers.git@d21dedb0b9e270a24da1f0df4cc169510b54dd8d",
     "xformers",
     "tiktoken>=0.8.0",
     "blobfile",
@@ -53,6 +56,8 @@ blt = [
     "sentencepiece",
     "jsonlines",
     "orjson",
+    "wandb",
+    "rich",
     "safetensors>=0.4.5",
 ]
 

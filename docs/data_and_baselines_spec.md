@@ -5,6 +5,32 @@
 
 ---
 
+## 0. Frozen ACL 2027 Final Evaluation Suite (`frozen-acl-benchmark-suite`, Locked 2026-12-20)
+
+> **Supersedes** earlier exploratory slices (`96–160` first-N slices, `NevIR`, `PopQA answer-BPB`, `PopQA template entity clouds`, triple-counted `6-task mean`, and unimplemented `CUTE` / `TokSuite` plans from Section 2B/2C below). Harmonized with `acl-form-meaning-audit`.
+
+| Benchmark | Official HF Source & Split | Frozen $N$ | Scoring & Anti-Trap Rules | Models | Role / Claim |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **7-Stream Domain BPB** | `HuggingFaceFW/fineweb-edu`; `HuggingFaceFW/fineweb-2` `test` (`cmn_Hani`, `tur_Latn`, `arb_Arab`, `hin_Deva`); `mbpp` `test`; `gsm8k` `test` | `500` disjoint docs / stream | Identical scored text across models; BPB, realized rate, gathered rows/bytes, true $-\log p$ surprisal stratification | **Both** | Domain cost + unseen-language (`TR`) & unseen-script (`AR, HI`) router transfer |
+| **Noisy HellaSwag** | `Rowan/hellaswag` `validation` | `1,000` seeded balanced (ActivityNet + WikiHow) | Length-normalized continuation NLL (`max_length>=320` Qwen4, `>=768B` BLT, 0 truncation); 5 context perturbations explicitly documented | **Both** | Orthographic noise robustness & healing |
+| **ARC-Challenge** | `allenai/ai2_arc` `ARC-Challenge` `test` | Full `1,172` | Byte/length-normalized MC NLL; dynamic `3/4/5` choices & `choices.label` mapping (`22` numeric keys) | **Both** | Knowledge-heavy zero-shot reasoning |
+| **XWinograd-ZH** | `Muennighoff/xwinograd` `zh` `test` | `483` clean primary + `504` official | `lm-eval` space-delimited suffix NLL with identical-suffix-token-ID assertion + longer-option baseline | **Both** | Non-spaced Hanzi task transfer |
+| **BLiMP** | `nyu-mll/blimp` (`67` configs) | `67 x 200 = 13,400` nonidentical pairs | Summed log-prob with documented common conditioning prefix + `21,400`-pair equal-token-&-byte sensitivity | **Both** | Zero-shot grammaticality (above floor on BLT-1B) |
+| **PopQA** | `akariasai/PopQA` `test` | `1,600` (`4x400` global `s_pop` quartiles, relation-proportional without replacement) | 15-shot generative (disjoint frozen demos); saved generations scored by both strict alias EM and GateRQ first-line match across all 4 quartiles | **Qwen4** | Factual end of Engram sensitivity axis + GateRQ 4/2-bit long-tail test |
+| **MMLU-Redux 2.0** | `edinburgh-dawg/mmlu-redux-2.0` (`error_type=="ok"`) + `cais/mmlu` `dev` | Full `5,330` (`5,298` tuple clusters) | 5-shot subject-specific exemplars, `max_length=4096`, ` A`–` D` logits, tuple-clustered CIs | **Qwen4** | Mid-axis noise-controlled academic knowledge |
+| **RACE-High** | `ehovy/race` `high` `test` | Full `3,498` (`1,045` passage clusters) | Zero-shot `A–D` MC (`max_length=2048`, 0 truncation; explicitly labeled zero-shot adaptation of Engram 5-shot Table 1), passage-clustered CIs | **Qwen4** | Reading-comprehension sensitivity control |
+| **Few-NERD** | `DFKI-SLT/few-nerd` `supervised` `test` | `4,000` (`8x500` globally unique unambiguous strings) | Final entity token (Engram §6.1.2) + span mean; `2,072` multi-type strings excluded, same-sentence neighbors banned | **Qwen4** | Unconfounded entity-type representation geometry |
+| **WiC** | `aps/super_glue` `wic` | Official `train 5,428 -> val 638` | Target-word span pooling, fixed layers (`L2,L12,L20,L28`), unsupervised cosine AUROC primary + train-fit probe secondary | **Qwen4** | Lexical polysemy resolution (Engram p. 4 & MoME) |
+| **FLORES+ / FLORES-200** | Official `openlanguagedata/flores_plus` (`cmn_Hans`) or ungated Meta `FLORES-200` (`zho_Hans`) `devtest` | Full `1,012` x 4 pairs (`EN–ZH/TR/AR/HI`) | Raw R@1 (both directions), Mutual k-NN@10, `L2 vs. L20` language-silhouette crossover; exact release pinned | **Qwen4** | Multi-script cross-lingual meaning alignment |
+| **RULER MQ-NIAH *(Cluster Long-Context)*** | `hsiehjackson/RULER` `niah_multiquery` (`4K`--`16K`) | `200` items per context length | Exact multi-needle retrieval EM isolating attention-capacity offloading on large context-gated tables | **Qwen4, Qwen3.8, DeepSeek-V4.1** | Long-context attention offloading (Engram Table 2) |
+| **MAGPIE & PAWS *(Appendix)*** | Type-disjoint `hslh/magpie-corpus`; `google-research-datasets/paws` `train -> val 8,000` | All paired MWE types; `5,000 -> 8,000` | MAGPIE frozen in appendix pre-run (grouped CIs + surface baseline + native-gate null); PAWS optional fixed-layer appendix | **Qwen4, Qwen3.8, DeepSeek-V4.1** | Idiomaticity modulation & paraphrase word order |
+
+> **4-Model Family Scope:** Core 5 benchmarks (`7-Stream BPB`, `Noisy HellaSwag`, `ARC-C`, `XWinograd-ZH`, `BLiMP`) run across all four families (`Qwen4-35B-A3B-FP8`, `Qwen3.8-Flash-Next-FP8`, `DeepSeek-V4.1-Flash`, and `Meta BLT-1B/7B`); the factual-to-comprehension axis (`PopQA 15s`, `MMLU-Redux 2.0`, `RACE-High`) runs on all three context-gated models plus `BLT-7B` (`BLT-1B` omitted due to near-floor knowledge accuracy); representation geometry (`Few-NERD`, `WiC`, `FLORES+`) runs across all four families (with relative-depth tap layers `L2/12/20/28` on 40L Qwen4, `L2/14/24/34` on 48L Qwen3.8, `L1/14/20/28` on dual-depth DeepSeek-V4.1, and global-transformer patch taps on BLT-1B/7B); and `RULER MQ-NIAH` runs on the three large context-gated models.
+
+**Mandatory Controls & Inference:** Zero-training fixed-stride rate sweep (`100%/50%/33%/25%/17%/0%`), adapted fixed stride, count-matched uniform schedule, identical reconstruction control, 10,000-replicate paired cluster-bootstrap CIs with Holm correction, and raw scores + paired percentage-point deltas as primary (normalized retention $R$ only when `on - off` CI excludes zero).
+
+---
+
 ## 1. Cross-Granularity Fairness Rules (Token vs. Byte)
 
 Adopted directly from **H-Net** (`arXiv:2507.07955`), **BLT** (`arXiv:2412.09871`), **TokSuite** (`arXiv:2512.20757`), and **Bolmo** (`arXiv:2512.15586`):

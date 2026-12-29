@@ -25,6 +25,7 @@ from evaluation.audit_qwen4_engram import (
     compute_hnet_cosine_boundary_score,
     pin_engram_lut_on_cpu,
 )
+from evaluation.qwen38_stream_loader import load_qwen38_streamed
 from evaluation.qwen4_router_ops import (
     ModeSpec,
     forward_fill_chunk,
@@ -37,13 +38,24 @@ from memory.official_hnet import RoutingModule
 # UTF-8 byte values treated as SpaceByte chunk boundaries (whitespace and ASCII punctuation).
 SPACEBYTE_DELIMS = frozenset(b" \t\n\r.,;:!?()[]{}\"'/-")
 
+# Default BLT RoPE capacity bounds covering 5-shot MMLU-Redux and RACE-High without truncation.
+BLT_MIN_ENCODER_ROPE_BYTES = 32768
+BLT_MIN_GLOBAL_ROPE_PATCHES = 8192
+
 
 def input_device(model: nn.Module) -> torch.device:
     """
-    Return the device holding the model's input embeddings (or first parameter) for multi-GPU safety.
+    Return the primary compute/input device for `model` (safe for multi-GPU Qwen and CPU-LUT BLT).
     """
     if hasattr(model, "get_input_embeddings") and model.get_input_embeddings() is not None:
         return next(model.get_input_embeddings().parameters()).device
+    local_enc = getattr(model, "local_encoder", None)
+    tok_emb = getattr(local_enc, "tok_embeddings", None)
+    if tok_emb is not None and getattr(tok_emb, "weight", None) is not None:
+        return tok_emb.weight.device
+    for param in model.parameters():
+        if param.device.type == "cuda":
+            return param.device
     return next(model.parameters()).device
 
 
@@ -83,6 +95,8 @@ class _CPULUTForwardHook:
     Moves `input_ids` onto the CPU-pinned Engram LUT device and returns gathered rows on the caller's device.
     """
 
+    _is_cpu_lut_wrapped = True
+
     def __init__(self, orig_fn) -> None:
         self.orig_fn = orig_fn
 
@@ -91,12 +105,152 @@ class _CPULUTForwardHook:
         return self.orig_fn(input_ids.to("cpu"), *args, **kwargs).to(out_dev)
 
 
+def spacebyte_unshifted_utf8_boundary_mask(
+    byte_ids: torch.Tensor,
+    valid_mask: torch.Tensor,
+    byte_offset: int = 4,
+) -> torch.Tensor:
+    """
+    Compute prediction-aligned unshifted SpaceByte boundaries on deduplicated ASCII non-alnum delimiters
+    and UTF-8 lead bytes (`>= 0xC0`).
+    """
+    raw = byte_ids.to(valid_mask.device) - int(byte_offset)
+    is_ascii_delim = (raw >= 0) & (
+        (raw < ord("0"))
+        | ((raw > ord("9")) & (raw < ord("A")))
+        | ((raw > ord("Z")) & (raw < ord("a")))
+        | ((raw > ord("z")) & (raw < 0x80))
+    )
+    dedup_ascii = is_ascii_delim.clone()
+    if dedup_ascii.shape[1] > 1:
+        dedup_ascii[:, 1:] &= ~is_ascii_delim[:, :-1]
+    is_utf8_lead = raw >= 0xC0
+    is_special = byte_ids.to(valid_mask.device) < int(byte_offset)
+    mask = (dedup_ascii | is_utf8_lead | is_special) & valid_mask
+    mask[:, 0] = valid_mask[:, 0]
+    return mask
+
+
+def spacebyte_utf8_boundary_mask(
+    byte_ids: torch.Tensor,
+    valid_mask: torch.Tensor,
+    byte_offset: int = 4,
+) -> torch.Tensor:
+    """
+    Compute verbatim upstream BLT SpaceByte patch-start boundaries (`bytelatent/data/patcher.py:find_space_patch_start_ids`).
+
+    Matches `third_party/blt`'s `find_space_patch_start_ids` bit-for-bit in pure PyTorch without
+    importing `xformers`: UTF-8 lead bytes `>= 0xC0`, deduplicated ASCII non-alphanumeric delimiters,
+    special tokens `< byte_offset`, and the `+1` patch-start shift (`t=0` and `t=1` start patches).
+    """
+    tokens = byte_ids.to(valid_mask.device)
+    bsz, seq_len = tokens.shape
+    if seq_len <= 1:
+        return valid_mask.clone()
+
+    tokens_no_offset = tokens - int(byte_offset)
+    patch_end_mask = (
+        (tokens_no_offset < ord("0"))
+        | ((ord("9") < tokens_no_offset) & (tokens_no_offset < ord("A")))
+        | ((ord("Z") < tokens_no_offset) & (tokens_no_offset < ord("a")))
+        | ((ord("z") < tokens_no_offset) & (tokens_no_offset < 0b1000_0000))
+        | (0b1100_0000 <= tokens_no_offset)
+    )
+    patch_end_mask[:, 1:] &= patch_end_mask[:, :-1].bitwise_not()
+    patch_end_mask |= tokens < int(byte_offset)
+
+    mask = torch.zeros((bsz, seq_len), device=valid_mask.device, dtype=torch.bool)
+    mask[:, 0] = True
+    mask[:, 1] = True
+    if seq_len > 2:
+        mask[:, 2:] = patch_end_mask[:, 1 : seq_len - 1]
+    mask &= valid_mask
+    mask[:, 0] = valid_mask[:, 0]
+    return mask
+
+
+def _precompute_blt_freqs_cis(
+    head_dim: int,
+    end: int,
+    theta: float,
+    rope_use_fp32_in_outer_product: bool = False,
+) -> torch.Tensor:
+    """
+    Compute BLT real 2x2 rotary matrices of shape `(end, head_dim // 2, 2, 2)` matching `bytelatent.base_transformer`.
+    """
+    freqs = 1.0 / (float(theta) ** (torch.arange(0, head_dim, 2)[: (head_dim // 2)].float() / float(head_dim)))
+    positions = torch.arange(int(end), device=freqs.device)
+    if rope_use_fp32_in_outer_product:
+        positions = positions.to(torch.float32)
+    angles = torch.outer(positions, freqs).float()
+    cos, sin = angles.cos(), angles.sin()
+    return torch.stack((cos, -sin, sin, cos), dim=-1).view(*angles.size(), 2, 2)
+
+
+def ensure_blt_rope_capacity(
+    blt_model: nn.Module,
+    min_encoder_bytes: int = BLT_MIN_ENCODER_ROPE_BYTES,
+    min_global_patches: int = BLT_MIN_GLOBAL_ROPE_PATCHES,
+) -> dict[str, int]:
+    """
+    Extend non-persistent `RotaryEmbedding.freqs_cis` buffers on BLT submodules to support long prompts without truncation.
+
+    Args:
+        blt_model: Loaded `ByteLatentTransformer` exposing `local_encoder`, `global_transformer`, and `local_decoder`.
+        min_encoder_bytes: Minimum RoPE sequence length for `local_encoder` and `local_decoder`.
+        min_global_patches: Minimum RoPE patch sequence length for `global_transformer`.
+
+    Returns:
+        Mapping from extended submodule path to its updated `max_seqlen`.
+    """
+    targets = (
+        ("local_encoder", int(min_encoder_bytes)),
+        ("local_decoder", int(min_encoder_bytes)),
+        ("global_transformer", int(min_global_patches)),
+    )
+    extended: dict[str, int] = {}
+    if isinstance(getattr(blt_model, "max_seqlen", None), int) and int(blt_model.max_seqlen) < int(min_encoder_bytes):
+        blt_model.max_seqlen = int(min_encoder_bytes)
+        extended["max_seqlen"] = int(min_encoder_bytes)
+
+    for root_name, min_len in targets:
+        root_mod = getattr(blt_model, root_name, None)
+        if root_mod is None:
+            continue
+        for sub_name, mod in root_mod.named_modules():
+            full_name = f"{root_name}.{sub_name}" if sub_name else root_name
+            cur_max = getattr(mod, "max_seqlen", None)
+            if isinstance(cur_max, int) and cur_max < min_len:
+                mod.max_seqlen = min_len
+                extended[full_name] = min_len
+
+            freqs_buf = getattr(mod, "freqs_cis", None)
+            if freqs_buf is None or not hasattr(mod, "theta") or not hasattr(mod, "head_dim"):
+                continue
+            if int(freqs_buf.shape[0]) >= min_len:
+                continue
+            new_freqs = _precompute_blt_freqs_cis(
+                head_dim=int(mod.head_dim),
+                end=min_len,
+                theta=float(mod.theta),
+                rope_use_fp32_in_outer_product=bool(getattr(mod, "rope_use_fp32_in_outer_product", False)),
+            ).to(device=freqs_buf.device, dtype=freqs_buf.dtype)
+            mod.max_seqlen = min_len
+            mod.register_buffer("freqs_cis", new_freqs, persistent=False)
+            extended[full_name] = min_len
+    return extended
+
+
 def load_qwen_engram_model(
     model_id: str,
     offload_dir: Path,
     gpu_layers: int = 40,
     cpu_layers: int = 0,
     cluster_auto: bool = False,
+    expert_quant: str = "none",
+    max_loaded_layer: int | None = None,
+    lut_cache_dir: Path | str = ".cache/qwen38_lut",
+    stream_load: str = "auto",
 ):
     """
     Load official Qwen4-35B-A3B-FP8 or Qwen3.8-Flash-Next-FP8 with CPU-pinned Engram LUT.
@@ -107,16 +261,39 @@ def load_qwen_engram_model(
     num_layers = int(tc.num_hidden_layers)
     ple_idx = int(tc.ple_layer_ids[0]) - 1 if getattr(tc, "ple_layer_ids", None) else 1
 
+    resolved_quant = ("nf4" if (num_layers == 48 and max_loaded_layer is None) else "none") if expert_quant == "auto" else expert_quant
+    eff_gpu_layers = int(gpu_layers)
+    eff_cpu_layers = int(cpu_layers)
+    if num_layers == 48 and resolved_quant == "nf4" and max_loaded_layer is None and (eff_gpu_layers + eff_cpu_layers) == 40:
+        eff_gpu_layers = 48
+        eff_cpu_layers = 0
+
+    use_stream = num_layers == 48 and (
+        stream_load == "yes"
+        or resolved_quant == "nf4"
+        or max_loaded_layer is not None
+        or (stream_load == "auto" and not cluster_auto)
+    )
+    if use_stream:
+        return load_qwen38_streamed(
+            model_id=model_id,
+            gpu_layers=eff_gpu_layers,
+            cpu_layers=eff_cpu_layers,
+            expert_quant=resolved_quant,
+            max_loaded_layer=max_loaded_layer,
+            lut_cache_dir=lut_cache_dir,
+        )
+
     tok_kwargs = {"subfolder": "tokenizer-compat"} if "Qwen4-35B" in model_id else {"trust_remote_code": True}
     tokenizer = AutoTokenizer.from_pretrained(model_id, **tok_kwargs)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "right"
 
-    if cluster_auto or num_layers > 40:
+    if cluster_auto:
         dmap = build_cluster_qwen_device_map(num_layers=num_layers, ple_layer_idx=ple_idx)
     else:
-        dmap = build_qwen4_device_map(gpu_layers=gpu_layers, cpu_layers=cpu_layers)
+        dmap = build_qwen4_device_map(gpu_layers=gpu_layers, cpu_layers=cpu_layers, num_layers=num_layers)
 
     model = AutoModelForImageTextToText.from_pretrained(
         model_id,
@@ -129,7 +306,8 @@ def load_qwen_engram_model(
     )
     pin_engram_lut_on_cpu(model)
     pe = model.model.language_model.layers[ple_idx].ple.ple_embedding
-    pe.forward = _CPULUTForwardHook(pe.forward)
+    if not getattr(pe.forward, "_is_cpu_lut_wrapped", False):
+        pe.forward = _CPULUTForwardHook(pe.forward)
     model.eval()
     return model, tokenizer
 
@@ -346,6 +524,13 @@ class BLTByteHashEngramController:
         self.hits = 0
         self.total = 0
 
+    def detach(self) -> None:
+        """
+        Restore original forward methods on all wrapped BLT byte hash tables.
+        """
+        for tbl, orig_fn in zip(self.tables, self._orig_forwards):
+            tbl.forward = orig_fn
+
     def realized_lookup_rate(self) -> float:
         """
         Return empirical fraction of valid byte positions that queried active hash tables.
@@ -392,6 +577,14 @@ class BLTByteHashEngramController:
             is_delim = is_delim & valid
             is_delim[:, 0] = valid[:, 0]
             return is_delim, is_delim.float()
+        if spec.router == "spacebyte_utf8":
+            assert self.current_byte_ids is not None, "current_byte_ids required for spacebyte_utf8 mode"
+            mask = spacebyte_utf8_boundary_mask(self.current_byte_ids[:, :seq_len], valid, byte_offset=self.byte_offset)
+            return mask, mask.float()
+        if spec.router == "spacebyte_pred_utf8":
+            assert self.current_byte_ids is not None, "current_byte_ids required for spacebyte_pred_utf8 mode"
+            mask = spacebyte_unshifted_utf8_boundary_mask(self.current_byte_ids[:, :seq_len], valid, byte_offset=self.byte_offset)
+            return mask, mask.float()
         if spec.router == "fixed_stride":
             stride = max(1, int(round(1.0 / max(spec.target_rate, 1e-4))))
             mask = ((torch.arange(seq_len, device=device) % stride) == 0).unsqueeze(0).expand(bsz, -1) & valid
@@ -419,19 +612,36 @@ class BLTByteHashEngramController:
             self.hits += int(mask.sum().item())
             self.total += int(valid.sum().item())
 
-        order_pruned = self.table_orders is not None and self.table_orders[idx] > self.spec.max_ngram_order
+        order_pruned = self.table_orders is not None and (
+            self.table_orders[idx] > self.spec.max_ngram_order
+            or (self.spec.excluded_ngram_order > 0 and self.table_orders[idx] == self.spec.excluded_ngram_order)
+        )
         if self.spec.router == "off" or order_pruned:
             tbl = self.tables[idx]
             return torch.zeros((bsz, seq_len, tbl.embedding_dim), device=hash_ids.device, dtype=tbl.weight.dtype)
 
-        out = orig_fn(hash_ids)
-        if self.spec.bits < 8:
-            out = quantize_engram_rows(out, self.spec.bits, num_heads=1)
+        if self.spec.router == "all":
+            out = orig_fn(hash_ids)
+            if self.spec.bits < 8:
+                out = quantize_engram_rows(out, self.spec.bits, num_heads=1)
+            return out
+
+        tbl = self.tables[idx]
+        active_ids = hash_ids[mask]
+        if active_ids.numel() > 0:
+            active_rows = orig_fn(active_ids)
+            if self.spec.bits < 8:
+                active_rows = quantize_engram_rows(active_rows, self.spec.bits, num_heads=1)
+            out = torch.zeros((bsz, seq_len, active_rows.shape[-1]), device=active_rows.device, dtype=active_rows.dtype)
+            out[mask.to(active_rows.device)] = active_rows
+        else:
+            out = torch.zeros((bsz, seq_len, tbl.embedding_dim), device=hash_ids.device, dtype=tbl.weight.dtype)
+
         if self.spec.dechunk == "ffill":
             return forward_fill_chunk(out, mask)
         if self.spec.dechunk == "ema":
             return hnet_ema_dechunk(out, mask, p_b, valid_mask=valid)
-        return out * mask.unsqueeze(-1).to(out.dtype)
+        return out
 
 
 def _chunk_coherence_for_row(ids: np.ndarray, h_seq: np.ndarray, mask: np.ndarray, tokenizer) -> tuple[list[int], list[float], list[float], str]:
@@ -486,14 +696,14 @@ def analyze_hnet_concept_clustering(
             if len(examples) < max_examples:
                 examples.append(preview)
 
-    w_mean = float(np.mean(all_within)) if all_within else float("nan")
-    a_mean = float(np.mean(all_across)) if all_across else float("nan")
+    w_mean = float(np.mean(all_within)) if all_within else None
+    a_mean = float(np.mean(all_across)) if all_across else None
     return {
         "num_chunks": len(all_lens),
         "mean_tokens_per_chunk": float(np.mean(all_lens)) if all_lens else 0.0,
         "median_tokens_per_chunk": float(np.median(all_lens)) if all_lens else 0.0,
         "within_chunk_adj_cosine": w_mean,
         "across_chunk_adj_cosine": a_mean,
-        "semantic_clustering_gap": w_mean - a_mean,
+        "semantic_clustering_gap": (w_mean - a_mean) if (w_mean is not None and a_mean is not None) else None,
         "decoded_chunk_examples": examples,
     }

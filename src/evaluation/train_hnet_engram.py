@@ -23,6 +23,7 @@ import gc
 import json
 import math
 import os
+import random
 import shutil
 import time
 from pathlib import Path
@@ -32,7 +33,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import torch.utils.checkpoint as ckpt_utils
-from transformers.models.qwen4_moe.modeling_qwen4_moe import apply_mask_to_padding_states
 
 from data.eval_splits import (
     DEFAULT_DOMAIN_DOCS,
@@ -42,12 +42,20 @@ from data.eval_splits import (
     DEFAULT_XWINOGRAD_ROWS,
     FINEWEB_TRAIN_START,
     build_multilingual_train_corpora,
+    build_multilingual_train_corpora_splits,
     load_unified_eval_data,
+)
+from evaluation.acl_bootstrap_stats import (
+    collect_runtime_env_metadata,
+    model_slug_from_id,
+    save_json_atomic,
+    validate_or_init_resume_state,
 )
 from evaluation.analyze_representations import PERTURBATION_MODES
 from evaluation.audit_qwen4_engram import (
     LayerTapCollector,
     QWEN4_GATE_EPS,
+    apply_mask_to_padding_states,
     run_forward_collect_layers,
     score_perturbation_curves,
 )
@@ -76,6 +84,7 @@ from memory.official_hnet import (
     ConvergenceWSDScheduler,
     DualRateController,
     HNET_RATIO_LOSS_ALPHA,
+    PerStreamDualRateController,
     RoutingModule,
     RoutingModuleOutput,
     build_hnet_param_groups,
@@ -95,6 +104,101 @@ TRAIN_MAX_TOKENS = 256
 
 # H-Net App. C outer-stage router learning-rate multiplier relative to pretrained PLE projections.
 HNET_ROUTER_LR_MULT = 3.0
+
+# Canonical training domain tags for per-stream rate balancing.
+TRAIN_STREAM_NAMES = ("en", "zh", "code")
+TRAIN_STREAM_TO_ID = {name: idx for idx, name in enumerate(TRAIN_STREAM_NAMES)}
+
+
+def seed_everything(seed: int) -> None:
+    """
+    Seed Python, NumPy, and PyTorch RNGs deterministically across CPU and CUDA.
+    """
+    random.seed(int(seed))
+    np.random.seed(int(seed))
+    torch.manual_seed(int(seed))
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(int(seed))
+
+
+def compute_per_stream_ratio_loss(
+    bpred: RoutingModuleOutput,
+    valid_mask: torch.Tensor,
+    domain_tags: list[str] | None,
+    compression_ratio: float,
+    dual: DualRateController | PerStreamDualRateController,
+) -> tuple[torch.Tensor, float, dict[str, float]]:
+    """
+    Compute weighted `official_load_balancing_loss` separately per training domain stream in a batch.
+    """
+    dev = valid_mask.device
+    if not isinstance(dual, PerStreamDualRateController) or not domain_tags:
+        r_loss = official_load_balancing_loss(bpred, valid_mask, compression_ratio)
+        rate = float(bpred.boundary_mask[valid_mask].float().mean().item())
+        return dual.alpha * r_loss, float(r_loss.item()), {"all": rate}
+
+    bsz = int(valid_mask.shape[0])
+    weighted_sum = torch.zeros((), device=dev, dtype=torch.float32)
+    unweighted_sum = 0.0
+    stream_rates: dict[str, float] = {}
+    for s_name in sorted(set(domain_tags)):
+        idx = [i for i, tag in enumerate(domain_tags) if tag == s_name]
+        row_t = torch.tensor(idx, device=dev, dtype=torch.long)
+        sub_bpred = RoutingModuleOutput(
+            boundary_prob=bpred.boundary_prob[row_t],
+            boundary_mask=bpred.boundary_mask[row_t],
+            selected_probs=bpred.selected_probs[row_t],
+        )
+        sub_vm = valid_mask[row_t]
+        s_loss = official_load_balancing_loss(sub_bpred, sub_vm, compression_ratio)
+        w = len(idx) / float(max(bsz, 1))
+        alpha_s = dual.alpha_for(s_name) if s_name in dual.controllers else dual.mean_alpha()
+        weighted_sum = weighted_sum + (alpha_s * w) * s_loss
+        unweighted_sum += w * float(s_loss.item())
+        stream_rates[s_name] = float(sub_bpred.boundary_mask[sub_vm].float().mean().item())
+    return weighted_sum, unweighted_sum, stream_rates
+
+
+def resolve_train_engram_out_dir(model_id: str, out_dir: str | Path) -> Path:
+    """
+    Resolve a model-scoped training output directory when `--out-dir auto` is requested.
+    """
+    if str(out_dir).strip().lower() == "auto":
+        return Path(".cache/runs") / f"{model_slug_from_id(model_id)}_hnet_conv"
+    return Path(out_dir)
+
+
+def validate_qwen38_stage_a_args(
+    model_id: str,
+    objective: str,
+    train_only: str,
+    stream_load: str,
+) -> bool:
+    """
+    Return whether Qwen3.8 Stage A partial loading (`max_loaded_layer=1`) applies, enforcing `--train-only yes`.
+    """
+    is_qwen38 = ("Qwen3.8" in model_id) or (stream_load == "yes")
+    if is_qwen38 and objective == "layer_recon":
+        if train_only != "yes":
+            raise ValueError(
+                "Qwen3.8 layer_recon Stage A requires --train-only yes; run 48-layer evaluations in Stages S3-S5",
+            )
+        return True
+    return False
+
+
+def recon_cache_dir(
+    out_dir: Path,
+    model_id: str,
+    corpus_key: str,
+    max_tokens: int,
+    batch_size: int,
+) -> Path:
+    """
+    Return the model- and corpus-scoped SSD directory storing Layer-2 teacher reconstruction batches.
+    """
+    slug = model_slug_from_id(model_id)
+    return out_dir / "recon_cache" / f"{slug}_{corpus_key}_t{int(max_tokens)}_b{int(batch_size)}"
 
 
 def _fixed_stride_routing_output(valid_mask: torch.Tensor, stride: int) -> RoutingModuleOutput:
@@ -177,7 +281,11 @@ class OfficialHNetQwenEngram(nn.Module):
         Apply Pre-Gate or Post-Gate `DeChunkLayer` + STE around Qwen4's native signed-sqrt gate and ShortConv.
         """
         h_dtype = hidden_states.dtype
-        embs_q = quantize_engram_rows(embs_chunk, self.bits).to(h_dtype)
+        pe = getattr(ple, "ple_embedding", None)
+        n_heads = int(getattr(pe, "ngram_size", 3) - 1) * int(getattr(pe, "heads_per_ngram", 8))
+        if self.ple_embed_dim % max(n_heads, 1) != 0:
+            n_heads = 1
+        embs_q = quantize_engram_rows(embs_chunk, self.bits, num_heads=n_heads).to(h_dtype)
         ste_scale = ste_func(bpred.selected_probs.float())
 
         if self.dechunk_pos == "pre":
@@ -333,6 +441,7 @@ class _TeacherCaptureHook:
         self.ple = ple
         self.orig_fn = orig_fn
         self.cache_dir = cache_dir
+        self.current_domain_ids: torch.Tensor | None = None
         self.batches: list[dict[str, torch.Tensor] | Path] = []
         if self.cache_dir is not None:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -353,12 +462,14 @@ class _TeacherCaptureHook:
         ple_dev = self.ple.ple_embedding.ngram_embedding.weight.device
         embs = self.ple.ple_embedding(input_ids.to(ple_dev), cache, **kwargs).to(hidden_states.device)
         out = self.orig_fn(hidden_states, input_ids, cache, conv_mask=conv_mask, **kwargs)
-        payload = {
+        payload: dict[str, torch.Tensor] = {
             "h_in": hidden_states.detach().to(dtype=torch.bfloat16, device="cpu"),
             "embs": embs.detach().to(dtype=torch.bfloat16, device="cpu"),
             "teacher": out.detach().to(dtype=torch.bfloat16, device="cpu"),
             "mask": valid_mask.detach().cpu(),
         }
+        if self.current_domain_ids is not None:
+            payload["domain_ids"] = self.current_domain_ids.detach().cpu()
         if self.cache_dir is not None:
             out_file = self.cache_dir / f"batch_{len(self.batches):04d}.pt"
             torch.save(payload, out_file)
@@ -589,19 +700,31 @@ def _restore_module_and_ple(
         restore_engram_projections(ple, snap["ple"])
 
 
+def _decode_batch_domain_tags(batch: dict[str, torch.Tensor]) -> list[str] | None:
+    """
+    Decode optional integer `domain_ids` tensor inside a cached recon batch back to stream tag names.
+    """
+    if "domain_ids" not in batch:
+        return None
+    ids = batch["domain_ids"].tolist()
+    return [TRAIN_STREAM_NAMES[int(i)] for i in ids]
+
+
 def _eval_layer_recon_val(
     ple: nn.Module,
     module: OfficialHNetQwenEngram,
     val_batches: list[dict[str, torch.Tensor]],
     device: torch.device,
     ple_dtype: torch.dtype,
-) -> tuple[float, float]:
+) -> tuple[float, float, dict[str, float]]:
     """
-    Compute mean Layer-2 reconstruction loss and realized lookup rate on held-out validation batches.
+    Compute mean Layer-2 reconstruction loss, overall lookup rate, and per-stream validation rates.
     """
     was_training = module.training
     module.eval()
     losses, hits, total = [], 0, 0
+    s_hits: dict[str, int] = {}
+    s_total: dict[str, int] = {}
     with torch.no_grad():
         for raw_batch in val_batches:
             batch = _load_recon_batch(raw_batch)
@@ -615,9 +738,16 @@ def _eval_layer_recon_val(
             losses.append(float(loss.item()))
             hits += int(bpred.boundary_mask[vm].sum().item())
             total += int(vm.sum().item())
+            tags = _decode_batch_domain_tags(batch)
+            if tags:
+                for row_i, tag in enumerate(tags):
+                    r_vm = vm[row_i]
+                    s_hits[tag] = s_hits.get(tag, 0) + int(bpred.boundary_mask[row_i][r_vm].sum().item())
+                    s_total[tag] = s_total.get(tag, 0) + int(r_vm.sum().item())
     if was_training:
         module.train()
-    return float(np.mean(losses)), float(hits / max(total, 1))
+    stream_rates = {tag: float(s_hits[tag] / max(s_total[tag], 1)) for tag in sorted(s_total)}
+    return float(np.mean(losses)), float(hits / max(total, 1)), stream_rates
 
 
 def train_official_hnet_lm(
@@ -675,24 +805,46 @@ def train_official_hnet_lm(
     return stats
 
 
+def _recon_cache_valid(cache_dir: Path, n_expected: int, cache_meta: dict[str, object] | None) -> list[Path] | None:
+    """
+    Return existing cached recon shard paths only when `meta.json` matches all expected fields and counts.
+    """
+    if not cache_dir.is_dir():
+        return None
+    meta_path = cache_dir / "meta.json"
+    existing = sorted(cache_dir.glob("batch_*.pt"))
+    if len(existing) != n_expected or not meta_path.is_file():
+        return None
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    if cache_meta is not None:
+        for key, expected in cache_meta.items():
+            if meta.get(key) != expected:
+                return None
+    return list(existing)
+
+
 def capture_layer2_recon_batches(
     model,
     tokenizer,
     ple: nn.Module,
-    texts: list[str],
+    texts: list[str] | list[tuple[str, str]],
     batch_size: int,
     cache_dir: Path | None = None,
+    max_length: int = TRAIN_MAX_TOKENS,
+    cache_meta: dict[str, object] | None = None,
 ) -> list[dict[str, torch.Tensor] | Path]:
     """
     Cache Layer-2 inputs, raw embeddings, and dense PLE outputs once for `--objective layer_recon`,
-    reusing existing SSD shard files when already present.
+    reusing existing SSD shard files only when `meta.json` matches all expected keys and batch counts.
     """
     n_expected = (len(texts) + batch_size - 1) // batch_size
-    if cache_dir is not None and cache_dir.is_dir():
-        existing = sorted(cache_dir.glob("batch_*.pt"))
-        if len(existing) == n_expected:
-            print(f"[brm] Reusing {len(existing)} cached SSD recon batches in {cache_dir}", flush=True)
-            return list(existing)
+    if cache_dir is not None:
+        reused = _recon_cache_valid(cache_dir, n_expected, cache_meta)
+        if reused is not None:
+            print(f"[brm] Reusing {len(reused)} cached SSD recon batches in {cache_dir}", flush=True)
+            return reused
+        if cache_dir.is_dir():
+            shutil.rmtree(cache_dir, ignore_errors=True)
 
     orig_fwd = ple.forward
     cap = _TeacherCaptureHook(ple, orig_fwd, cache_dir=cache_dir)
@@ -700,8 +852,15 @@ def capture_layer2_recon_batches(
 
     in_dev = input_device(model)
     for start in range(0, len(texts), batch_size):
-        chunk = texts[start : start + batch_size]
-        enc = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=TRAIN_MAX_TOKENS)
+        raw_chunk = texts[start : start + batch_size]
+        if raw_chunk and isinstance(raw_chunk[0], tuple):
+            chunk_tags = [str(item[0]) for item in raw_chunk]
+            chunk = [str(item[1]) for item in raw_chunk]
+            cap.current_domain_ids = torch.tensor([TRAIN_STREAM_TO_ID[t] for t in chunk_tags], dtype=torch.long)
+        else:
+            chunk = [str(item) for item in raw_chunk]
+            cap.current_domain_ids = None
+        enc = tokenizer(chunk, return_tensors="pt", padding=True, truncation=True, max_length=max_length)
         with torch.no_grad():
             try:
                 model.model.language_model(
@@ -712,6 +871,13 @@ def capture_layer2_recon_batches(
             except _StopAfterLayer2:
                 pass
     ple.forward = orig_fwd
+    if cache_dir is not None and len(cap.batches) == n_expected:
+        meta = dict(cache_meta or {})
+        meta.setdefault("n_docs", len(texts))
+        meta.setdefault("batch_size", int(batch_size))
+        meta.setdefault("max_length", int(max_length))
+        meta["n_batches"] = n_expected
+        save_json_atomic(cache_dir / "meta.json", meta)
     return cap.batches
 
 
@@ -722,10 +888,10 @@ def _step_layer_recon(
     device: torch.device,
     ple_dtype: torch.dtype,
     compression_ratio: float,
-    alpha: float,
-) -> tuple[torch.Tensor, float, float, float]:
+    dual: DualRateController | PerStreamDualRateController,
+) -> tuple[torch.Tensor, float, float, float, dict[str, float]]:
     """
-    Run one Layer-2 reconstruction + official `load_balancing_loss` forward step.
+    Run one Layer-2 reconstruction + per-stream official `load_balancing_loss` forward step.
     """
     batch = _load_recon_batch(raw_batch)
     h_in = batch["h_in"].to(device=device, dtype=ple_dtype)
@@ -734,13 +900,14 @@ def _step_layer_recon(
     pred, bpred = module.forward_from_full_embs(ple, h_in, embs, vm, conv_mask=vm)
     p_val, t_val = pred.float()[vm], target[vm]
     recon_loss = F.mse_loss(p_val, t_val) + 0.25 * (1.0 - F.cosine_similarity(p_val, t_val, dim=-1)).mean()
-    ratio_loss = (
-        official_load_balancing_loss(bpred, vm, compression_ratio)
-        if module.fixed_stride is None
-        else torch.zeros((), device=device)
-    )
     rate = float(bpred.boundary_mask[vm].float().mean().item())
-    return recon_loss + alpha * ratio_loss, float(recon_loss.item()), float(ratio_loss.item()), rate
+    if module.fixed_stride is None:
+        tags = _decode_batch_domain_tags(batch)
+        weighted_ratio, ratio_val, stream_rates = compute_per_stream_ratio_loss(
+            bpred, vm, tags, compression_ratio, dual,
+        )
+        return recon_loss + weighted_ratio, float(recon_loss.item()), ratio_val, rate, stream_rates
+    return recon_loss, float(recon_loss.item()), 0.0, rate, {}
 
 
 def _record_val_check(
@@ -748,44 +915,68 @@ def _record_val_check(
     step: int,
     v_loss: float,
     v_rate: float,
-    alpha: float,
+    alpha: float | dict[str, float],
     state: dict,
     target_rate: float,
-    best_feasible_loss: float,
+    best_patience_loss: float,
     stagnant: int,
+    *,
+    stream_val_rates: dict[str, float] | None = None,
+    tol: float = 0.01,
+    per_stream_tol: float | None = 0.015,
 ) -> tuple[float, int]:
     """
-    Record a held-out validation snapshot and update rate-feasible early-stopping counters.
+    Record a held-out validation snapshot and update the anchored rate-feasible patience counter.
     """
-    val_records.append({
+    alpha_val = float(sum(alpha.values()) / max(len(alpha), 1)) if isinstance(alpha, dict) else float(alpha)
+    rec: dict[str, object] = {
         "step": step + 1,
         "val_loss": v_loss,
         "val_rate": v_rate,
-        "alpha": float(alpha),
+        "alpha": alpha_val,
         "state": state,
-    })
-    if abs(v_rate - target_rate) <= 0.03:
-        stagnant = 0 if v_loss < best_feasible_loss - 1e-4 else (stagnant + 1)
-        best_feasible_loss = min(best_feasible_loss, v_loss)
-    return best_feasible_loss, stagnant
+    }
+    if isinstance(alpha, dict):
+        rec["stream_alphas"] = {k: float(v) for k, v in alpha.items()}
+    if stream_val_rates:
+        rec["stream_val_rates"] = {k: float(v) for k, v in stream_val_rates.items()}
+    val_records.append(rec)
+
+    streams_ok = True
+    if per_stream_tol is not None and stream_val_rates:
+        streams_ok = all(abs(float(v) - target_rate) <= per_stream_tol for v in stream_val_rates.values())
+    if abs(v_rate - target_rate) <= tol and streams_ok:
+        if v_loss < best_patience_loss - 1e-4:
+            stagnant = 0
+            best_patience_loss = v_loss
+        else:
+            stagnant += 1
+    return best_patience_loss, stagnant
 
 
 def _attach_val_summary(
     stats: dict[str, object],
     best: dict,
     val_records: list[dict],
-    final_alpha: float,
+    final_alpha: float | dict[str, float],
     decay_start_step: int | None = None,
     stopped_step: int | None = None,
 ) -> dict[str, object]:
     """
     Attach constrained best-validation selection metadata, decay timeline, and curve to stats.
     """
+    mean_alpha = (
+        float(sum(final_alpha.values()) / max(len(final_alpha), 1))
+        if isinstance(final_alpha, dict)
+        else float(final_alpha)
+    )
     stats.update({
         "best_step": int(best["step"]),
         "best_val_loss": float(best["val_loss"]),
         "best_val_rate": float(best["val_rate"]),
-        "final_alpha": float(final_alpha),
+        "best_stream_val_rates": dict(best.get("stream_val_rates") or {}),
+        "final_alpha": mean_alpha,
+        "final_stream_alphas": dict(final_alpha) if isinstance(final_alpha, dict) else {},
         "decay_start_step": int(decay_start_step) if decay_start_step is not None else None,
         "stopped_step": int(stopped_step) if stopped_step is not None else int(val_records[-1]["step"]),
         "val_curve": [{k: v for k, v in rec.items() if k != "state"} for rec in val_records],
@@ -810,15 +1001,20 @@ def _maybe_trigger_decay(
     stagnant: int,
     patience: int,
     sched: ConvergenceWSDScheduler,
-    dual: DualRateController,
+    dual: DualRateController | PerStreamDualRateController,
+    stream_val_rates: dict[str, float] | None = None,
 ) -> None:
     """
     Log held-out validation progress and trigger cosine decay + alpha freeze once patience expires.
     """
     phase = "decay" if sched.in_decay(step) else "stable"
+    alpha_disp = dual.mean_alpha() if isinstance(dual, PerStreamDualRateController) else dual.alpha
+    sr_str = ""
+    if stream_val_rates:
+        sr_str = " | streams=" + ",".join(f"{k}:{v:.3f}" for k, v in sorted(stream_val_rates.items()))
     print(
         f"[{tag}] step={step + 1:5d} ({phase:6s}) | val_loss={v_loss:.5f} | "
-        f"val_rate={v_rate:.4f} | alpha={dual.alpha:.4f} | stag={stagnant}/{patience}",
+        f"val_rate={v_rate:.4f}{sr_str} | alpha={alpha_disp:.4f} | stag={stagnant}/{patience}",
         flush=True,
     )
     if not sched.in_decay(step) and step >= sched.warmup_steps and stagnant >= patience:
@@ -826,7 +1022,7 @@ def _maybe_trigger_decay(
         dual.freeze()
         print(
             f"[{tag}] Triggered cosine decay at step {step + 1} "
-            f"(best_val={best_feasible:.5f}, rate={v_rate:.4f}, alpha={dual.alpha:.4f})",
+            f"(best_val={best_feasible:.5f}, rate={v_rate:.4f}, alpha={alpha_disp:.4f})",
             flush=True,
         )
 
@@ -843,44 +1039,83 @@ def _train_official_hnet_layer_recon_loop(
     trainable: list[nn.Parameter],
     opt: torch.optim.Optimizer,
     sched: ConvergenceWSDScheduler,
-    dual: DualRateController,
+    dual: DualRateController | PerStreamDualRateController,
     steps: int,
     eval_every: int,
     patience: int,
 ) -> tuple[list[float], list[float], list[float], list[dict], int]:
     """
-    Execute convergence-triggered WSD Layer-2 reconstruction steps with a full cosine decay tail.
+    Execute convergence-triggered WSD Layer-2 reconstruction steps with per-stream rate balancing.
     """
     recon_hist, ratio_hist, rate_hist, val_records = [], [], [], []
-    best_feasible_loss, stagnant, stopped_step = float("inf"), 0, 0
+    best_patience_loss, stagnant, stopped_step = float("inf"), 0, 0
     for step in range(steps):
         sched.step(step)
         if sched.in_decay(step):
             dual.freeze()
-        loss, r_val, l_val, rate = _step_layer_recon(
-            ple, module, train_batches[step % len(train_batches)], device, ple_dtype, compression_ratio, dual.alpha,
+        loss, r_val, l_val, rate, stream_rates = _step_layer_recon(
+            ple, module, train_batches[step % len(train_batches)], device, ple_dtype, compression_ratio, dual,
         )
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
         opt.step()
         if module.fixed_stride is None:
-            dual.update(step, rate)
+            if isinstance(dual, PerStreamDualRateController):
+                dual.update(step, stream_rates)
+            else:
+                dual.update(step, rate)
         recon_hist.append(r_val)
         ratio_hist.append(l_val)
         rate_hist.append(rate)
         stopped_step = step + 1
 
         if _should_eval_step(step, sched, eval_every):
-            v_loss, v_rate = _eval_layer_recon_val(ple, module, val_batches, device, ple_dtype)
+            v_loss, v_rate, stream_val_rates = _eval_layer_recon_val(ple, module, val_batches, device, ple_dtype)
             snap = _snapshot_module_and_ple(module, ple, train_scope)
-            best_feasible_loss, stagnant = _record_val_check(
-                val_records, step, v_loss, v_rate, dual.alpha, snap, dual.target_rate, best_feasible_loss, stagnant,
+            alpha_snap = dual.alphas() if isinstance(dual, PerStreamDualRateController) else dual.alpha
+            best_patience_loss, stagnant = _record_val_check(
+                val_records,
+                step,
+                v_loss,
+                v_rate,
+                alpha_snap,
+                snap,
+                dual.target_rate,
+                best_patience_loss,
+                stagnant,
+                stream_val_rates=stream_val_rates if module.fixed_stride is None else None,
             )
-            _maybe_trigger_decay("brm", step, v_loss, v_rate, best_feasible_loss, stagnant, patience, sched, dual)
+            _maybe_trigger_decay(
+                "brm", step, v_loss, v_rate, best_patience_loss, stagnant, patience, sched, dual,
+                stream_val_rates=stream_val_rates if module.fixed_stride is None else None,
+            )
         if sched.is_finished(step + 1):
             break
     return recon_hist, ratio_hist, rate_hist, val_records, stopped_step
+
+
+def _build_recon_dual_controller(
+    train_batches: list,
+    target_rate: float,
+    ratio_alpha: float,
+    steps: int,
+    eff_warmup: int,
+) -> DualRateController | PerStreamDualRateController:
+    """
+    Build per-stream dual rate controller when teacher shards carry domain IDs, else scalar controller.
+    """
+    first_tags = _decode_batch_domain_tags(_load_recon_batch(train_batches[0]))
+    if first_tags:
+        seen_streams: set[str] = set()
+        for raw_b in train_batches[: min(8, len(train_batches))]:
+            tags = _decode_batch_domain_tags(_load_recon_batch(raw_b))
+            if tags:
+                seen_streams.update(tags)
+        return PerStreamDualRateController(
+            sorted(seen_streams), target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, deadband=0.003, max_alpha=50.0,
+        )
+    return DualRateController(target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, deadband=0.003, max_alpha=50.0)
 
 
 def train_official_hnet_layer_recon(
@@ -897,20 +1132,19 @@ def train_official_hnet_layer_recon(
     decay_steps: int = 400,
     patience: int = 6,
     eval_every: int = 100,
+    val_batches: list[dict[str, torch.Tensor]] | None = None,
 ) -> dict[str, object]:
     """
     Single-layer low-VRAM training: optimize verbatim official H-Net `RoutingModule` (+ optional
-    PLE projections) via Layer-2 reconstruction + convergence-triggered WSD + deadband dual rate.
+    PLE projections) via Layer-2 reconstruction + convergence-triggered WSD + per-stream dual rate.
     """
-    train_batches, val_batches = _split_train_val_items(cached_batches, val_frac=0.10)
+    train_batches, val_batches = _split_train_val_items(cached_batches, val_frac=0.10) if val_batches is None else (list(cached_batches), val_batches)
     groups, trainable = _configure_trainable_param_groups(None, ple, module, train_scope, base_lr=lr)
     opt = torch.optim.AdamW(groups, betas=(0.9, 0.95), eps=1e-8)
-    eff_warmup = min(warmup_steps, max(1, steps // 10)) if steps >= 10 else 0
-    eff_decay = min(decay_steps, max(1, steps // 4))
-    eff_eval = min(eval_every, max(1, steps // 2))
+    eff_warmup, eff_decay, eff_eval = (min(warmup_steps, max(1, steps // 10)) if steps >= 10 else 0), min(decay_steps, max(1, steps // 4)), min(eval_every, max(1, steps // 2))
     sched = ConvergenceWSDScheduler(opt, max_steps=steps, warmup_steps=eff_warmup, decay_steps=eff_decay)
     target_rate = 1.0 / float(compression_ratio)
-    dual = DualRateController(target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup)
+    dual = _build_recon_dual_controller(train_batches, target_rate, ratio_alpha, steps, eff_warmup)
     ple_dtype = next(ple.norm_conv.parameters()).dtype
 
     module.train()
@@ -919,11 +1153,26 @@ def train_official_hnet_layer_recon(
         trainable, opt, sched, dual, steps, eff_eval, patience,
     )
 
-    best = select_rate_feasible_checkpoint(val_records, target_rate=target_rate, tol=0.03)
+    per_stream_tol = 0.015 if (module.fixed_stride is None and isinstance(dual, PerStreamDualRateController)) else None
+    best = select_rate_feasible_checkpoint(val_records, target_rate=target_rate, tol=0.01, per_stream_tol=per_stream_tol)
     _restore_module_and_ple(module, ple, best["state"])
     module.eval()
     stats = _summarize_train_history("layer_recon", "recon_loss", train_scope, compression_ratio, trainable, recon_hist, ratio_hist, rate_hist)
-    return _attach_val_summary(stats, best, val_records, dual.alpha, sched.decay_start_step, stopped_step)
+    final_alpha = dual.alphas() if isinstance(dual, PerStreamDualRateController) else dual.alpha
+    return _attach_val_summary(stats, best, val_records, final_alpha, sched.decay_start_step, stopped_step)
+
+
+def _engram_resume_stamp(args: argparse.Namespace, runtime_env: dict) -> dict:
+    """
+    Build deterministic resume-stamp dictionary for Qwen4 BRM training runs.
+    """
+    return {
+        "model_id": args.model_id, "objective": args.objective, "schedule": args.schedule,
+        "bits": int(args.bits), "seed": int(args.seed), "train_docs": int(args.train_docs),
+        "train_max_tokens": int(args.train_max_tokens), "train_batch_size": int(args.train_batch_size),
+        "train_only": args.train_only, "per_stream_rate": True, "leak_free_mbpp": True,
+        "transformers_git_sha": runtime_env["transformers_git_sha"],
+    }
 
 
 class OfficialHNetExperiment:
@@ -934,13 +1183,17 @@ class OfficialHNetExperiment:
 
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
+        seed_everything(args.seed)
+        self.args.out_dir = resolve_train_engram_out_dir(args.model_id, args.out_dir)
         self.args.out_dir.mkdir(parents=True, exist_ok=True)
+        self.runtime_env = collect_runtime_env_metadata()
+        self.resume_stamp = _engram_resume_stamp(args, self.runtime_env)
+        stage_a_partial = validate_qwen38_stage_a_args(args.model_id, args.objective, args.train_only, args.stream_load)
+        max_loaded_layer = 1 if stage_a_partial else None
         self.model, self.tokenizer = load_qwen_engram_model(
-            args.model_id,
-            args.offload_dir,
-            args.gpu_layers,
-            args.cpu_layers,
-            args.cluster_auto == "yes",
+            args.model_id, args.offload_dir, args.gpu_layers, args.cpu_layers, args.cluster_auto == "yes",
+            expert_quant="none" if stage_a_partial else args.expert_quant,
+            max_loaded_layer=max_loaded_layer, lut_cache_dir=args.lut_cache_dir, stream_load=args.stream_load,
         )
         self.tokenizer.padding_side = "right"
         self.model.requires_grad_(False)
@@ -950,38 +1203,66 @@ class OfficialHNetExperiment:
         self.ple_dev = next(self.ple.norm_conv.parameters()).device
         self.ple_embed_dim = int(self.ple.value_proj.in_features)
         self.ple_snapshot = snapshot_engram_projections(self.ple)
-        self.tap = LayerTapCollector(self.model)
-        self.tap.attach()
+        self.tap = LayerTapCollector(self.model) if max_loaded_layer is None else None
+        if self.tap is not None:
+            self.tap.attach()
 
-        self.data = load_unified_eval_data(
-            args.data_dir,
-            max_domain_docs=args.max_domain_docs,
-            max_popqa=args.max_popqa,
-            max_mc=args.max_mc,
-            max_hellaswag=args.max_hellaswag,
-            max_xwinograd=args.max_xwinograd,
-            max_probe=-1,
+        self.data = {"counts": {}} if args.train_only == "yes" else load_unified_eval_data(
+            args.data_dir, max_domain_docs=args.max_domain_docs, max_popqa=args.max_popqa,
+            max_mc=args.max_mc, max_hellaswag=args.max_hellaswag, max_xwinograd=args.max_xwinograd, max_probe=-1,
         )
-        en_texts, multi_texts = build_multilingual_train_corpora(args.data_dir, args.train_docs)
-        self.corpora = {"en": en_texts, "multilingual": multi_texts}
-        self.cached_batches: dict[str, list[dict[str, torch.Tensor]]] = {}
+        splits = build_multilingual_train_corpora_splits(args.data_dir, args.train_docs)
+        self.corpus_splits = {"en": (splits["en_train"], splits["en_val"]), "multilingual": (splits["multi_train"], splits["multi_val"])}
+        self.corpora = {"en": [t for _, t in splits["en_train"]], "multilingual": [t for _, t in splits["multi_train"]]}
+        self.cached_batches: dict[str, tuple[list[dict[str, torch.Tensor] | Path], list[dict[str, torch.Tensor] | Path]]] = {}
 
-    def _get_recon_batches(self, corpus_key: str) -> list[dict[str, torch.Tensor] | Path]:
+    def _get_recon_batches(self, corpus_key: str) -> tuple[list[dict[str, torch.Tensor] | Path], list[dict[str, torch.Tensor] | Path]]:
         """
-        Lazily capture Layer-2 teacher batches onto SSD for `--objective layer_recon` (0 GB host RAM).
+        Lazily capture strictly disjoint train and validation Layer-2 teacher batches onto SSD.
         """
         if corpus_key not in self.cached_batches:
             restore_engram_projections(self.ple, self.ple_snapshot)
             self.ple.forward = self.ctrl._orig_forward
-            cache_dir = self.args.offload_dir / "recon_cache" / corpus_key
-            self.cached_batches[corpus_key] = capture_layer2_recon_batches(
+            tr_items, val_items = self.corpus_splits[corpus_key]
+            base_dir = recon_cache_dir(
+                self.args.out_dir,
+                self.args.model_id,
+                corpus_key,
+                self.args.train_max_tokens,
+                self.args.train_batch_size,
+            )
+            tr_meta = {
+                "model_id": self.args.model_id,
+                "corpus_key": f"{corpus_key}_train",
+                "n_docs": len(tr_items),
+                "batch_size": int(self.args.train_batch_size),
+                "max_length": int(self.args.train_max_tokens),
+                "hidden_size": int(self.ple.hidden_size),
+                "hc_count": int(self.ple.hc_count),
+                "leak_free_mbpp": True,
+            }
+            va_meta = dict(tr_meta, corpus_key=f"{corpus_key}_val", n_docs=len(val_items))
+            tr_batches = capture_layer2_recon_batches(
                 self.model,
                 self.tokenizer,
                 self.ple,
-                self.corpora[corpus_key],
+                tr_items,
                 self.args.train_batch_size,
-                cache_dir=cache_dir,
+                cache_dir=base_dir / "train",
+                max_length=self.args.train_max_tokens,
+                cache_meta=tr_meta,
             )
+            va_batches = capture_layer2_recon_batches(
+                self.model,
+                self.tokenizer,
+                self.ple,
+                val_items,
+                self.args.train_batch_size,
+                cache_dir=base_dir / "val",
+                max_length=self.args.train_max_tokens,
+                cache_meta=va_meta,
+            )
+            self.cached_batches[corpus_key] = (tr_batches, va_batches)
             self.ple.forward = self.ctrl._wrapped_forward
         return self.cached_batches[corpus_key]
 
@@ -1172,7 +1453,15 @@ class OfficialHNetExperiment:
 
         lm_probe = self._probe_lm_backward_step()
         out_path = self.args.out_dir / "qwen4_smoke_check.json"
-        out_path.write_text(json.dumps({"model_id": self.args.model_id, "gate_check": gate_check, "lm_backward_probe": lm_probe}, indent=2), encoding="utf-8")
+        save_json_atomic(
+            out_path,
+            {
+                "model_id": self.args.model_id,
+                "runtime_env": self.runtime_env,
+                "gate_check": gate_check,
+                "lm_backward_probe": lm_probe,
+            },
+        )
         print(f"[smoke] LM backward probe: {lm_probe}", flush=True)
         print(f"[smoke] Saved {out_path}", flush=True)
         return out_path
@@ -1202,10 +1491,12 @@ class OfficialHNetExperiment:
                 scope, self.args.steps, self.args.train_batch_size, self.args.lr, self.args.ratio_alpha,
             )
         else:
+            tr_batches, va_batches = self._get_recon_batches(corpus_key)
             stats = train_official_hnet_layer_recon(
-                self.ple, module, self._get_recon_batches(corpus_key), self.ple_dev, compression_ratio,
+                self.ple, module, tr_batches, self.ple_dev, compression_ratio,
                 scope, self.args.steps, self.args.lr, self.args.ratio_alpha,
                 self.args.warmup_steps, self.args.decay_steps, self.args.patience, self.args.eval_every,
+                val_batches=va_batches,
             )
         stats["dechunk_pos"] = dechunk_pos
         stats["corpus"] = corpus_key
@@ -1224,6 +1515,7 @@ class OfficialHNetExperiment:
         """
         Train one official H-Net (BRM) or matched stride control from a clean PLE snapshot and evaluate it.
         """
+        seed_everything(self.args.seed)
         restore_engram_projections(self.ple, self.ple_snapshot)
         module = OfficialHNetQwenEngram(
             hidden_size=int(self.ple.hidden_size),
@@ -1266,14 +1558,16 @@ class OfficialHNetExperiment:
 
     def _log_variant(self, name: str, e_res: dict) -> None:
         """
-        Print a compact single-line summary for one completed Qwen4 BRM or baseline condition.
+        Print a compact single-line summary for one completed Qwen4 / Qwen3.8 BRM or baseline condition.
         """
-        l20 = e_res["noisy_stability"][20]["cos_mean"] if len(e_res["noisy_stability"]) > 20 else float("nan")
+        stab = e_res["noisy_stability"]
+        mid = len(stab) // 2
+        l_mid = stab[mid]["cos_mean"] if stab else float("nan")
         pq = e_res["popqa_bpb"].get("all_bpb", float("nan"))
         print(
             f"[brm] {name:28s} | rate={e_res['domain_bpb']['fineweb_en']['realized_lookup_rate']:.3f} | "
             f"EN={e_res['domain_bpb']['fineweb_en']['bpb']:.4f} | ZH={e_res['domain_bpb']['chinese_zh']['bpb']:.4f} | "
-            f"PopQA={pq:.4f} | 6t={e_res['downstream']['mean_6task_acc']:.3f} | L20={l20:.3f}",
+            f"PopQA={pq:.4f} | 6t={e_res['downstream']['mean_6task_acc']:.3f} | L{mid}={l_mid:.3f}",
             flush=True,
         )
 
@@ -1288,10 +1582,11 @@ class OfficialHNetExperiment:
         if self.args.schedule == "canonical":
             return canonical
         return canonical + [
+            ("fixed_stride_n2_engram_int4", 2.0, 2, "fixed_stride_n2_engram_int4.pt", "router+engram", "pre", "multilingual"),
             ("brm_n4_router_only_int4", 4.0, None, "brm_n4_router_only_int4.pt", "router", "pre", "multilingual"),
             ("brm_n4_postgate_int4", 4.0, None, "brm_n4_postgate_int4.pt", "router+engram", "post", "multilingual"),
-            ("brm_n4_en_only_int4", 4.0, None, "brm_n4_en_only_int4.pt", "router+engram", "pre", "en"),
             ("fixed_stride_n4_engram_int4", 4.0, 4, "fixed_stride_n4_engram_int4.pt", "router+engram", "pre", "multilingual"),
+            ("brm_n4_en_only_int4", 4.0, None, "brm_n4_en_only_int4.pt", "router+engram", "pre", "en"),
         ]
 
     def _save_progress(self, out_path: Path, training_summary: dict, results: dict, t0: float) -> None:
@@ -1300,6 +1595,8 @@ class OfficialHNetExperiment:
         """
         payload = {
             "model_id": self.args.model_id,
+            "resume_stamp": self.resume_stamp,
+            "runtime_env": self.runtime_env,
             "backbone_weights_trained": 0,
             "objective": self.args.objective,
             "schedule": self.args.schedule,
@@ -1312,8 +1609,18 @@ class OfficialHNetExperiment:
             "results": results,
             "elapsed_seconds": time.time() - t0,
         }
-        out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        save_json_atomic(out_path, payload)
         mirror_output_dir(out_path.parent)
+
+    def _should_cleanup_recon_cache(self) -> bool:
+        """
+        Return whether per-corpus `recon_cache` folders should be deleted once their variants finish.
+        """
+        if self.args.cleanup_recon_cache == "yes":
+            return True
+        if self.args.cleanup_recon_cache == "no":
+            return False
+        return ("Qwen3.8" in self.args.model_id) or (self.args.stream_load == "yes")
 
     def run(self) -> Path:
         """
@@ -1324,10 +1631,27 @@ class OfficialHNetExperiment:
         else:
             t0 = time.time()
             out_path = self.args.out_dir / "official_hnet_engram_training.json"
-            prior = json.loads(out_path.read_text(encoding="utf-8")) if (self.args.resume == "yes" and out_path.is_file()) else {}
+            prior = validate_or_init_resume_state(
+                out_path,
+                resume=(self.args.resume == "yes"),
+                expected_model_id=self.args.model_id,
+                expected_stamp=self.resume_stamp,
+                empty_factory=lambda: {"results": {}, "training_summary": {}},
+            )
             results, training_summary = dict(prior.get("results", {})), dict(prior.get("training_summary", {}))
+            cleanup_cache = self._should_cleanup_recon_cache()
 
+            last_corpus: str | None = None
             for name, ratio, stride, ckpt, scope, dechunk_pos, corpus_key in self._variant_plan():
+                if cleanup_cache and last_corpus is not None and corpus_key != last_corpus:
+                    stale_dir = recon_cache_dir(
+                        self.args.out_dir, self.args.model_id, last_corpus,
+                        self.args.train_max_tokens, self.args.train_batch_size,
+                    )
+                    shutil.rmtree(stale_dir, ignore_errors=True)
+                    self.cached_batches.pop(last_corpus, None)
+                last_corpus = corpus_key
+
                 ckpt_exists = ckpt is None or (self.args.out_dir / ckpt).is_file()
                 if self.args.train_only == "yes" and ckpt is not None and ckpt_exists and self.args.resume == "yes":
                     print(f"[brm] Skipping already-saved checkpoint: {ckpt}", flush=True)
@@ -1364,9 +1688,12 @@ class OfficialHNetExperiment:
                     results[base_name] = self.evaluate_condition(self.ctrl, base_spec)
                     self._log_variant(base_name, results[base_name])
                     self._save_progress(out_path, training_summary, results, t0)
+            if cleanup_cache:
+                shutil.rmtree(self.args.out_dir / "recon_cache", ignore_errors=True)
             print(f"[brm] Saved {out_path} ({time.time() - t0:.1f}s)", flush=True)
 
-        self.tap.detach()
+        if self.tap is not None:
+            self.tap.detach()
         del self.model
         gc.collect()
         if torch.cuda.is_available():
@@ -1381,20 +1708,25 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train verbatim official H-Net dynamic chunking on frozen Engram LLMs.")
     parser.add_argument("--model-id", default="Qwen/Qwen4-35B-A3B-FP8")
     parser.add_argument("--data-dir", type=Path, required=True)
-    parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument("--offload-dir", type=Path, default=Path("/content/offload"))
+    parser.add_argument("--out-dir", default="auto")
+    parser.add_argument("--offload-dir", type=Path, default=Path(".cache/offload"))
     parser.add_argument("--gpu-layers", type=int, default=40)
     parser.add_argument("--cpu-layers", type=int, default=0)
     parser.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
-    parser.add_argument("--objective", choices=("lm", "layer_recon"), default="lm")
+    parser.add_argument("--expert-quant", choices=("auto", "none", "nf4"), default="none")
+    parser.add_argument("--stream-load", choices=("auto", "yes", "no"), default="auto")
+    parser.add_argument("--lut-cache-dir", type=Path, default=Path(".cache/qwen38_lut"))
+    parser.add_argument("--objective", choices=("lm", "layer_recon"), default="layer_recon")
     parser.add_argument("--schedule", choices=("full", "canonical"), default="full")
     parser.add_argument("--bits", type=int, default=4)
+    parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--steps", type=int, default=10000)
     parser.add_argument("--warmup-steps", type=int, default=100)
     parser.add_argument("--decay-steps", type=int, default=400)
     parser.add_argument("--patience", type=int, default=6)
     parser.add_argument("--eval-every", type=int, default=100)
     parser.add_argument("--train-docs", type=int, default=3200)
+    parser.add_argument("--train-max-tokens", type=int, default=TRAIN_MAX_TOKENS)
     parser.add_argument("--train-batch-size", type=int, default=8)
     parser.add_argument("--eval-batch-size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=3e-4)
@@ -1408,6 +1740,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--resume", choices=("yes", "no"), default="yes")
     parser.add_argument("--smoke-only", choices=("yes", "no"), default="no")
     parser.add_argument("--train-only", choices=("yes", "no"), default="no")
+    parser.add_argument("--cleanup-recon-cache", choices=("auto", "yes", "no"), default="auto")
     return parser.parse_args()
 
 

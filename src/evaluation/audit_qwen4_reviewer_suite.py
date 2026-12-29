@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import hashlib
 import json
 import math
 import random
@@ -44,6 +45,7 @@ from data.eval_splits import (
     DEFAULT_XWINOGRAD_ROWS,
     load_unified_eval_data,
 )
+from evaluation.acl_bootstrap_stats import collect_runtime_env_metadata, save_json_atomic
 from evaluation.analyze_representations import PERTURBATION_MODES, shuffle_words
 from evaluation.audit_qwen4_engram import (
     LayerTapCollector,
@@ -547,6 +549,19 @@ def score_continuations_bpb(
     return out_bpb
 
 
+def _file_sha256(path: str | Path) -> str:
+    """
+    Compute hex SHA-256 digest of a checkpoint file (or empty string when unset).
+    """
+    if not path:
+        return ""
+    h = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def _eval_mc_acc_norm(
     model,
     tokenizer,
@@ -554,9 +569,9 @@ def _eval_mc_acc_norm(
     ctx_key: str,
     batch_size: int,
     pert_key: str | None = None,
-) -> float:
+) -> tuple[float, list[int]]:
     """
-    Evaluate multiple-choice `acc_norm` accuracy using byte-normalized continuation BPB.
+    Evaluate multiple-choice `acc_norm` accuracy and per-item correctness via byte-normalized BPB.
     """
     prompts, conts, counts, labels = [], [], [], []
     for r in rows:
@@ -567,11 +582,11 @@ def _eval_mc_acc_norm(
         counts.append(len(r["endings"]))
         labels.append(int(r["label"]))
     scores = score_continuations_bpb(model, tokenizer, prompts, conts, batch_size)
-    correct, pos = 0, 0
+    items, pos = [], 0
     for cnt, gold in zip(counts, labels):
-        correct += int(int(np.argmin(scores[pos : pos + cnt])) == gold)
+        items.append(int(int(np.argmin(scores[pos : pos + cnt])) == gold))
         pos += cnt
-    return correct / max(len(labels), 1)
+    return sum(items) / max(len(items), 1), items
 
 
 def eval_downstream_suite(
@@ -581,27 +596,28 @@ def eval_downstream_suite(
     data: dict,
     spec: ModeSpec,
     batch_size: int,
-) -> dict[str, float]:
+) -> dict:
     """
-    Evaluate real downstream accuracy (`acc_norm` / pairwise accuracy) on all 6 standard benchmarks.
+    Evaluate real downstream accuracy (`acc_norm` / pairwise accuracy) and per-item hits on 6 benchmarks.
     """
     controller.spec = spec
     controller.reset_stats()
 
-    out: dict[str, float] = {}
+    out: dict = {}
+    per_item: dict[str, list[int]] = {}
     if data["noisy_hellaswag"]:
-        out["hellaswag_clean"] = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size)
-        out["noisy_hs_drop"] = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size, pert_key="drop")
-        out["noisy_hs_antspeak"] = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size, pert_key="antspeak")
+        out["hellaswag_clean"], per_item["hellaswag_clean"] = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size)
+        out["noisy_hs_drop"], per_item["noisy_hs_drop"] = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size, pert_key="drop")
+        out["noisy_hs_antspeak"], per_item["noisy_hs_antspeak"] = _eval_mc_acc_norm(model, tokenizer, data["noisy_hellaswag"], "ctx_clean", batch_size, pert_key="antspeak")
     if data["arc_challenge"]:
-        out["arc_challenge"] = _eval_mc_acc_norm(model, tokenizer, data["arc_challenge"], "ctx", batch_size)
+        out["arc_challenge"], per_item["arc_challenge"] = _eval_mc_acc_norm(model, tokenizer, data["arc_challenge"], "ctx", batch_size)
     if data["xwinograd_zh"]:
         xw_prompts = ["" for r in data["xwinograd_zh"] for _ in r["sentences"]]
         xw_conts = [s for r in data["xwinograd_zh"] for s in r["sentences"]]
         xw_scores = score_continuations_bpb(model, tokenizer, xw_prompts, xw_conts, batch_size)
-        out["xwinograd_zh"] = sum(
-            int(int(np.argmin(xw_scores[2 * i : 2 * i + 2])) == r["label"]) for i, r in enumerate(data["xwinograd_zh"])
-        ) / max(len(data["xwinograd_zh"]), 1)
+        xw_hits = [int(int(np.argmin(xw_scores[2 * i : 2 * i + 2])) == r["label"]) for i, r in enumerate(data["xwinograd_zh"])]
+        out["xwinograd_zh"] = sum(xw_hits) / max(len(xw_hits), 1)
+        per_item["xwinograd_zh"] = xw_hits
     if data["nevir"]:
         nev_p, nev_c = [], []
         for r in data["nevir"]:
@@ -610,14 +626,17 @@ def eval_downstream_suite(
             nev_p.extend([f"Document: {r['doc2'][:400]}\nQuery:", f"Document: {r['doc1'][:400]}\nQuery:"])
             nev_c.extend([r["q2"], r["q2"]])
         nev_s = score_continuations_bpb(model, tokenizer, nev_p, nev_c, batch_size)
-        out["nevir_pairwise"] = sum(
+        nev_hits = [
             int((nev_s[4 * i] < nev_s[4 * i + 1]) and (nev_s[4 * i + 2] < nev_s[4 * i + 3]))
             for i in range(len(data["nevir"]))
-        ) / max(len(data["nevir"]), 1)
+        ]
+        out["nevir_pairwise"] = sum(nev_hits) / max(len(nev_hits), 1)
+        per_item["nevir_pairwise"] = nev_hits
 
     task_vals = list(out.values())
     out["mean_6task_acc"] = float(np.mean(task_vals)) if task_vals else 0.0
     out["realized_lookup_rate"] = controller.realized_lookup_rate()
+    out["per_item_correct"] = per_item
     return out
 
 
@@ -626,10 +645,11 @@ def _build_mode_specs(
     tau_o25: float,
     has_n2: bool,
     has_n4: bool,
+    has_postgate: bool = False,
+    has_stride_n4: bool = False,
 ) -> list[ModeSpec]:
     """
-    Build the canonical ACL Table 1–3 mode list: reference bounds, row-only compression,
-    rate-matched Pre-Gate INT4 controls, trained BRM (`N=2`, `N=4`), and dechunking ablations.
+    Build the canonical ACL Table 1–3 mode list including controlled trained Post-Gate and adapted Stride modes.
     """
     specs = [
         ModeSpec("on", "all", "zero", 8, 0.0, 1.0, "pre"),
@@ -639,7 +659,7 @@ def _build_mode_specs(
         ModeSpec("fixed_stride_n2_ffill_int4", "fixed_stride", "ffill", 4, 0.0, 0.50, "pre"),
     ]
     if has_n2:
-        specs.append(ModeSpec("brm_n2_int4", "hnet_official", "ema", 4, 0.5, 0.50, "pre"))
+        specs.append(ModeSpec("brm_n2_int4", "hnet_official", "ema", 4, 0.5, 0.50, "pre", ckpt_path="n2", adapt_ple=True))
 
     specs.extend([
         ModeSpec("random_causal_n4_ffill_int4", "random_causal", "ffill", 4, 0.0, 0.25, "pre"),
@@ -647,14 +667,24 @@ def _build_mode_specs(
         ModeSpec("hnet_zero_n4_ema_int4", "hnet_zero", "ema", 4, tau_z25, 0.25, "pre"),
         ModeSpec("gate_oracle_n4_ema_int4", "gate_oracle", "ema", 4, tau_o25, 0.25, "pre"),
     ])
+    if has_stride_n4:
+        specs.append(
+            ModeSpec("fixed_stride_n4_engram_int4", "fixed_stride", "ema", 4, 0.0, 0.25, "pre", ckpt_path="stride_n4", adapt_ple=True)
+        )
     if has_n4:
         specs.extend([
-            ModeSpec("brm_n4_int4", "hnet_official", "ema", 4, 0.5, 0.25, "pre"),
-            ModeSpec("brm_n4_int2", "hnet_official", "ema", 2, 0.5, 0.25, "pre"),
-            ModeSpec("brm_n4_postgate_int4", "hnet_official", "ema", 4, 0.5, 0.25, "post"),
-            ModeSpec("brm_n4_hardzero_int4", "hnet_official", "zero", 4, 0.5, 0.25, "pre"),
-            ModeSpec("brm_n4_ffill_int4", "hnet_official", "ffill", 4, 0.5, 0.25, "pre"),
+            ModeSpec("brm_n4_int4", "hnet_official", "ema", 4, 0.5, 0.25, "pre", ckpt_path="n4", adapt_ple=True),
+            ModeSpec("brm_n4_int2", "hnet_official", "ema", 2, 0.5, 0.25, "pre", ckpt_path="n4", adapt_ple=True),
+            ModeSpec("brm_n4_postgate_int4", "hnet_official", "ema", 4, 0.5, 0.25, "post", ckpt_path="n4", adapt_ple=True),
+            ModeSpec("brm_n4_hardzero_int4", "hnet_official", "zero", 4, 0.5, 0.25, "pre", ckpt_path="n4", adapt_ple=False),
+            ModeSpec("brm_n4_ffill_int4", "hnet_official", "ffill", 4, 0.5, 0.25, "pre", ckpt_path="n4", adapt_ple=False),
+            ModeSpec("brm_n4_hardzero_adapted_int4", "hnet_official", "zero", 4, 0.5, 0.25, "pre", ckpt_path="n4", adapt_ple=True),
+            ModeSpec("brm_n4_ffill_adapted_int4", "hnet_official", "ffill", 4, 0.5, 0.25, "pre", ckpt_path="n4", adapt_ple=True),
         ])
+    if has_postgate:
+        specs.append(
+            ModeSpec("brm_n4_postgate_int4_trained", "hnet_official", "ema", 4, 0.5, 0.25, "post", ckpt_path="postgate", adapt_ple=True)
+        )
 
     specs.append(ModeSpec("off", "off", "zero", 8, 0.0, 0.0, "pre"))
     return specs
@@ -667,30 +697,55 @@ def _prepare_controller_for_spec(
     ple_snapshot: dict[str, torch.Tensor],
 ) -> None:
     """
-    Restore clean base PLE projections and attach the matching BRM router (+ adapted PLE weights if applicable).
+    Restore base PLE projections and attach the explicit per-mode router and adapted PLE weights.
     """
     restore_engram_projections(controller.ple, ple_snapshot)
-    if spec.router != "hnet_official":
+    controller.official_router = None
+    key = spec.ckpt_path
+    if not key and spec.router == "hnet_official":
+        key = "n2" if spec.target_rate >= 0.4 else "n4"
+    if not key:
         return
 
-    key = "n2" if spec.target_rate >= 0.4 else "n4"
+    assert key in ckpts, f"missing checkpoint '{key}' required by mode '{spec.name}'"
     entry = ckpts[key]
-    controller.official_router = entry["router"]
-    if spec.name in ADAPTED_PLE_MODES and entry["ple_proj"] is not None:
+    if spec.router == "hnet_official":
+        assert entry["router"] is not None, f"checkpoint '{key}' has no router for mode '{spec.name}'"
+        controller.official_router = entry["router"]
+    if spec.name == "brm_n4_postgate_int4_trained":
+        assert entry["meta"].get("dechunk_pos") == "post", f"expected dechunk_pos=post, got {entry['meta']}"
+    if spec.adapt_ple or (spec.name in ADAPTED_PLE_MODES):
+        assert entry["ple_proj"] is not None, f"checkpoint '{key}' has no adapted PLE for mode '{spec.name}'"
         restore_engram_projections(controller.ple, entry["ple_proj"])
 
 
-def calibrate_and_load_brm(
+def _load_checkpoint_table(
+    paths: dict[str, str],
+    hidden_size: int,
+    device: torch.device,
+) -> tuple[dict[str, dict], dict[str, str]]:
+    """
+    Load all named BRM/stride checkpoints and compute their SHA-256 digests for provenance tracking.
+    """
+    ckpts: dict[str, dict] = {}
+    hashes: dict[str, str] = {}
+    for key, ckpt_path in paths.items():
+        router, ple_proj, meta = load_brm_checkpoint(ckpt_path, hidden_size, device)
+        ckpts[key] = {"router": router, "ple_proj": ple_proj, "meta": meta, "path": ckpt_path}
+        if ckpt_path:
+            hashes[key] = _file_sha256(ckpt_path)
+    return ckpts, hashes
+
+
+def _calibrate_zero_oracle_thresholds(
     model,
     tokenizer,
     controller: Qwen4ExtendedEngramController,
     fw_cal: list[str],
     batch_size: int,
-    brm_ckpt_n4: str = "",
-    brm_ckpt_n2: str = "",
-) -> tuple[list[ModeSpec], dict[str, dict], dict]:
+) -> tuple[float, float, float]:
     """
-    Calibrate zero-shot and gate-oracle thresholds on disjoint FineWeb-Edu docs and load BRM checkpoints.
+    Calibrate zero-shot cosine and dense gate-oracle quantile thresholds on disjoint FineWeb-Edu docs.
     """
     controller.spec = ModeSpec(name="on")
     controller.reset_stats()
@@ -718,30 +773,53 @@ def calibrate_and_load_brm(
                 pz_all.append(rec["p_zero"][b][m])
                 a_all.append(rec["alpha_mean"][b][m])
     pz_cat, a_cat = np.concatenate(pz_all), np.concatenate(a_all)
-    tau_z50, tau_z25 = float(np.quantile(pz_cat, 0.50)), float(np.quantile(pz_cat, 0.75))
-    tau_o25 = float(np.quantile(a_cat, 0.75))
+    return float(np.quantile(pz_cat, 0.50)), float(np.quantile(pz_cat, 0.75)), float(np.quantile(a_cat, 0.75))
 
+
+def calibrate_and_load_brm(
+    model,
+    tokenizer,
+    controller: Qwen4ExtendedEngramController,
+    fw_cal: list[str],
+    batch_size: int,
+    brm_ckpt_n4: str = "",
+    brm_ckpt_n2: str = "",
+    brm_ckpt_postgate: str = "",
+    stride_ckpt_n4: str = "",
+) -> tuple[list[ModeSpec], dict[str, dict], dict]:
+    """
+    Calibrate zero-shot and gate-oracle thresholds on disjoint FineWeb-Edu docs and load named checkpoints.
+    """
+    tau_z50, tau_z25, tau_o25 = _calibrate_zero_oracle_thresholds(model, tokenizer, controller, fw_cal, batch_size)
     ple_dev = next(controller.ple.norm_conv.parameters()).device
-    d_hid = int(controller.ple.hidden_size)
-    r4, p4, m4 = load_brm_checkpoint(brm_ckpt_n4, d_hid, ple_dev)
-    r2, p2, m2 = load_brm_checkpoint(brm_ckpt_n2, d_hid, ple_dev)
-    ckpts = {
-        "n4": {"router": r4, "ple_proj": p4, "meta": m4},
-        "n2": {"router": r2, "ple_proj": p2, "meta": m2},
-    }
+    paths = {"n4": brm_ckpt_n4, "n2": brm_ckpt_n2, "postgate": brm_ckpt_postgate, "stride_n4": stride_ckpt_n4}
+    ckpts, ckpt_hashes = _load_checkpoint_table(paths, int(controller.ple.hidden_size), ple_dev)
+    r4 = ckpts["n4"]["router"]
     controller.official_router = r4
 
     cal_meta = {
         "brm_ckpt_n4": brm_ckpt_n4,
         "brm_ckpt_n2": brm_ckpt_n2,
+        "brm_ckpt_postgate": brm_ckpt_postgate,
+        "stride_ckpt_n4": stride_ckpt_n4,
+        "checkpoint_sha256": ckpt_hashes,
         "router_params": sum(p.numel() for p in r4.parameters()) if r4 is not None else 0,
-        "n4_has_adapted_ple": p4 is not None,
-        "n2_has_adapted_ple": p2 is not None,
+        "n4_has_adapted_ple": ckpts["n4"]["ple_proj"] is not None,
+        "n2_has_adapted_ple": ckpts["n2"]["ple_proj"] is not None,
+        "postgate_has_adapted_ple": ckpts["postgate"]["ple_proj"] is not None,
+        "stride_n4_has_adapted_ple": ckpts["stride_n4"]["ple_proj"] is not None,
         "tau_zero_50": tau_z50,
         "tau_zero_25": tau_z25,
         "tau_oracle_25": tau_o25,
     }
-    specs = _build_mode_specs(tau_z25, tau_o25, r2 is not None, r4 is not None)
+    specs = _build_mode_specs(
+        tau_z25,
+        tau_o25,
+        ckpts["n2"]["router"] is not None,
+        ckpts["n4"]["router"] is not None,
+        has_postgate=ckpts["postgate"]["router"] is not None,
+        has_stride_n4=ckpts["stride_n4"]["ple_proj"] is not None,
+    )
     return specs, ckpts, cal_meta
 
 
@@ -754,16 +832,23 @@ class Qwen4ReviewerSuiteRunner:
         self.args = args
         self.t_start = time.time()
         self.args.out_dir.mkdir(parents=True, exist_ok=True)
-        self.out_path = self.args.out_dir / "qwen4_reviewer_suite.json"
+        self.out_path = self.args.out_dir / self.args.out_name
+        self.only_modes = [m.strip() for m in args.only_modes.split(",") if m.strip()] if args.only_modes else []
 
         cluster_flag = args.cluster_auto == "yes"
-        print(f"[rev] Loading {args.model_id} (gpu={args.gpu_layers}, cpu={args.cpu_layers}, cluster={cluster_flag})...", flush=True)
+        print(
+            f"[rev] Loading {args.model_id} (gpu={args.gpu_layers}, cpu={args.cpu_layers}, "
+            f"quant={args.expert_quant}, cluster={cluster_flag})...",
+            flush=True,
+        )
         self.model, self.tokenizer = load_qwen_engram_model(
             args.model_id,
             args.offload_dir,
             args.gpu_layers,
             args.cpu_layers,
             cluster_flag,
+            expert_quant=args.expert_quant,
+            lut_cache_dir=args.lut_cache_dir,
         )
         self.controller = Qwen4ExtendedEngramController(self.model)
         self.ple_snapshot = snapshot_engram_projections(self.controller.ple)
@@ -788,9 +873,13 @@ class Qwen4ReviewerSuiteRunner:
             args.batch_size,
             brm_ckpt_n4=args.brm_ckpt_n4,
             brm_ckpt_n2=args.brm_ckpt_n2,
+            brm_ckpt_postgate=args.brm_ckpt_postgate,
+            stride_ckpt_n4=args.stride_ckpt_n4,
         )
         self.specs_by_name = {s.name: s for s in self.specs}
-        print(f"[rev] Dataset counts: {self.data['counts']}", flush=True)
+        for m in self.only_modes:
+            assert m in self.specs_by_name, f"unknown mode in --only-modes: {m} (available: {list(self.specs_by_name)})"
+        print(f"[rev] Dataset counts: {self.data['counts']} | only_modes={self.only_modes or 'ALL'}", flush=True)
         self.payload = self._init_payload()
 
     def _init_payload(self) -> dict:
@@ -799,6 +888,7 @@ class Qwen4ReviewerSuiteRunner:
         """
         fresh = {
             "model_id": self.args.model_id,
+            "runtime_env": collect_runtime_env_metadata(),
             "calibration_router": self.cal_meta,
             "dataset_counts": self.data["counts"],
             "domain_anatomy": {},
@@ -824,10 +914,10 @@ class Qwen4ReviewerSuiteRunner:
 
     def _save(self) -> None:
         """
-        Persist current suite progress to disk after each completed stage or mode.
+        Persist current suite progress atomically to disk after each completed stage or mode.
         """
         self.payload["elapsed_seconds"] = time.time() - self.t_start
-        self.out_path.write_text(json.dumps(self.payload, indent=2), encoding="utf-8")
+        save_json_atomic(self.out_path, self.payload)
         from evaluation.train_hnet_engram import mirror_output_dir  # noqa: PLC0415
 
         mirror_output_dir(self.out_path.parent)
@@ -886,29 +976,20 @@ class Qwen4ReviewerSuiteRunner:
 
     def run_bpb_modes(self) -> None:
         """
-        Evaluate 4-domain BPB and PopQA answer BPB for every mode with incremental persistence.
+        Evaluate 4-domain BPB and PopQA answer BPB for every selected mode with incremental persistence.
         """
-        for spec in self.specs:
+        active = [s for s in self.specs if not self.only_modes or s.name in self.only_modes]
+        for spec in active:
             done_domains = all(spec.name in self.payload["domain_bpb_by_mode"][d] for d in self.data["domains"])
             if done_domains and spec.name in self.payload["popqa_bpb_by_mode"]:
                 continue
             _prepare_controller_for_spec(self.controller, spec, self.ckpts, self.ple_snapshot)
             for d_name, d_texts in self.data["domains"].items():
                 self.payload["domain_bpb_by_mode"][d_name][spec.name] = eval_bpb_stream(
-                    self.model,
-                    self.tokenizer,
-                    self.controller,
-                    d_texts,
-                    spec,
-                    self.args.batch_size,
+                    self.model, self.tokenizer, self.controller, d_texts, spec, self.args.batch_size,
                 )
             self.payload["popqa_bpb_by_mode"][spec.name] = eval_popqa_causal_bpb(
-                self.model,
-                self.tokenizer,
-                self.controller,
-                self.data["popqa"],
-                spec,
-                self.args.batch_size,
+                self.model, self.tokenizer, self.controller, self.data["popqa"], spec, self.args.batch_size,
             )
             fw_r = self.payload["domain_bpb_by_mode"]["fineweb_en"][spec.name]
             zh_r = self.payload["domain_bpb_by_mode"]["chinese_zh"][spec.name]
@@ -954,9 +1035,9 @@ class Qwen4ReviewerSuiteRunner:
     def run_geometry_stability_and_probes(self) -> None:
         """
         Evaluate 40-layer depth geometry, dense-lookup drift, 5-corruption Noisy HellaSwag stability,
-        and 5-fold PAWS/WiC probing across the six key Table 2/3 modes.
+        and optional PAWS/WiC probing across selected modes.
         """
-        modes = [m for m in REPR_PROBE_MODES if m in self.specs_by_name]
+        modes = list(self.only_modes) if self.only_modes else [m for m in REPR_PROBE_MODES if m in self.specs_by_name]
         stab_rows = self.data["noisy_hellaswag"][: self.args.max_stab] if self.args.max_stab > 0 else self.data["noisy_hellaswag"]
         clean_texts = [r["ctx_clean"] for r in stab_rows]
 
@@ -969,7 +1050,8 @@ class Qwen4ReviewerSuiteRunner:
         if need_geom and clean_texts:
             _prepare_controller_for_spec(self.controller, self.specs_by_name["on"], self.ckpts, self.ple_snapshot)
             self.controller.spec = self.specs_by_name["on"]
-            shuf_layers_on, _ = run_forward_collect_layers(self.model, self.tokenizer, self.tap, shuf_texts, self.args.batch_size, 128)
+            if "on" in modes:
+                shuf_layers_on, _ = run_forward_collect_layers(self.model, self.tokenizer, self.tap, shuf_texts, self.args.batch_size, 128)
             clean_ref_on, _ = run_forward_collect_layers(self.model, self.tokenizer, self.tap, clean_texts, self.args.batch_size, 128)
 
         for m_name in modes:
@@ -998,15 +1080,17 @@ class Qwen4ReviewerSuiteRunner:
             }
             curves = score_perturbation_curves(clean_layers, pert_layers)
             self.payload["dechunk_noisy_stability"][m_name] = curves
-            l20_aniso = self.payload["depth_geometry_by_mode"][m_name][20]["anisotropy"]
+            mid = len(curves) // 2
+            l_mid_aniso = self.payload["depth_geometry_by_mode"][m_name][mid]["anisotropy"]
             print(
-                f"[rev] Repr/Stab   mode={m_name:26s} | L20_aniso={l20_aniso:.3f} | "
-                f"L20_stab={curves[20]['cos_mean']:.3f} | {time.time() - t0:.1f}s",
+                f"[rev] Repr/Stab   mode={m_name:28s} | L{mid}_aniso={l_mid_aniso:.3f} "
+                f"| L{mid}_stab={curves[mid]['cos_mean']:.3f} | {time.time() - t0:.1f}s",
                 flush=True,
             )
             self._save()
 
-        self._run_paws_wic_probes(modes)
+        if self.args.skip_probes != "yes":
+            self._run_paws_wic_probes(modes)
 
     def run_downstream(self, mode_filter: set[str] | None = None) -> None:
         """
@@ -1014,8 +1098,9 @@ class Qwen4ReviewerSuiteRunner:
         """
         rank = {name: i for i, name in enumerate(DOWNSTREAM_PRIORITY)}
         ordered_specs = sorted(self.specs, key=lambda s: rank.get(s.name, len(rank)))
+        active_filter = set(self.only_modes) if self.only_modes else mode_filter
         for spec in ordered_specs:
-            if mode_filter is not None and spec.name not in mode_filter:
+            if active_filter is not None and spec.name not in active_filter:
                 continue
             if spec.name in self.payload["downstream_by_mode"]:
                 continue
@@ -1024,7 +1109,7 @@ class Qwen4ReviewerSuiteRunner:
             res = eval_downstream_suite(self.model, self.tokenizer, self.controller, self.data, spec, self.args.batch_size)
             self.payload["downstream_by_mode"][spec.name] = res
             print(
-                f"[rev] Downstream  mode={spec.name:26s} | mean={res['mean_6task_acc']:.3f} | "
+                f"[rev] Downstream  mode={spec.name:28s} | mean={res['mean_6task_acc']:.3f} | "
                 f"HS={res['hellaswag_clean']:.3f} | Drop={res['noisy_hs_drop']:.3f} | "
                 f"Ant={res['noisy_hs_antspeak']:.3f} | ARC={res['arc_challenge']:.3f} | "
                 f"ZH={res['xwinograd_zh']:.3f} | NevIR={res['nevir_pairwise']:.3f} | {time.time() - t0:.1f}s",
@@ -1034,13 +1119,18 @@ class Qwen4ReviewerSuiteRunner:
 
     def run(self) -> Path:
         """
-        Execute all stages end-to-end (core downstream + probes before secondary ablations) and release GPU memory.
+        Execute all requested stages end-to-end and release GPU memory.
         """
-        self.run_gate_anatomy_and_cpu_bench()
+        if self.args.skip_anatomy != "yes":
+            self.run_gate_anatomy_and_cpu_bench()
         self.run_bpb_modes()
-        self.run_downstream(mode_filter=set(CORE_DOWNSTREAM_MODES))
-        self.run_geometry_stability_and_probes()
-        self.run_downstream()
+        if self.only_modes:
+            self.run_downstream()
+            self.run_geometry_stability_and_probes()
+        else:
+            self.run_downstream(mode_filter=set(CORE_DOWNSTREAM_MODES))
+            self.run_geometry_stability_and_probes()
+            self.run_downstream()
         self._save()
         print(f"[rev] Wrote complete reviewer suite JSON to {self.out_path} ({time.time() - self.t_start:.1f}s)", flush=True)
 
@@ -1059,12 +1149,20 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--model-id", default="Qwen/Qwen4-35B-A3B-FP8")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument("--out-name", default="qwen4_reviewer_suite.json")
     parser.add_argument("--offload-dir", type=Path, default=Path("/content/offload"))
+    parser.add_argument("--lut-cache-dir", type=Path, default=Path(".cache/qwen38_lut"))
     parser.add_argument("--gpu-layers", type=int, default=40)
     parser.add_argument("--cpu-layers", type=int, default=0)
+    parser.add_argument("--expert-quant", choices=("auto", "none", "nf4"), default="auto")
     parser.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
     parser.add_argument("--brm-ckpt-n4", default="")
     parser.add_argument("--brm-ckpt-n2", default="")
+    parser.add_argument("--brm-ckpt-postgate", default="")
+    parser.add_argument("--stride-ckpt-n4", default="")
+    parser.add_argument("--only-modes", default="")
+    parser.add_argument("--skip-anatomy", choices=("yes", "no"), default="no")
+    parser.add_argument("--skip-probes", choices=("yes", "no"), default="no")
     parser.add_argument("--max-domain-docs", type=int, default=DEFAULT_DOMAIN_DOCS)
     parser.add_argument("--max-popqa", type=int, default=DEFAULT_POPQA_ROWS)
     parser.add_argument("--max-mc", type=int, default=DEFAULT_MC_ROWS)

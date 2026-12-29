@@ -11,6 +11,7 @@ Usage:
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -200,45 +201,99 @@ def load_unified_eval_data(
     return data
 
 
-def build_multilingual_train_corpora(data_dir: Path, train_docs: int = 3200) -> tuple[list[str], list[str]]:
+def _sha256_text(text: str) -> str:
     """
-    Build strictly disjoint English-only and balanced 50% EN / 25% ZH / 25% Code training corpora.
+    Return the hexadecimal SHA-256 digest of a UTF-8 document string.
+    """
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
-    Args:
-        data_dir: Directory containing `fineweb_edu_stream.jsonl`.
-        train_docs: Number of disjoint English FineWeb-Edu training documents to collect.
 
-    Returns:
-        Tuple `(en_texts, multilingual_texts)` guaranteed disjoint from all eval and calibration slices.
+def _interleave_multilingual_train(
+    en_train: list[str],
+    zh_train: list[str],
+    code_train: list[str],
+) -> list[tuple[str, str]]:
+    """
+    Interleave 50% EN, 25% ZH, and 25% Python training texts into tagged `(domain, text)` pairs.
+    """
+    half_tr = max(len(en_train) // 2, 1)
+    multi_train: list[tuple[str, str]] = []
+    for idx in range(half_tr):
+        multi_train.append(("en", en_train[idx]))
+        multi_train.append(("en", en_train[(idx + half_tr) % len(en_train)]))
+        multi_train.append(("zh", zh_train[idx % len(zh_train)]))
+        multi_train.append(("code", code_train[idx % len(code_train)]))
+    return multi_train
+
+
+def _assert_train_val_disjoint(
+    en_train: list[str],
+    en_val: list[str],
+    multi_train: list[tuple[str, str]],
+    multi_val: list[tuple[str, str]],
+) -> None:
+    """
+    Assert zero exact-text SHA-256 overlap between training and validation corpora.
+    """
+    assert {_sha256_text(t) for _, t in multi_train}.isdisjoint({_sha256_text(t) for _, t in multi_val}), (
+        "multilingual train and validation text sets overlap"
+    )
+    assert {_sha256_text(t) for t in en_train}.isdisjoint({_sha256_text(t) for t in en_val}), (
+        "English train and validation text sets overlap"
+    )
+
+
+def build_multilingual_train_corpora_splits(
+    data_dir: Path,
+    train_docs: int = 3200,
+    val_frac: float = 0.10,
+) -> dict[str, list[tuple[str, str]]]:
+    """
+    Build strictly disjoint train and validation corpora with explicit `(domain_tag, text)` entries.
+
+    Partitions English FineWeb-Edu, Chinese FineWeb-2, and Python MBPP (`train` vs. `validation`)
+    strictly before cyclic interleaving so zero validation examples appear in training.
     """
     fw_rows = read_jsonl_rows(data_dir / "fineweb_edu_stream.jsonl", 0)
-    en_texts = [row["text"][:FINEWEB_CHAR_CAP] for row in fw_rows[FINEWEB_TRAIN_START : FINEWEB_TRAIN_START + train_docs]]
+    en_all = [row["text"][:FINEWEB_CHAR_CAP] for row in fw_rows[FINEWEB_TRAIN_START : FINEWEB_TRAIN_START + train_docs]]
     min_needed = min(train_docs, 64) if train_docs < 64 else train_docs
-    assert len(en_texts) >= min_needed, (
-        f"expected >={min_needed} unlabeled EN training docs starting at {FINEWEB_TRAIN_START}, got {len(en_texts)}; "
-        "run STREAM_BYTES=25000000 bash scripts/data/prepare_streams.sh"
+    assert len(en_all) >= min_needed, (
+        f"expected >={min_needed} unlabeled EN training docs starting at {FINEWEB_TRAIN_START}, got {len(en_all)}; "
+        "run STREAM_BYTES=30000000 bash scripts/data/prepare_streams.sh"
     )
+
+    n_en_val = max(1, min(len(en_all) - 1, int(round(len(en_all) * val_frac))))
+    en_train, en_val = en_all[:-n_en_val], en_all[-n_en_val:]
 
     zh_count = max(CHINESE_TRAIN_DOCS, train_docs // 2)
     zh_stream = load_dataset("HuggingFaceFW/fineweb-2", name="cmn_Hani", split="train", streaming=True)
-    zh_train = [
+    zh_all = [
         ex["text"][:CHINESE_CHAR_CAP]
         for idx, ex in zip(range(CHINESE_TRAIN_START + zh_count), zh_stream)
         if idx >= CHINESE_TRAIN_START
     ]
+    n_zh_val = max(1, min(len(zh_all) - 1, int(round(len(zh_all) * val_frac))))
+    zh_train, zh_val = zh_all[:-n_zh_val], zh_all[-n_zh_val:]
+
     mbpp_train = load_dataset("google-research-datasets/mbpp", "full", split="train")
     mbpp_val = load_dataset("google-research-datasets/mbpp", "full", split="validation")
-    code_train = [
-        f"# {row['text']}\n{row['code']}"[:CODE_MATH_CHAR_CAP]
-        for row in (*mbpp_train, *mbpp_val)
-    ]
+    code_train = [f"# {row['text']}\n{row['code']}"[:CODE_MATH_CHAR_CAP] for row in mbpp_train]
+    code_val = [f"# {row['text']}\n{row['code']}"[:CODE_MATH_CHAR_CAP] for row in mbpp_val]
 
-    # Interleave 50% EN / 25% ZH / 25% Code so every batch of 4 sees all three domains.
-    half = max(len(en_texts) // 2, 1)
-    multi_texts: list[str] = []
-    for idx in range(half):
-        multi_texts.append(en_texts[idx])
-        multi_texts.append(en_texts[(idx + half) % len(en_texts)])
-        multi_texts.append(zh_train[idx % len(zh_train)])
-        multi_texts.append(code_train[idx % len(code_train)])
-    return en_texts, multi_texts
+    multi_train = _interleave_multilingual_train(en_train, zh_train, code_train)
+    multi_val = [("en", t) for t in en_val] + [("zh", t) for t in zh_val] + [("code", t) for t in code_val]
+    _assert_train_val_disjoint(en_train, en_val, multi_train, multi_val)
+    return {
+        "en_train": [("en", t) for t in en_train],
+        "en_val": [("en", t) for t in en_val],
+        "multi_train": multi_train,
+        "multi_val": multi_val,
+    }
+
+
+def build_multilingual_train_corpora(data_dir: Path, train_docs: int = 3200) -> tuple[list[str], list[str]]:
+    """
+    Build strictly disjoint English-only and 50% EN / 25% ZH / 25% Code training-split texts.
+    """
+    splits = build_multilingual_train_corpora_splits(data_dir, train_docs=train_docs)
+    return [t for _, t in splits["en_train"]], [t for _, t in splits["multi_train"]]

@@ -18,6 +18,12 @@
 | `scripts/evaluation/plot_blt_engram.sh` | `evaluation.plot_blt_engram` | Render the 4-panel official Meta BLT-1B 6-order byte hash n-gram Engram PNG figure. |
 | `scripts/evaluation/plot_blt_official_hnet.sh` | `evaluation.plot_blt_official_hnet` | Render the 3-panel official Meta BLT-1B end-to-end unsupervised H-Net training PNG figure. |
 | `scripts/evaluation/audit_semiotic_semantics.sh` | `evaluation.audit_semiotic_semantics` | Run ACL semiotic & embedding-cloud audits (MAGPIE idioms, WiC polysemy, PopQA category clouds + IsoScore/Hubness, FLORES EN-ZH clouds) on converged Qwen4-35B-A3B and Meta BLT-1B checkpoints. |
+| `scripts/evaluation/eval_acl_qwen4_suite.sh` | `evaluation.eval_acl_qwen4_suite` | Run the finalized frozen ACL 2027 benchmark passes (`shared`, `axis`, `repr`, `ruler`) and placement controls on `Qwen/Qwen4-35B-A3B-FP8` or `Qwen/Qwen3.8-Flash-Next-FP8`. |
+| `scripts/evaluation/eval_acl_blt_suite.sh` | `evaluation.eval_acl_blt_suite` | Run the finalized frozen ACL 2027 benchmark passes (`shared`, `axis`, `repr`) on Meta `facebook/blt-1b` or `facebook/blt-7b`. |
+| `scripts/evaluation/audit_form_meaning.sh` | `evaluation.audit_form_meaning` | Run the unconfounded ACL form-vs-meaning audit on `Qwen4-35B-A3B-FP8`, `Qwen3.8-Flash-Next-FP8`, or Meta `BLT-1B`/`BLT-7B`. |
+| `scripts/evaluation/analyze_form_meaning_stats.sh` | `evaluation.analyze_form_meaning_stats` | Run offline 10,000-replicate cluster-bootstrap, Holm-Bonferroni, and FLORES depth crossover stats on cached form-vs-meaning embeddings. |
+| `scripts/evaluation/qwen38_stream_loader.sh` | `evaluation.qwen38_stream_loader` | Run the `Q38-0` 32-doc native-FP8 vs packed-NF4 parity gate for shard-streamed `Qwen/Qwen3.8-Flash-Next-FP8`. |
+| `scripts/evaluation/analyze_router_vs_lexical.sh` | `evaluation.analyze_router_vs_lexical` | Run the fast Layer-0..1 contextual-vs-lexical router disagreement, repetition, and live-trace diagnostic on Qwen4 or Qwen3.8. |
 
 Examples:
 ```bash

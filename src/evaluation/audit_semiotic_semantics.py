@@ -37,6 +37,7 @@ from data.semiotic_datasets import (
     load_popqa_category_clouds,
     load_wic_full_validation,
 )
+from evaluation.acl_bootstrap_stats import model_slug_from_id
 from evaluation.engram_adapters import input_device, load_qwen_engram_model
 from evaluation.qwen4_router_ops import (
     ModeSpec,
@@ -533,7 +534,7 @@ def run_blt_semiotic_audit(args: argparse.Namespace, datasets: dict, payload: di
     from evaluation.audit_blt_engram import BLT_EVAL_MAX_BYTES, load_blt_model  # noqa: PLC0415
 
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model, tokenizer, patcher = load_blt_model(args.model_id, None, dev)
+    model, tokenizer, patcher = load_blt_model(args.model_id, None, dev, lut_device=args.lut_device)
     import bytelatent.model.blt as blt_mod  # noqa: PLC0415
     orig_compute_hash = blt_mod.compute_hash_embeddings
     d_model = int(model.local_encoder.tok_embeddings.embedding_dim)
@@ -593,19 +594,58 @@ def _save_json(path: Path, payload: dict) -> None:
     tmp.replace(path)
 
 
+def resolve_semiotic_paths(
+    model_id: str,
+    ckpt_dir: str | Path,
+    out_path: str | Path,
+) -> tuple[Path, Path]:
+    """
+    Resolve model-scoped checkpoint and output JSON paths when `"auto"` is specified.
+    """
+    slug = model_slug_from_id(model_id)
+    ck = Path(".cache/runs") / f"{slug}_hnet_conv" if str(ckpt_dir).strip().lower() == "auto" else Path(ckpt_dir)
+    op = Path("results") / f"{slug}_semiotic_audit.json" if str(out_path).strip().lower() == "auto" else Path(out_path)
+    return ck, op
+
+
+def _load_or_init_semiotic_payload(
+    out_path: Path,
+    model_kind: str,
+    model_id: str,
+    overwrite: bool,
+    dataset_counts: dict[str, int],
+) -> dict:
+    """
+    Load an existing semiotic audit JSON verifying exact `model_id` parity, or initialize a fresh payload.
+    """
+    if out_path.is_file() and not overwrite:
+        existing = json.loads(out_path.read_text(encoding="utf-8"))
+        saved_id = existing.get("model_id")
+        if saved_id != model_id:
+            raise ValueError(f"Semiotic resume model_id mismatch at {out_path}: existing={saved_id!r} != {model_id!r}")
+        return existing
+    return {
+        "model": model_kind,
+        "model_id": model_id,
+        "dataset_counts": dataset_counts,
+        "modes": {},
+    }
+
+
 def parse_args() -> argparse.Namespace:
     """
     Parse CLI flags for the dual-model ACL semiotic & semantic-cloud audit.
     """
-    p = argparse.ArgumentParser(description="Run ACL semiotic & embedding-cloud audits on Qwen4 or BLT-1B.")
+    p = argparse.ArgumentParser(description="Run ACL semiotic & embedding-cloud audits on Qwen4, Qwen3.8, or BLT.")
     p.add_argument("--model", choices=("qwen4", "blt"), required=True)
     p.add_argument("--model-id", default="")
-    p.add_argument("--ckpt-dir", type=Path, required=True)
-    p.add_argument("--out-path", type=Path, required=True)
+    p.add_argument("--ckpt-dir", default="auto")
+    p.add_argument("--out-path", default="auto")
     p.add_argument("--offload-dir", type=Path, default=Path("/content/offload"))
     p.add_argument("--gpu-layers", type=int, default=20)
     p.add_argument("--cpu-layers", type=int, default=20)
     p.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
+    p.add_argument("--lut-device", choices=("auto", "cpu", "cuda"), default="auto")
     p.add_argument("--max-magpie", type=int, default=400)
     p.add_argument("--max-wic", type=int, default=500)
     p.add_argument("--max-popqa", type=int, default=480)
@@ -613,18 +653,21 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--batch-size", type=int, default=16)
     p.add_argument("--modes", default="")
     p.add_argument("--tap-layers", default="")
-    p.add_argument("--overwrite", action="store_true")
+    p.add_argument("--overwrite", choices=("yes", "no"), default="no")
     p.add_argument("--smoke", action="store_true")
-    return p.parse_args()
+    args = p.parse_args()
+    if not args.model_id:
+        args.model_id = "Qwen/Qwen4-35B-A3B-FP8" if args.model == "qwen4" else "facebook/blt-1b"
+    args.ckpt_dir, args.out_path = resolve_semiotic_paths(args.model_id, args.ckpt_dir, args.out_path)
+    args.overwrite = args.overwrite == "yes"
+    return args
 
 
 def main() -> None:
     """
-    Load off-the-shelf ACL semiotic benchmarks and run Qwen4 or BLT-1B embedding-cloud audits.
+    Load off-the-shelf ACL semiotic benchmarks and run Qwen4, Qwen3.8, or BLT embedding-cloud audits.
     """
     args = parse_args()
-    if not args.model_id:
-        args.model_id = "Qwen/Qwen4-35B-A3B-FP8" if args.model == "qwen4" else "facebook/blt-1b"
     if args.smoke:
         args.max_magpie, args.max_wic, args.max_popqa, args.max_flores = 32, 32, 40, 24
         if not args.modes:
@@ -642,22 +685,14 @@ def main() -> None:
         flush=True,
     )
 
-    payload = (
-        json.loads(args.out_path.read_text(encoding="utf-8"))
-        if args.out_path.is_file() and not args.overwrite
-        else {
-            "model": args.model,
-            "model_id": args.model_id,
-            "dataset_counts": {
-                "magpie": len(magpie),
-                "magpie_unique_words": len(m_words),
-                "wic": len(wic),
-                "popqa": len(popqa),
-                "flores_en_zh": len(flores),
-            },
-            "modes": {},
-        }
-    )
+    counts = {
+        "magpie": len(magpie),
+        "magpie_unique_words": len(m_words),
+        "wic": len(wic),
+        "popqa": len(popqa),
+        "flores_en_zh": len(flores),
+    }
+    payload = _load_or_init_semiotic_payload(args.out_path, args.model, args.model_id, args.overwrite, counts)
     datasets = {
         "magpie": magpie,
         "magpie_words": m_words,

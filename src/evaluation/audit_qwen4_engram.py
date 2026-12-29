@@ -30,14 +30,16 @@ import math
 import random
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 from sklearn.model_selection import StratifiedKFold
 from transformers import AutoTokenizer
-from transformers.models.qwen4_moe import Qwen4MoeForConditionalGeneration
-from transformers.models.qwen4_moe.modeling_qwen4_moe import apply_mask_to_padding_states
+
+if TYPE_CHECKING:
+    from transformers.models.qwen4_moe import Qwen4MoeForConditionalGeneration
 
 from evaluation.analyze_representations import (
     EPS,
@@ -82,14 +84,23 @@ REPRESENTATION_MODES = (
 PROBE_MODES = ("on", "gate_oracle_top25", "hnet_top50", "hnet_top25", "off")
 
 
-def build_qwen4_device_map(gpu_layers: int = 18, cpu_layers: int = 22) -> dict[str, int | str]:
+def apply_mask_to_padding_states(hidden_states: torch.Tensor, attention_mask: torch.Tensor | None) -> torch.Tensor:
     """
-    Build a deterministic device map placing the 20.5B Engram LUT permanently in CPU RAM,
-    first `gpu_layers` decoder blocks on A100 VRAM, next `cpu_layers` in CPU RAM, and
+    Zero out padded sequence positions in `hidden_states` using 2D boolean/binary `attention_mask`.
+    """
+    if attention_mask is not None:
+        return (hidden_states * attention_mask[:, :, None]).to(hidden_states.dtype)
+    return hidden_states
+
+
+def build_qwen4_device_map(gpu_layers: int = 18, cpu_layers: int = 22, num_layers: int = 40) -> dict[str, int | str]:
+    """
+    Build a deterministic single-GPU device map placing the Engram LUT permanently in CPU RAM,
+    first `gpu_layers` decoder blocks on GPU VRAM, next `cpu_layers` in CPU RAM, and
     overflow tail blocks on disk offload.
     """
-    assert 2 <= gpu_layers <= 40, "gpu_layers must be between 2 and 40"
-    assert cpu_layers >= 0 and gpu_layers + cpu_layers <= 40, "gpu_layers + cpu_layers must be <= 40"
+    assert 2 <= gpu_layers <= num_layers, f"gpu_layers must be between 2 and {num_layers}"
+    assert cpu_layers >= 0 and gpu_layers + cpu_layers <= num_layers, f"gpu_layers + cpu_layers must be <= {num_layers}"
 
     dmap: dict[str, int | str] = {
         "model.visual": "disk",
@@ -109,11 +120,11 @@ def build_qwen4_device_map(gpu_layers: int = 18, cpu_layers: int = 22) -> dict[s
         "model.language_model.layers.1.ple.conv1d": 0,
     }
 
-    for idx in range(2, 40):
+    for idx in range(2, num_layers):
         target: int | str = 0 if idx < gpu_layers else ("cpu" if idx < gpu_layers + cpu_layers else "disk")
         dmap[f"model.language_model.layers.{idx}"] = target
 
-    tail_dev: int | str = 0 if gpu_layers == 40 else ("cpu" if gpu_layers + cpu_layers == 40 else "disk")
+    tail_dev: int | str = 0 if gpu_layers == num_layers else ("cpu" if gpu_layers + cpu_layers == num_layers else "disk")
     dmap["model.language_model.hyper_connection_mixer"] = tail_dev
     dmap["lm_head"] = tail_dev
     return dmap
@@ -395,6 +406,9 @@ def load_qwen4(model_id: str, offload_dir: Path, gpu_layers: int, cpu_layers: in
     """
     Load official Qwen4-35B-A3B-FP8 with CPU-resident 20.5B Engram LUT and explicit device_map.
     """
+    # Optional transformers main model class installed in .venvs/qwen4.
+    from transformers.models.qwen4_moe import Qwen4MoeForConditionalGeneration  # noqa: PLC0415
+
     offload_dir.mkdir(parents=True, exist_ok=True)
     tokenizer = AutoTokenizer.from_pretrained(model_id, subfolder="tokenizer-compat")
     if tokenizer.pad_token is None:

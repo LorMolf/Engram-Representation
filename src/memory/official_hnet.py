@@ -136,10 +136,16 @@ from hnet.models.hnet import STE, ste_func  # noqa: E402
 from hnet.modules.dc import (  # noqa: E402
     ChunkLayer,
     DeChunkLayer,
+    DeChunkState,
     RoutingModule,
     RoutingModuleOutput,
+    RoutingModuleState,
 )
 from hnet.utils.train import load_balancing_loss  # noqa: E402
+
+
+# EMA probability clamp matching `third_party/hnet/hnet/modules/dc.py:DeChunkLayer`.
+HNET_EMA_PROB_EPS = 1e-4
 
 
 def make_official_dechunk_layer(d_model: int, dtype: torch.dtype = torch.float32) -> DeChunkLayer:
@@ -219,6 +225,59 @@ def dechunk_with_official_hnet(
     chunked, _, _, _ = chunker(flat_values, mask, mask=vm)
     restored = dechunker(chunked, mask, b_prob, mask=vm)
     return restored.view(orig_shape).to(values.dtype)
+
+
+def step_dechunk_layer(
+    dechunk_layer: DeChunkLayer,
+    hidden_states: torch.Tensor,
+    boundary_mask: torch.Tensor,
+    boundary_prob: torch.Tensor,
+    dechunk_state: DeChunkState,
+) -> torch.Tensor:
+    """
+    Execute one KV-cached autoregressive `DeChunkLayer` EMA step for arbitrary batch size `B >= 1`.
+
+    Args:
+        dechunk_layer: Verbatim `DeChunkLayer` instance.
+        hidden_states: Selected boundary embeddings of shape `(B_selected, 1, D)` or `(B_selected, D)`.
+        boundary_mask: Boolean boundary mask of shape `(B,)`.
+        boundary_prob: Boundary probabilities of shape `(B, 2)` or `(B,)`.
+        dechunk_state: Mutable `DeChunkState` holding `last_value` of shape `(B, D)`.
+
+    Returns:
+        EMA-updated step output of shape `(B, 1, D)`.
+    """
+    bsz = int(boundary_mask.shape[0])
+    dtype = dechunk_state.last_value.dtype
+    device = dechunk_state.last_value.device
+
+    h_step = hidden_states if hidden_states.ndim == 3 else hidden_states.unsqueeze(1)
+    b_prob = (
+        boundary_prob
+        if boundary_prob.ndim == 2
+        else torch.stack((1.0 - boundary_prob.float(), boundary_prob.float()), dim=-1)
+    )
+    if bsz == 1:
+        return dechunk_layer.step(
+            h_step.to(device=device, dtype=dtype),
+            boundary_mask.to(device=device),
+            b_prob.to(device=device, dtype=dtype),
+            dechunk_state,
+        )
+
+    mask_dev = boundary_mask.to(device=device, dtype=torch.bool)
+    p = torch.zeros((bsz, 1), device=device, dtype=dtype)
+    current = torch.zeros((bsz, dechunk_state.last_value.shape[-1]), device=device, dtype=dtype)
+    if mask_dev.any():
+        p[mask_dev, 0] = b_prob[mask_dev, -1].to(device=device, dtype=dtype).clamp(
+            min=HNET_EMA_PROB_EPS,
+            max=1.0 - HNET_EMA_PROB_EPS,
+        )
+        current[mask_dev] = h_step.squeeze(1).to(device=device, dtype=dtype)
+
+    result = p * current + (1.0 - p) * dechunk_state.last_value
+    dechunk_state.last_value.copy_(result)
+    return result.unsqueeze(1)
 
 
 def _is_no_decay_param(name: str, param: nn.Parameter) -> bool:
@@ -421,15 +480,131 @@ class DualRateController:
         return self.alpha
 
 
-def select_rate_feasible_checkpoint(records: list[dict], target_rate: float, tol: float = 0.03) -> dict:
+class PerStreamDualRateController:
     """
-    Choose the validation snapshot with lowest `val_loss` within `|val_rate - target_rate| <= tol`,
-    falling back to the checkpoint closest to `target_rate` when none lies inside `tol`.
+    Per-domain primal-dual rate controllers locking every seen training stream (`en`, `zh`, `code`)
+    individually onto `target_rate` so multilingual routers cannot starve one script to overspend on another.
+    """
+
+    def __init__(
+        self,
+        stream_names: tuple[str, ...] | list[str],
+        target_rate: float,
+        init_alpha: float,
+        total_steps: int,
+        warmup_frac: float = 0.10,
+        decay_frac: float = 0.20,
+        lr_dual: float = 0.10,
+        ema_beta: float = 0.90,
+        min_alpha: float = 0.01,
+        max_alpha: float = 50.0,
+        deadband: float = 0.003,
+        warmup_steps: int | None = None,
+    ) -> None:
+        self.target_rate = float(target_rate)
+        self.controllers: dict[str, DualRateController] = {
+            str(name): DualRateController(
+                target_rate=target_rate,
+                init_alpha=init_alpha,
+                total_steps=total_steps,
+                warmup_frac=warmup_frac,
+                decay_frac=decay_frac,
+                lr_dual=lr_dual,
+                ema_beta=ema_beta,
+                min_alpha=min_alpha,
+                max_alpha=max_alpha,
+                deadband=deadband,
+                warmup_steps=warmup_steps,
+            )
+            for name in stream_names
+        }
+
+    def freeze(self) -> None:
+        """
+        Permanently freeze every per-stream dual multiplier when cosine decay begins.
+        """
+        for ctrl in self.controllers.values():
+            ctrl.freeze()
+
+    def alpha_for(self, stream_name: str) -> float:
+        """
+        Return the current dual multiplier for `stream_name`.
+        """
+        return float(self.controllers[stream_name].alpha)
+
+    def alphas(self) -> dict[str, float]:
+        """
+        Return a snapshot mapping each stream name to its current dual multiplier.
+        """
+        return {k: float(c.alpha) for k, c in self.controllers.items()}
+
+    def mean_alpha(self) -> float:
+        """
+        Return the mean dual multiplier across all active streams.
+        """
+        vals = [c.alpha for c in self.controllers.values()]
+        return float(sum(vals) / max(len(vals), 1))
+
+    def update(self, step: int, stream_rates: dict[str, float]) -> dict[str, float]:
+        """
+        Update each observed stream controller outside its deadband during the stable plateau.
+        """
+        for name, rate in stream_rates.items():
+            if name in self.controllers:
+                self.controllers[name].update(step, float(rate))
+        return self.alphas()
+
+
+def _streams_within_tolerance(rec: dict, target_rate: float, per_stream_tol: float | None) -> bool:
+    """
+    Return whether every per-stream validation rate in `rec` satisfies `|r_s - target_rate| <= per_stream_tol`.
+    """
+    sr = rec.get("stream_val_rates")
+    if per_stream_tol is None or not sr:
+        return True
+    return all(abs(float(v) - target_rate) <= per_stream_tol for v in sr.values())
+
+
+def select_rate_feasible_checkpoint(
+    records: list[dict],
+    target_rate: float,
+    tol: float = 0.01,
+    per_stream_tol: float | None = 0.015,
+    tight_tol: float = 0.005,
+    tight_loss_slack: float = 1e-4,
+) -> dict:
+    """
+    Choose the validation snapshot with lowest `val_loss` within `|val_rate - target_rate| <= tol`
+    and optional per-stream feasibility `|r_s - target_rate| <= per_stream_tol`, preferring tight
+    `<= tight_tol` matches within `tight_loss_slack` of the feasible optimum.
     """
     assert records, "validation records must be non-empty"
-    feasible = [rec for rec in records if abs(float(rec["val_rate"]) - target_rate) <= tol]
+
+    feasible = [
+        rec for rec in records
+        if abs(float(rec["val_rate"]) - target_rate) <= tol
+        and _streams_within_tolerance(rec, target_rate, per_stream_tol)
+    ]
     if feasible:
-        return min(feasible, key=lambda rec: (float(rec["val_loss"]), abs(float(rec["val_rate"]) - target_rate)))
+        best = min(feasible, key=lambda rec: (float(rec["val_loss"]), abs(float(rec["val_rate"]) - target_rate)))
+        tight = [
+            rec for rec in feasible
+            if abs(float(rec["val_rate"]) - target_rate) <= tight_tol
+            and float(rec["val_loss"]) <= float(best["val_loss"]) + tight_loss_slack
+        ]
+        if tight:
+            return min(tight, key=lambda rec: (float(rec["val_loss"]), abs(float(rec["val_rate"]) - target_rate)))
+        return best
+
+    overall_feasible = [rec for rec in records if abs(float(rec["val_rate"]) - target_rate) <= tol]
+    if overall_feasible:
+        return min(
+            overall_feasible,
+            key=lambda rec: (
+                max((abs(float(v) - target_rate) for v in (rec.get("stream_val_rates") or {}).values()), default=0.0),
+                float(rec["val_loss"]),
+            ),
+        )
     return min(records, key=lambda rec: (abs(float(rec["val_rate"]) - target_rate), float(rec["val_loss"])))
 
 
@@ -437,11 +612,15 @@ __all__ = [
     "ChunkLayer",
     "ConvergenceWSDScheduler",
     "DeChunkLayer",
+    "DeChunkState",
     "DualRateController",
     "HNET_DEFAULT_HEADDIM",
+    "HNET_EMA_PROB_EPS",
     "HNET_RATIO_LOSS_ALPHA",
+    "PerStreamDualRateController",
     "RoutingModule",
     "RoutingModuleOutput",
+    "RoutingModuleState",
     "STE",
     "build_hnet_param_groups",
     "dechunk_with_official_hnet",
@@ -452,4 +631,5 @@ __all__ = [
     "pytorch_mamba_chunk_scan_combined",
     "select_rate_feasible_checkpoint",
     "ste_func",
+    "step_dechunk_layer",
 ]

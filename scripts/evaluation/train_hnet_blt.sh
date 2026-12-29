@@ -6,7 +6,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../environment.sh"
 
 MODEL_ID=${MODEL_ID:-facebook/blt-1b}
 DATA_DIR=${DATA_DIR:-.cache/data}
-OUT_DIR=${OUT_DIR:-.cache/runs/blt_1b_hnet}
+OUT_DIR=${OUT_DIR:-auto}
 BITS=${BITS:-4}
 STEPS=${STEPS:-5000}
 WARMUP_STEPS=${WARMUP_STEPS:-60}
@@ -14,6 +14,9 @@ DECAY_STEPS=${DECAY_STEPS:-200}
 PATIENCE=${PATIENCE:-6}
 EVAL_EVERY=${EVAL_EVERY:-50}
 TRAIN_DOCS=${TRAIN_DOCS:-3200}
+TRAIN_MAX_BYTES=${TRAIN_MAX_BYTES:-512}
+ALPHA_N2=${ALPHA_N2:-0.5}
+ALPHA_N4=${ALPHA_N4:-2.0}
 SCHEDULE=${SCHEDULE:-full}
 BATCH_SIZE=${BATCH_SIZE:-4}
 GRAD_ACCUM=${GRAD_ACCUM:-2}
@@ -24,6 +27,10 @@ MAX_POPQA=${MAX_POPQA:-300}
 MAX_MC=${MAX_MC:-300}
 MAX_HELLASWAG=${MAX_HELLASWAG:-300}
 MAX_XWINOGRAD=${MAX_XWINOGRAD:-0}
+LUT_DEVICE=${LUT_DEVICE:-auto}
+GRAD_CHECKPOINT=${GRAD_CHECKPOINT:-auto}
+SEED=${SEED:-42}
+TRAIN_ONLY=${TRAIN_ONLY:-yes}
 RESUME=${RESUME:-yes}
 SMOKE_ONLY=${SMOKE_ONLY:-no}
 
@@ -38,15 +45,22 @@ exec "$PYTHON" -m evaluation.train_hnet_blt \
   --patience "$PATIENCE" \
   --eval-every "$EVAL_EVERY" \
   --train-docs "$TRAIN_DOCS" \
+  --train-max-bytes "$TRAIN_MAX_BYTES" \
+  --alpha-n2 "$ALPHA_N2" \
+  --alpha-n4 "$ALPHA_N4" \
   --schedule "$SCHEDULE" \
   --batch-size "$BATCH_SIZE" \
   --grad-accum "$GRAD_ACCUM" \
   --eval-batch-size "$EVAL_BATCH_SIZE" \
   --lr "$LR" \
+  --seed "$SEED" \
   --max-domain-docs "$MAX_DOMAIN_DOCS" \
   --max-popqa "$MAX_POPQA" \
   --max-mc "$MAX_MC" \
   --max-hellaswag "$MAX_HELLASWAG" \
   --max-xwinograd "$MAX_XWINOGRAD" \
+  --lut-device "$LUT_DEVICE" \
+  --grad-checkpoint "$GRAD_CHECKPOINT" \
+  --train-only "$TRAIN_ONLY" \
   --resume "$RESUME" \
   --smoke-only "$SMOKE_ONLY"

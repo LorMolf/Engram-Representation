@@ -35,6 +35,7 @@ from data.eval_splits import (
     DEFAULT_POPQA_ROWS,
     load_unified_eval_data,
 )
+from evaluation.acl_bootstrap_stats import model_slug_from_id
 from evaluation.audit_qwen4_engram import QWEN4_GATE_EPS, compute_hnet_cosine_boundary_score
 from evaluation.engram_adapters import (
     analyze_hnet_concept_clustering,
@@ -42,6 +43,8 @@ from evaluation.engram_adapters import (
     load_qwen_engram_model,
 )
 from evaluation.qwen4_router_ops import (
+    EN_STOPWORDS,
+    classify_subword_token as _classify_subword,
     load_brm_checkpoint,
     quantize_engram_rows,
     restore_engram_projections,
@@ -50,14 +53,6 @@ from evaluation.qwen4_router_ops import (
 )
 from evaluation.train_hnet_engram import OfficialHNetQwenEngram, _StopAfterLayer2
 from memory.official_hnet import RoutingModule
-
-
-# Compact set of common English function words for linguistic boundary enrichment.
-EN_STOPWORDS = frozenset({
-    "the", "a", "an", "and", "or", "but", "of", "to", "in", "on", "at", "by", "for", "with",
-    "from", "as", "is", "are", "was", "were", "be", "been", "being", "it", "its", "this", "that",
-    "these", "those", "he", "she", "they", "we", "you", "i", "not", "no", "so", "if", "then",
-})
 
 
 def compute_boundary_vs_carried_gate(
@@ -181,20 +176,6 @@ def compute_chunk_length_stats(
         "entropy_bits": entropy,
         "histogram": hist,
     }
-
-
-def _classify_subword(tok_str: str, pos: int) -> str:
-    """
-    Assign a decoded subword token to a coarse linguistic category (word-start vs. continuation / stopword).
-    """
-    raw = tok_str or ""
-    stripped = raw.strip()
-    if not stripped or all(not ch.isalnum() for ch in stripped):
-        return "punct_space"
-    is_start = pos == 0 or raw.startswith((" ", "\n", "\t", "Ġ", "▁"))
-    if stripped.lower() in EN_STOPWORDS:
-        return "stopword"
-    return "word_initial_content" if is_start else "subword_continuation"
 
 
 def compute_token_class_enrichment(
@@ -575,7 +556,7 @@ def run_blt_analysis(args: argparse.Namespace) -> dict:
     from evaluation.audit_blt_engram import load_blt_model  # noqa: PLC0415
 
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model, tokenizer, _ = load_blt_model(args.model_id, None, dev)
+    model, tokenizer, _ = load_blt_model(args.model_id, None, dev, lut_device=args.lut_device)
     tok_emb = model.local_encoder.tok_embeddings
     byte_offset = int(getattr(tokenizer, "offset", 4))
 
@@ -608,6 +589,20 @@ def run_blt_analysis(args: argparse.Namespace) -> dict:
     return {"model": "blt", "model_id": args.model_id, "variants": out_variants}
 
 
+def resolve_hnet_routing_paths(
+    model_id: str,
+    ckpt_dir: str | Path,
+    out_path: str | Path,
+) -> tuple[Path, Path]:
+    """
+    Resolve model-scoped BRM checkpoint directory and mechanistic JSON output path when `"auto"` is specified.
+    """
+    slug = model_slug_from_id(model_id)
+    ck = Path(".cache/runs") / f"{slug}_hnet_conv" if str(ckpt_dir).strip().lower() == "auto" else Path(ckpt_dir)
+    op = ck / f"{slug}_hnet_mechanistic.json" if str(out_path).strip().lower() == "auto" else Path(out_path)
+    return ck, op
+
+
 def parse_args() -> argparse.Namespace:
     """
     Parse CLI arguments for checkpoint-driven mechanistic H-Net routing analysis.
@@ -616,16 +611,21 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--model", choices=("qwen4", "blt"), required=True)
     parser.add_argument("--model-id", default="")
     parser.add_argument("--data-dir", type=Path, required=True)
-    parser.add_argument("--ckpt-dir", type=Path, required=True)
-    parser.add_argument("--out-path", type=Path, required=True)
+    parser.add_argument("--ckpt-dir", default="auto")
+    parser.add_argument("--out-path", default="auto")
     parser.add_argument("--offload-dir", type=Path, default=Path("/content/offload"))
     parser.add_argument("--gpu-layers", type=int, default=16)
     parser.add_argument("--cpu-layers", type=int, default=24)
     parser.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
+    parser.add_argument("--lut-device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--max-domain-docs", type=int, default=DEFAULT_DOMAIN_DOCS)
     parser.add_argument("--max-popqa", type=int, default=DEFAULT_POPQA_ROWS)
     parser.add_argument("--batch-size", type=int, default=16)
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not args.model_id:
+        args.model_id = "Qwen/Qwen4-35B-A3B-FP8" if args.model == "qwen4" else "facebook/blt-1b"
+    args.ckpt_dir, args.out_path = resolve_hnet_routing_paths(args.model_id, args.ckpt_dir, args.out_path)
+    return args
 
 
 def main() -> None:
@@ -633,8 +633,6 @@ def main() -> None:
     Execute mechanistic H-Net routing analysis for Qwen4 or BLT and save JSON.
     """
     args = parse_args()
-    if not args.model_id:
-        args.model_id = "Qwen/Qwen4-35B-A3B-FP8" if args.model == "qwen4" else "facebook/blt-1b"
     t0 = time.time()
     payload = run_qwen4_analysis(args) if args.model == "qwen4" else run_blt_analysis(args)
     payload["elapsed_seconds"] = time.time() - t0

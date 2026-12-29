@@ -30,6 +30,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+import torch.nn as nn
 import torch.nn.functional as F
 
 from data.eval_splits import (
@@ -40,8 +41,19 @@ from data.eval_splits import (
     DEFAULT_XWINOGRAD_ROWS,
     load_unified_eval_data,
 )
+from evaluation.acl_bootstrap_stats import (
+    collect_runtime_env_metadata,
+    model_slug_from_id,
+    save_json_atomic,
+    validate_or_init_resume_state,
+)
 from evaluation.audit_qwen4_engram import compute_hnet_cosine_boundary_score
-from evaluation.engram_adapters import BLTByteHashEngramController
+from evaluation.engram_adapters import (
+    BLTByteHashEngramController,
+    BLT_MIN_ENCODER_ROPE_BYTES,
+    BLT_MIN_GLOBAL_ROPE_PATCHES,
+    ensure_blt_rope_capacity,
+)
 from evaluation.qwen4_router_ops import ModeSpec
 
 
@@ -74,7 +86,186 @@ def patch_lengths_to_start_mask(patch_lengths: torch.Tensor, seq_len: int) -> to
     return mask
 
 
-def load_blt_model(model_id: str, entropy_repo: str | None, device: torch.device):
+# Safetensors integer/bool element byte widths for header-only size estimation.
+_SAFETENSOR_NONFLOAT_BYTES = {
+    "I64": 8,
+    "U64": 8,
+    "I32": 4,
+    "U32": 4,
+    "I16": 2,
+    "U16": 2,
+    "I8": 1,
+    "U8": 1,
+    "BOOL": 1,
+}
+
+# Offload BLT Layer-0 byte hash tables to CPU when total BF16 model bytes exceed 60% of GPU VRAM.
+BLT_AUTO_CPU_LUT_VRAM_FRAC = 0.60
+
+
+class CPUHashEmbedding(nn.Embedding):
+    """
+    CPU-resident `nn.Embedding` gathering byte-hash rows on CPU and transferring results to `input.device`.
+    """
+
+    def __init__(self, num_embeddings: int, embedding_dim: int, weight: torch.Tensor) -> None:
+        cpu_weight = weight.detach() if weight.device.type == "cpu" else weight.detach().to(device="cpu")
+        super().__init__(num_embeddings, embedding_dim, _weight=cpu_weight, _freeze=True)
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        out_dev = input.device
+        idx_cpu = input.to(device="cpu", non_blocking=False)
+        rows = F.embedding(
+            idx_cpu,
+            self.weight,
+            self.padding_idx,
+            self.max_norm,
+            self.norm_type,
+            self.scale_grad_by_freq,
+            self.sparse,
+        )
+        return rows.to(device=out_dev, non_blocking=(out_dev.type == "cuda"))
+
+
+def blt_compute_device(model: nn.Module) -> torch.device:
+    """
+    Return the primary compute device for a BLT model, ignoring CPU-offloaded byte-hash tables.
+    """
+    local_enc = getattr(model, "local_encoder", None)
+    tok_emb = getattr(local_enc, "tok_embeddings", None)
+    if tok_emb is not None and getattr(tok_emb, "weight", None) is not None:
+        return tok_emb.weight.device
+    for param in model.parameters():
+        if param.device.type == "cuda":
+            return param.device
+    return next(model.parameters()).device
+
+
+def _estimate_safetensors_weight_bytes(fh, use_dtype: torch.dtype) -> int:
+    """
+    Estimate total resident checkpoint bytes in `use_dtype` strictly from safetensors headers.
+    """
+    float_bytes = int(use_dtype.itemsize)
+    total = 0
+    for key in fh.keys():
+        sl = fh.get_slice(key)
+        n_elem = math.prod(sl.get_shape())
+        dt = str(sl.get_dtype()).upper()
+        elem_bytes = float_bytes if dt.startswith(("F", "BF")) else _SAFETENSOR_NONFLOAT_BYTES.get(dt, 4)
+        total += int(n_elem) * elem_bytes
+    return total
+
+
+def _resolve_blt_lut_device(
+    total_weight_bytes: int,
+    device: torch.device,
+    lut_device: str = "auto",
+    total_vram_bytes: int | None = None,
+) -> torch.device:
+    """
+    Resolve target device for BLT `encoder_hash_tok_embedding` tables (`auto` offloads when bytes > 0.60 * VRAM).
+    """
+    mode = str(lut_device).strip().lower()
+    assert mode in ("auto", "cpu", "cuda"), f"unsupported lut_device={lut_device!r}; expected auto|cpu|cuda"
+    if mode == "cpu":
+        return torch.device("cpu")
+    if mode == "cuda":
+        if device.type != "cuda":
+            raise ValueError(f"lut_device='cuda' requires a CUDA compute device; got {device}")
+        return device
+    if device.type != "cuda":
+        return device
+
+    vram = int(total_vram_bytes) if total_vram_bytes is not None else int(torch.cuda.get_device_properties(device).total_memory)
+    if int(total_weight_bytes) > int(BLT_AUTO_CPU_LUT_VRAM_FRAC * vram):
+        return torch.device("cpu")
+    return device
+
+
+def _wrap_blt_cpu_hash_embeddings(model: nn.Module) -> None:
+    """
+    Replace BLT `encoder_hash_tok_embedding` modules with zero-copy `CPUHashEmbedding` wrappers.
+    """
+    tables = getattr(model, "encoder_hash_tok_embedding", None)
+    if tables is None:
+        return
+    for idx, tbl in enumerate(tables):
+        if isinstance(tbl, CPUHashEmbedding):
+            continue
+        tables[idx] = CPUHashEmbedding(int(tbl.num_embeddings), int(tbl.embedding_dim), tbl.weight)
+
+
+def _load_blt_safetensors_weights(
+    model: nn.Module,
+    ckpt_path: Path,
+    device: torch.device,
+    use_dtype: torch.dtype,
+    lut_device: str,
+) -> torch.device:
+    """
+    Stream BLT safetensors directly onto `device` (and `lut_dev` for Layer-0 hash tables) without peak GPU spikes.
+    """
+    from safetensors import safe_open  # noqa: PLC0415
+
+    with safe_open(str(ckpt_path), framework="pt", device="cpu") as fh:
+        total_bytes = _estimate_safetensors_weight_bytes(fh, use_dtype)
+        lut_dev = _resolve_blt_lut_device(total_bytes, device, lut_device)
+        sd = {}
+        for k in fh.keys():
+            t = fh.get_tensor(k)
+            is_lut = k.startswith("encoder_hash_tok_embedding.")
+            target_dev = lut_dev if is_lut else device
+            if t.is_floating_point():
+                val = t.to(device=target_dev, dtype=use_dtype)
+                if is_lut and target_dev.type == "cpu" and val.data_ptr() == t.data_ptr():
+                    val = val.clone()
+                sd[k] = val
+            else:
+                sd[k] = t.to(device=target_dev)
+    model.load_state_dict(sd, strict=True, assign=True)
+    del sd
+
+    if lut_dev.type == "cpu" and (device.type != "cpu" or str(lut_device).strip().lower() == "cpu"):
+        _wrap_blt_cpu_hash_embeddings(model)
+    for mod in model.modules():
+        if isinstance(mod, CPUHashEmbedding):
+            continue
+        if any(b.device.type == "meta" for b in mod.buffers(recurse=False)):
+            assert not list(mod.children()), f"unexpected meta buffer on non-leaf module {type(mod).__name__}"
+            mod.to_empty(device=device)
+            if hasattr(mod, "reset_parameters"):
+                mod.reset_parameters()
+    if lut_dev.type == "cpu":
+        assert all(t.weight.device.type == "cpu" for t in model.encoder_hash_tok_embedding)
+    print(
+        f"[blt-load] weights={total_bytes / 1e9:.2f}GB | compute={device} | lut={lut_dev} (requested={lut_device})",
+        flush=True,
+    )
+    return lut_dev
+
+
+def _configure_blt_flex_attention(device: torch.device, bt, lt) -> None:
+    """
+    Bind compiled `flex_attention` on CUDA with raised dynamo recompile limits for variable-length BLT batches.
+    """
+    from torch.nn.attention.flex_attention import flex_attention  # noqa: PLC0415
+
+    if device.type == "cuda":
+        torch._dynamo.config.recompile_limit = max(int(torch._dynamo.config.recompile_limit), 128)
+        torch._dynamo.config.accumulated_recompile_limit = max(int(torch._dynamo.config.accumulated_recompile_limit), 1024)
+        flex_fn = torch.compile(flex_attention, dynamic=True)
+    else:
+        flex_fn = flex_attention
+    bt.flex_attention_comp = flex_fn
+    lt.flex_attention_comp = flex_fn
+
+
+def load_blt_model(
+    model_id: str,
+    entropy_repo: str | None,
+    device: torch.device,
+    lut_device: str = "auto",
+):
     """
     Load official Meta BLT, bundled entropy patcher, and byte tokenizer via verbatim `third_party/blt`.
     """
@@ -87,15 +278,12 @@ def load_blt_model(model_id: str, entropy_repo: str | None, device: torch.device
     import bytelatent.distributed  # noqa: F401
     import bytelatent.model.latent_transformer as lt
     from huggingface_hub import snapshot_download
-    from safetensors import safe_open
-    from torch.nn.attention.flex_attention import flex_attention
     from bytelatent.args import TrainArgs
     from bytelatent.entropy_model import load_entropy_model
     from bytelatent.model.blt import ByteLatentTransformer, ByteLatentTransformerArgs
     from bytelatent.transformer import LMTransformer
 
-    bt.flex_attention_comp = flex_attention
-    lt.flex_attention_comp = flex_attention
+    _configure_blt_flex_attention(device, bt, lt)
 
     use_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.get_device_capability()[0] >= 8) else torch.float16
     if device.type != "cuda":
@@ -119,18 +307,12 @@ def load_blt_model(model_id: str, entropy_repo: str | None, device: torch.device
     blt_args = ByteLatentTransformerArgs(**json.loads((local_dir / "config.json").read_text(encoding="utf-8"))["args"])
     with torch.device("meta"):
         model = ByteLatentTransformer(blt_args)
-    sd = {}
-    with safe_open(str(local_dir / "model.safetensors"), framework="pt", device="cpu") as f:
-        for k in f.keys():
-            t = f.get_tensor(k)
-            sd[k] = t.to(device=device, dtype=use_dtype) if t.is_floating_point() else t.to(device=device)
-    model.load_state_dict(sd, strict=True, assign=True)
-    del sd
-    for mod in model.modules():
-        if any(b.device.type == "meta" for b in mod.buffers(recurse=False)):
-            mod.to_empty(device=device)
-            if hasattr(mod, "reset_parameters"):
-                mod.reset_parameters()
+    _load_blt_safetensors_weights(model, local_dir / "model.safetensors", device, use_dtype, lut_device)
+    ensure_blt_rope_capacity(
+        model,
+        min_encoder_bytes=BLT_MIN_ENCODER_ROPE_BYTES,
+        min_global_patches=BLT_MIN_GLOBAL_ROPE_PATCHES,
+    )
     return model.eval(), tokenizer, patcher
 
 
@@ -188,7 +370,7 @@ def eval_blt_bpb_stream(
     """
     controller.spec = spec
     controller.reset_stats()
-    dev = next(model.parameters()).device
+    dev = blt_compute_device(model)
     tot_nats, tot_bytes = 0.0, 0
 
     for start in range(0, len(texts), batch_size):
@@ -234,7 +416,7 @@ def eval_blt_popqa_bpb(
     """
     controller.spec = spec
     controller.reset_stats()
-    dev = next(model.parameters()).device
+    dev = blt_compute_device(model)
     texts, p_lens, spops = [], [], []
     for row in popqa_rows:
         ans = json.loads(row["possible_answers"]) if isinstance(row["possible_answers"], str) else row["possible_answers"]
@@ -285,7 +467,7 @@ def score_blt_continuations(
     """
     controller.spec = spec
     controller.reset_stats()
-    dev = next(model.parameters()).device
+    dev = blt_compute_device(model)
 
     fulls = [f"{p} {c}" if p else c for p, c in zip(prompts, continuations)]
     p_lens = [len(tokenizer.encode(p, add_bos=True, add_eos=False)) if p else 1 for p in prompts]
@@ -442,10 +624,11 @@ def eval_cumulative_ngram_orders(
     Measure cumulative byte n-gram order contribution (`none`, `n<=3` .. `n<=8`) across EN, ZH, and Code.
     """
     orders = sorted({int(order) for order in model.encoder_hash_byte_group_size})
-    specs = [ModeSpec("none", "off", "zero", 8, 0.0, 0.0, max_ngram_order=0)] + [
-        ModeSpec(f"n_le_{order}", "all", "zero", 8, 0.0, 1.0, max_ngram_order=order)
-        for order in orders
-    ]
+    specs = (
+        [ModeSpec("none", "off", "zero", 8, 0.0, 0.0, max_ngram_order=0)]
+        + [ModeSpec(f"n_le_{order}", "all", "zero", 8, 0.0, 1.0, max_ngram_order=order) for order in orders]
+        + [ModeSpec(f"loo_without_n_{order}", "all", "zero", 8, 0.0, 1.0, max_ngram_order=max(orders), excluded_ngram_order=order) for order in orders]
+    )
     out = {}
     for spec in specs:
         row = {}
@@ -528,6 +711,15 @@ def build_blt_mode_specs(tau_25: float) -> list[ModeSpec]:
     ]
 
 
+def resolve_blt_audit_out_dir(model_id: str, out_dir: str | Path) -> Path:
+    """
+    Resolve a model-scoped BLT audit directory when `--out-dir auto` is requested.
+    """
+    if str(out_dir).strip().lower() == "auto":
+        return Path(".cache/runs") / f"{model_slug_from_id(model_id)}_engram"
+    return Path(out_dir)
+
+
 def parse_args() -> argparse.Namespace:
     """
     Parse shared CLI arguments for Meta BLT 6-order byte hash n-gram evaluation.
@@ -536,23 +728,30 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--model-id", default="facebook/blt-1b")
     parser.add_argument("--entropy-repo", default="facebook/blt-entropy")
     parser.add_argument("--data-dir", type=Path, required=True)
-    parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument("--out-dir", default="auto")
     parser.add_argument("--max-domain-docs", type=int, default=DEFAULT_DOMAIN_DOCS)
     parser.add_argument("--max-popqa", type=int, default=DEFAULT_POPQA_ROWS)
     parser.add_argument("--max-mc", type=int, default=DEFAULT_MC_ROWS)
     parser.add_argument("--max-hellaswag", type=int, default=DEFAULT_HELLASWAG_ROWS)
     parser.add_argument("--max-xwinograd", type=int, default=DEFAULT_XWINOGRAD_ROWS)
     parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--lut-device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--resume", choices=("yes", "no"), default="yes")
-    return parser.parse_args()
+    parser.add_argument("--output", default="")
+    args = parser.parse_args()
+    args.out_dir = resolve_blt_audit_out_dir(args.model_id, args.out_dir)
+    return args
 
 
 def _save_audit_payload(out_path: Path, payload: dict, t0: float) -> None:
     """
-    Persist progressive BLT audit JSON after each completed mode or diagnostic block.
+    Persist progressive BLT audit JSON atomically after each completed mode or diagnostic block.
     """
     payload["elapsed_seconds"] = time.time() - t0
-    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    save_json_atomic(out_path, payload)
+    from evaluation.train_hnet_engram import mirror_output_dir  # noqa: PLC0415
+
+    mirror_output_dir(out_path.parent)
 
 
 def _calibrate_blt_hnet_threshold(
@@ -583,11 +782,26 @@ def _init_audit_payload(
     out_path: Path,
 ) -> dict:
     """
-    Initialize or resume the progressive BLT audit payload dictionary.
+    Initialize or resume the progressive BLT audit payload dictionary with strict model/stamp checks.
     """
-    prior = json.loads(out_path.read_text(encoding="utf-8")) if (args.resume == "yes" and out_path.is_file()) else {}
+    runtime_env = collect_runtime_env_metadata()
+    stamp = {
+        "model_id": args.model_id,
+        "max_bytes": BLT_EVAL_MAX_BYTES,
+        "dataset_counts": data["counts"],
+        "transformers_git_sha": runtime_env["transformers_git_sha"],
+    }
+    prior = validate_or_init_resume_state(
+        out_path,
+        resume=(args.resume == "yes"),
+        expected_model_id=args.model_id,
+        expected_stamp=stamp,
+        empty_factory=dict,
+    )
     return {
         "model_id": args.model_id,
+        "resume_stamp": stamp,
+        "runtime_env": runtime_env,
         "max_bytes": BLT_EVAL_MAX_BYTES,
         "tau_zero_25": tau_25,
         "byte_ngram_orders": list(model.encoder_hash_byte_group_size),
@@ -655,7 +869,7 @@ def main() -> None:
     args = parse_args()
     t0 = time.time()
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model, tokenizer, patcher = load_blt_model(args.model_id, args.entropy_repo, dev)
+    model, tokenizer, patcher = load_blt_model(args.model_id, args.entropy_repo, dev, lut_device=args.lut_device)
     controller = BLTByteHashEngramController(
         model,
         byte_offset=int(getattr(tokenizer, "offsetting_special_char", 4)),
@@ -691,6 +905,11 @@ def main() -> None:
             len(controller.tables),
         )
         _save_audit_payload(out_path, payload, t0)
+
+    if args.output:
+        dst = Path(args.output)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        _save_audit_payload(dst, payload, t0)
 
     print(f"[blt] Wrote complete audit to {out_path} in {time.time() - t0:.1f}s", flush=True)
     del model

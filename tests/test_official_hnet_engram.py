@@ -484,3 +484,134 @@ def test_mechanistic_hnet_routing_metrics() -> None:
     zh_mask = np.array([[1, 0, 0, 1, 0, 0]], dtype=bool)
     zh_enr = compute_utf8_byte_enrichment([zh_bytes], [zh_mask], [np.ones_like(zh_mask)], byte_offset=4)
     assert zh_enr["utf8_lead"]["enrichment"] > zh_enr["utf8_continuation"]["enrichment"]
+
+
+class _SpyNgramEmbedding(nn.Module):
+    """
+    Spy wrapper around `nn.Embedding` counting exact physical token positions gathered per call.
+    """
+
+    def __init__(self, vocab: int, head_dim: int) -> None:
+        super().__init__()
+        self.inner = nn.Embedding(vocab, head_dim)
+        self.weight = self.inner.weight
+        self.physical_rows = 0
+
+    def forward(self, idx: torch.Tensor) -> torch.Tensor:
+        self.physical_rows += int(idx.shape[0]) if idx.ndim == 2 else int(idx.shape[0] * idx.shape[1])
+        return self.inner(idx)
+
+
+class _ToyNgramPLEEmbedding(nn.Module):
+    """
+    Minimal Qwen4-compatible `ple_embedding` exposing `ngram_embedding`, `context_len`, and `ngram_heads_*`.
+    """
+
+    def __init__(self, heads_per_ngram: int = 2, ngram_size: int = 3, head_dim: int = 4) -> None:
+        super().__init__()
+        self.ngram_size = ngram_size
+        self.heads_per_ngram = heads_per_ngram
+        self.context_len = ngram_size - 1
+        self.eos_token_id = 0
+        total_heads = (ngram_size - 1) * heads_per_ngram
+        self.register_buffer("layer_multipliers", torch.tensor([131, 257, 521], dtype=torch.long))
+        self.register_buffer("ngram_heads_vocab_sizes", torch.full((total_heads,), 29, dtype=torch.long))
+        self.register_buffer("ngram_heads_offsets", torch.arange(total_heads, dtype=torch.long) * 29)
+        self.ngram_embedding = _SpyNgramEmbedding(total_heads * 29, head_dim)
+
+    def _shift_right_ignore_eos(self, hist: torch.Tensor, shift: int) -> torch.Tensor:
+        if shift == 0:
+            return hist
+        pad = torch.full((hist.shape[0], shift), self.eos_token_id, dtype=hist.dtype, device=hist.device)
+        return torch.cat([pad, hist[:, :-shift]], dim=-1)
+
+    def forward(self, input_ids: torch.Tensor, cache=None, **kwargs) -> torch.Tensor:
+        del cache, kwargs
+        from evaluation.qwen4_router_ops import compute_qwen4_ngram_hash_ids  # noqa: PLC0415
+
+        return self.ngram_embedding(compute_qwen4_ngram_hash_ids(self, input_ids)).flatten(-2)
+
+
+def _make_toy_qwen4_with_spy_ple(vocab: int = 32, hidden_size: int = 16, hc_count: int = 4):
+    """
+    Construct a minimal Qwen4 wrapper exposing `model.language_model.layers[1].ple` with spy-counted LUT.
+    """
+    ple = _ToyPLE(vocab=vocab, hidden_size=hidden_size, ple_embed_dim=32, hc_count=hc_count)
+    ple.ple_embedding = _ToyNgramPLEEmbedding(heads_per_ngram=4, ngram_size=3, head_dim=4)
+    lm = nn.Module()
+    lm.layers = nn.ModuleList([nn.Module(), nn.Module()])
+    lm.layers[1].ple = ple
+    inner = nn.Module()
+    inner.language_model = lm
+    top = nn.Module()
+    top.model = inner
+    return top, ple
+
+
+def test_physical_sparse_gather_spy_and_qwen4_train_eval_parity() -> None:
+    """
+    Verify spy-counted physical gather rows equal logical active boundaries on Qwen4,
+    `< 1e-5` Pre-Gate & Post-Gate train/eval parity, and final-token exclusion in `build_uniform_matched_mask`.
+    """
+    from evaluation.qwen4_router_ops import ModeSpec, Qwen4ExtendedEngramController, build_uniform_matched_mask
+    from evaluation.train_hnet_engram import OfficialHNetQwenEngram
+
+    torch.manual_seed(17)
+    top, ple = _make_toy_qwen4_with_spy_ple(vocab=32, hidden_size=16, hc_count=4)
+    ctrl = Qwen4ExtendedEngramController(top)
+    hidden = torch.randn(2, 12, 64)
+    ids = torch.randint(1, 30, (2, 12))
+    vm = torch.ones((2, 12), dtype=torch.bool)
+    vm[1, 9:] = False
+
+    for pos in ("pre", "post"):
+        mod = OfficialHNetQwenEngram(hidden_size=16, ple_embed_dim=32, hc_count=4, dechunk_pos=pos, bits=4).eval()
+        ctrl.official_router = mod.routing_module
+        ctrl.spec = ModeSpec(f"brm_{pos}", "hnet_official", "ema", 4, 0.0, 0.25, pos)
+        ctrl.reset_stats()
+        ple.ple_embedding.ngram_embedding.physical_rows = 0
+        with torch.no_grad():
+            out_ctrl = ctrl.ple(hidden, ids, None, conv_mask=vm)
+            spy_count = ple.ple_embedding.ngram_embedding.physical_rows
+            full_embs = ple.ple_embedding(ids)
+            out_train, _ = mod.forward_from_full_embs(ple, hidden, full_embs, vm, conv_mask=vm)
+        assert spy_count == ctrl.physical_lookup_hits == ctrl.lookup_hits
+        assert torch.max(torch.abs(out_ctrl[vm] - out_train[vm])).item() < 1e-5
+
+    um = build_uniform_matched_mask(vm, [3, 3])
+    assert int(um[0].sum().item()) == 3 and not bool(um[0, 11].item())
+    assert int(um[1].sum().item()) == 3 and not bool(um[1, 8].item()) and not bool(um[1, 9:].any().item())
+
+
+def test_per_stream_dual_controller_and_anchored_patience() -> None:
+    """
+    Verify per-stream dual rate updates, per-stream feasible selection, and anchored early-stopping patience.
+    """
+    from evaluation.train_hnet_engram import _record_val_check
+    from memory.official_hnet import (
+        ConvergenceWSDScheduler,
+        PerStreamDualRateController,
+        select_rate_feasible_checkpoint,
+    )
+
+    p = nn.Parameter(torch.ones(2))
+    opt = torch.optim.AdamW([{"params": [p], "lr": 1e-3}])
+    sched = ConvergenceWSDScheduler(opt, max_steps=100, warmup_steps=5, decay_steps=10)
+    dual = PerStreamDualRateController(["en", "zh"], target_rate=0.25, init_alpha=0.2, total_steps=100, warmup_steps=5, deadband=0.003, max_alpha=50.0)
+    a1 = dual.update(10, {"en": 0.40, "zh": 0.251})
+    assert a1["en"] > 0.2 and a1["zh"] == 0.2
+
+    recs = [
+        {"step": 1, "val_loss": 0.10, "val_rate": 0.252, "stream_val_rates": {"en": 0.21, "zh": 0.29}},
+        {"step": 2, "val_loss": 0.12, "val_rate": 0.258, "stream_val_rates": {"en": 0.256, "zh": 0.260}},
+        {"step": 3, "val_loss": 0.12005, "val_rate": 0.251, "stream_val_rates": {"en": 0.251, "zh": 0.251}},
+    ]
+    assert select_rate_feasible_checkpoint(recs, target_rate=0.25, tol=0.01, per_stream_tol=0.015)["step"] == 3
+
+    best_loss, stale, val_recs = float("inf"), 0, []
+    best_loss, stale = _record_val_check(val_recs, 10, 0.50, 0.25, 0.2, {}, 0.25, best_loss, stale)
+    assert best_loss == 0.50 and stale == 0
+    best_loss, stale = _record_val_check(val_recs, 20, 0.5005, 0.25, 0.2, {}, 0.25, best_loss, stale)
+    assert best_loss == 0.50 and stale == 1
+    best_loss, stale = _record_val_check(val_recs, 30, 0.5005, 0.25, 0.2, {}, 0.25, best_loss, stale)
+    assert best_loss == 0.50 and stale == 2
