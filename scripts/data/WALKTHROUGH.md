@@ -1,7 +1,7 @@
 # data: walkthroughs
 
 ## data-stream-and-diagnostics-trace: Byte-matched FineWeb-Edu stream, unified eval splits, and diagnostic splits on L4 GPU
-- commit: 4ca5f08
+- commit: 2e7da37
 - source: Local `.cache/data/` (`fineweb_edu_stream.jsonl` 6,163 docs / 30.0 MB, official `flores200_dataset.tar.gz` 281 URL clusters) and Colab L4 runs of `prepare_streams.sh`
 - code: src/data/prepare_streams.py, src/data/eval_splits.py, scripts/data/prepare_streams.sh, notebooks/01_setup_and_data.ipynb
 

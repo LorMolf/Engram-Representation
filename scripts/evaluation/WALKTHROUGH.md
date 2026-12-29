@@ -25,7 +25,7 @@ Every measurement below is copied from the live Blackwell run (`GPU_LAYERS=40 CP
 - `plot_qwen4_engram.py` / `plot_qwen4_engram.sh` rendered all four verified figures (`qwen4_engram_gate_anatomy.png`, `qwen4_engram_depth_ablation.png`, `qwen4_engram_causal_quality.png`, `qwen4_engram_perturbation_and_shift.png`); `notebooks/06_qwen4_engram_audit.ipynb` reproduces the full workflow.
 
 ## blt-1b-engram-audit: Live L4 trace of official Meta `facebook/blt-1b` 6-order byte hash n-gram Engram audit and unified 3-model adapters
-- commit: 4ca5f08
+- commit: 2e7da37
 - source: Colab NVIDIA L4 (`23 GB` VRAM, BF16) unified full-split run (`results/blt_1b_engram_audit.json`) and `pytest -v tests/test_engram_cluster_adapters.py`
 - code: src/evaluation/engram_adapters.py, tests/test_engram_cluster_adapters.py
 
