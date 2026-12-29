@@ -1,0 +1,28 @@
+# Meta BLT-1B / BLT-7B runtime image layered on engram-qwen4:cu130 (zero PyTorch/CUDA layer duplication).
+FROM engram-qwen4:cu130
+
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cu130
+
+RUN uv pip install --system --no-cache \
+        -c /etc/engram-torch-pin.txt \
+        --extra-index-url "${TORCH_INDEX}" \
+        --index-strategy unsafe-best-match \
+        "xformers>=0.0.35" \
+        "mslk" \
+        "tiktoken>=0.8.0" \
+        "blobfile" \
+        "typer>=0.15.0" \
+        "msgspec" \
+        "pydantic>=2.10.0" \
+        "s3fs>=2024.6.1" \
+        "omegaconf" \
+        "sentencepiece" \
+        "jsonlines" \
+        "orjson" \
+        "wandb" \
+        "rich"
+
+RUN python3 -c "\
+import torch, xformers, xformers.ops, mslk, tiktoken, blobfile, omegaconf, sentencepiece, orjson; \
+assert '+cu130' in torch.__version__, torch.__version__; \
+print('engram-blt OK:', torch.__version__, xformers.__version__)"
