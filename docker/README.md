@@ -19,7 +19,7 @@ bash docker/build.sh
 NO_GPU=1 bash docker/container_run.sh pytest -v
 NO_GPU=1 bash docker/container_run.sh bash scripts/data/prepare_streams.sh
 
-# GPU runs (selects engram-blt:cu130 when UV_ENV=blt, else engram-qwen4:cu130)
+# GPU runs (enforces hard --memory/--memory-swap caps: 48g BLT, 76g Qwen4; override via RUN_MEM=...)
 UV_ENV=blt MODEL_ID=facebook/blt-1b bash docker/container_run.sh bash scripts/evaluation/train_hnet_blt.sh
 UV_ENV=qwen4 bash docker/container_run.sh bash scripts/evaluation/train_hnet_engram.sh
 ```

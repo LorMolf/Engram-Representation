@@ -27,6 +27,17 @@ if [[ -z "${IMAGE:-}" ]]; then
   fi
 fi
 
+if [[ -z "${RUN_MEM:-}" ]]; then
+  if [[ "${NO_GPU:-0}" == "1" ]]; then
+    RUN_MEM="24g"
+  elif [[ "$UV_ENV" == "blt" ]]; then
+    RUN_MEM="48g"
+  else
+    RUN_MEM="76g"
+  fi
+fi
+RUN_MEM_SWAP="${RUN_MEM_SWAP:-$RUN_MEM}"
+
 HF_HOME="${HF_HOME:-/mnt/nvme/hf_home}"
 if [[ ! -d "$HF_HOME" ]]; then
   HF_HOME="$ROOT/.cache/huggingface"
@@ -83,8 +94,11 @@ if [[ "$RP_HF" != "$RP_ROOT" && "$RP_HF" != "$RP_ROOT/"* ]]; then
   MOUNT_ARGS+=(-v "$RP_HF:$RP_HF")
 fi
 
+echo "[docker-run] image=${IMAGE} mem=${RUN_MEM} swap=${RUN_MEM_SWAP} shm=${RUN_SHM:-16g} gpu=${NO_GPU:-0}" >&2
 exec docker run --rm --init \
   --name "engram-${UV_ENV}-$$" \
+  --memory="${RUN_MEM}" \
+  --memory-swap="${RUN_MEM_SWAP}" \
   --shm-size="${RUN_SHM:-16g}" \
   "${GPU_ARGS[@]}" \
   "${ENV_ARGS[@]}" \
