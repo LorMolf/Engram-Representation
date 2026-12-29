@@ -69,8 +69,15 @@ from evaluation.acl_bootstrap_stats import (
     validate_or_init_resume_state,
 )
 from evaluation.acl_qwen4_scorers import truncate_utf8_char_boundary
-from evaluation.audit_blt_engram import _encode_byte_batch, blt_compute_device, load_blt_model, patch_lengths_to_start_mask
-from evaluation.engram_adapters import SPACEBYTE_DELIMS, spacebyte_unshifted_utf8_boundary_mask, spacebyte_utf8_boundary_mask
+from evaluation.engram_adapters import (
+    SPACEBYTE_DELIMS,
+    _encode_byte_batch,
+    blt_compute_device,
+    load_blt_model,
+    patch_lengths_to_start_mask,
+    spacebyte_unshifted_utf8_boundary_mask,
+    spacebyte_utf8_boundary_mask,
+)
 from evaluation.form_meaning_metrics import paired_cluster_test_auroc
 from evaluation.qwen4_router_ops import forward_fill_chunk, quantize_engram_rows
 from evaluation.train_hnet_blt import OfficialHNetBLTEngram, _BLTComputeHashHook, _align_valid_mask

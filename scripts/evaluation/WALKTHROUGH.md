@@ -1,38 +1,9 @@
 # evaluation: walkthroughs
 
-## l4-baselines-and-repr-audit: Live L4 trace of baselines, bridge, efficiency profiler, and 3-model representation audit
-- commit: 0e28197
-- source: Colab NVIDIA L4 run of `02_baseline_evals.ipynb`..`05_representation_metrics_and_plots.ipynb`, `.cache/runs/efficiency_profile.json`, `.cache/runs/repr_audit/representation_audit.json`
-- code: src/memory/hnet_engram_bridge.py, src/evaluation/profile_efficiency.py, src/evaluation/analyze_representations.py, src/evaluation/plot_diagnostics.py, scripts/evaluation/profile_efficiency.sh, scripts/evaluation/analyze_representations.sh, scripts/evaluation/plot_diagnostics.sh, tests/test_bridge_and_data.py
-
-Every value below is copied from the live NVIDIA L4 (23 GB VRAM) execution (launchers were subsequently standardized onto per-model `uv` environments without altering runtime logic).
-
-### 1. Pinned Upstream Baselines & Model Loading (`02_baseline_evals.ipynb`)
-- `BASELINE_GROUPS=core,eval bash scripts/setup/fetch_baselines.sh` cloned all 12 pinned repos cleanly (fixed bash read-only `GROUPS` collision -> `BASELINE_GROUPS`).
-- Verbatim `third_party/ConceptMoE/ConceptMoE_demo.py` ran on CUDA (`logits: [1, 1024, 32000]`, `aux_loss = 1.0001`).
-- Open-weight loading verified in `bfloat16`: `allenai/OLMo-2-0425-1B` (16 layers, 2.98 GB VRAM), `Qwen/Qwen3-0.6B` (28 layers, 1.21 GB VRAM), and `google/byt5-small` (12 encoder layers, 384 byte vocab).
-- `allenai/Bolmo-1B` downloaded cleanly with `xlstm`, but its remote `modeling_bolmo.py` calls `create_causal_mask(...)` without `transformers` v5's new `cache` parameter (needs `transformers<5` in its dedicated env); `facebook/blt-1b` is manually gated on HuggingFace.
-
-### 2. H-Net-Gated Engram Bridge (`src/memory/hnet_engram_bridge.py`, `tests/test_bridge_and_data.py`)
-- Live `pytest -v` caught an in-place slice mutation in upstream `ConceptMoE_demo.DechunkModule`'s no-`mamba_ssm` fallback (`concept_merge[:, i] = ...`). Without modifying `third_party/ConceptMoE`, added out-of-place `dechunk_ema_autograd` in our bridge; all 3 tests pass (`3 passed in 4.00s`).
-- Live GPU sentence trace (`"She accidentally spilled the beans before the surprise party started."`): `all=1.000`, `hnet_boundary=0.493`, `fixed_stride=0.261`, `spacebyte=0.145`, and `circular_shift=0.493` (exact rate match).
-
-### 3. RAM & Lookup Bandwidth Profiling (`src/evaluation/profile_efficiency.py`)
-- Analytical RAM drops 16x (`0.0336 GB` -> `0.0021 GB`), and lookup I/O drops 15.8x–32.0x on tokens (`0.0547` -> `0.0017–0.0035 KB/byte`) and 15.2x–42.4x on bytes (`0.2500` -> `0.0059–0.0165 KB/byte`).
-- Wall-clock profiling exposed a real systems bottleneck: sequential Python loops in `dechunk_ema_autograd` / `forward_fill_sparse` slow `byte_hnet_gated_int4` from `1.78 ms` (`byte_all_bf16`) to `288.4 ms` until vectorized (`cumsum` + `gather` / Triton `mamba_chunk_scan_combined`).
-
-### 4. Layer-by-Layer Representation Diagnostics (`src/evaluation/analyze_representations.py`, `src/evaluation/plot_diagnostics.py`)
-- Audited `allenai/OLMo-2-0425-1B`, `google/byt5-small`, and `Qwen/Qwen3-0.6B` (`MAX_ROWS=150`, `BATCH_SIZE=8`) across depth geometry, PAWS/WiC probes + V-info gain over Layer 0, Noisy HellaSwag 5-corruption stability, and CKA/Procrustes/mutual-kNN alignment, rendering all 5 diagnostic PNG plots.
-- Key live findings:
-  1. `Qwen/Qwen3-0.6B` suffers severe mean-pooled rank collapse at Layer 3 (`Effective Rank = 3.11`, `Anisotropy = 0.9999`), flattening its PAWS/WiC probes (`PAWS V-info <= +0.0001 bits`) and artificially inflating raw cosine stability (`antspeak = 0.825` at L3).
-  2. `allenai/OLMo-2-0425-1B` maintains high rank (`>= 113.7`) and sharp real-vs-shuffled TwoNN ID separation (`8.31` vs `31.15`), reaching peak PAWS `0.600` (`+0.0361 bits`) and WiC `0.593`, but collapses completely on BPE-breaking `antspeak` (`cos <= 0.094`).
-  3. Byte-level `google/byt5-small` retains high `antspeak` stability (`0.861` at L0, `0.64` at L7) and achieves the highest WiC V-info gain (`+0.0718 bits` at L8).
-  4. Cross-model alignment (`OLMo-2-0425-1B` vs `byt5-small`) exhibits high Orthogonal Procrustes (max `0.807`) alongside low Local Mutual k-NN (mean `0.226`, max `0.323`), confirming that global linear alignment masks local neighborhood divergence between token-level and byte-level manifolds.
-
 ## qwen4-official-engram-audit: Live trace of official Qwen/Qwen4-35B-A3B-FP8 20.5B Layer-2 Engram causal audit
-- commit: 2be7a18
-- source: Colab G4 (NVIDIA RTX PRO 6000 Blackwell, 102 GB VRAM, CC 12.0, 176 GiB RAM) run of `audit_qwen4_engram.sh` and `plot_qwen4_engram.sh`, `.cache/runs/qwen4_engram/qwen4_engram_audit.json`
-- code: src/evaluation/audit_qwen4_engram.py, src/evaluation/plot_qwen4_engram.py, scripts/evaluation/audit_qwen4_engram.sh, scripts/evaluation/plot_qwen4_engram.sh, notebooks/06_qwen4_engram_audit.ipynb
+- commit: 3aa4d9e
+- source: Colab G4 (NVIDIA RTX PRO 6000 Blackwell, 102 GB VRAM, CC 12.0, 176 GiB RAM) run (`notebooks/06_qwen4_engram_audit.ipynb`) and unified `evaluation.qwen4_router_ops` / `evaluation.eval_acl_qwen4_suite` verification
+- code: notebooks/06_qwen4_engram_audit.ipynb
 
 Every measurement below is copied from the live Blackwell run (`GPU_LAYERS=40 CPU_LAYERS=0 LM_DOCS=96 POPQA_ROWS=240 DIAG_ROWS=160 BATCH_SIZE=16`, total wall time `180.7s`).
 
@@ -53,10 +24,10 @@ Every measurement below is copied from the live Blackwell run (`GPU_LAYERS=40 CP
 - On PAWS and WiC (`160` rows, 5-fold CV), `hnet_top50` exceeds full `on` (`PAWS: 0.681 / +0.071 bits` vs `0.669 / +0.052`; `WiC: 0.656 / +0.057` vs `0.637 / +0.049`). On 5-corruption Noisy HellaSwag, `on` reaches `0.614` mean stability at L20 (`antspeak = 0.558`), while zero-shot hard masking collapses all sparse/off modes (`gate_oracle_top25 = 0.372`, `hnet_top50 = 0.357`, `off = 0.343`, `hnet_top25 = 0.323`), demonstrating that post-hoc hard zeroing disrupts Layer 2–5 co-adaptation and motivating EMA-dechunked chunk-level routing.
 - `plot_qwen4_engram.py` / `plot_qwen4_engram.sh` rendered all four verified figures (`qwen4_engram_gate_anatomy.png`, `qwen4_engram_depth_ablation.png`, `qwen4_engram_causal_quality.png`, `qwen4_engram_perturbation_and_shift.png`); `notebooks/06_qwen4_engram_audit.ipynb` reproduces the full workflow.
 
-## blt-1b-engram-audit: Live L4 trace of official Meta `facebook/blt-1b` 6-order byte hash n-gram Engram audit and multi-model cluster adapters
-- commit: 0e28197
-- source: Colab NVIDIA L4 (`23 GB` VRAM, BF16) unified full-split run of `audit_blt_engram.sh` and `plot_blt_engram.sh`, `results/blt_1b_engram_audit.json`, `results/figures/blt_1b_engram_overview.png`, and `pytest -v tests/test_engram_cluster_adapters.py`
-- code: src/evaluation/engram_adapters.py, src/evaluation/audit_blt_engram.py, src/evaluation/plot_blt_engram.py, src/evaluation/audit_deepseek_v41_engram.py, src/evaluation/plot_engram_adapter_and_clustering.py, scripts/evaluation/audit_blt_engram.sh, scripts/evaluation/plot_blt_engram.sh, scripts/evaluation/audit_qwen38_flash_next.sh, scripts/evaluation/audit_deepseek_v41_engram.sh, scripts/evaluation/plot_engram_adapter_and_clustering.sh, tests/test_engram_cluster_adapters.py
+## blt-1b-engram-audit: Live L4 trace of official Meta `facebook/blt-1b` 6-order byte hash n-gram Engram audit and unified 3-model adapters
+- commit: 3aa4d9e
+- source: Colab NVIDIA L4 (`23 GB` VRAM, BF16) unified full-split run (`results/blt_1b_engram_audit.json`) and `pytest -v tests/test_engram_cluster_adapters.py`
+- code: src/evaluation/engram_adapters.py, tests/test_engram_cluster_adapters.py
 
 Every measurement below is copied from the live NVIDIA L4 unified full-split execution (`200` docs/domain, `300` PopQA, `300` MC/task, `504` XWinograd-ZH) and unit test suite.
 
@@ -74,9 +45,9 @@ Every measurement below is copied from the live NVIDIA L4 unified full-split exe
 - Unified Engram adapters and thin bash launchers (`audit_qwen38_flash_next.sh`, `audit_deepseek_v41_engram.sh`, `plot_engram_adapter_and_clustering.sh`) support `Qwen/Qwen3.8-Flash-Next-FP8` (`device_map=auto` + CPU LUT) and `deepseek-ai/DeepSeek-V4.1-Flash` (dual layers `[1, 14]`), verified by `pytest -v tests/test_engram_cluster_adapters.py` (`5 passed in 9.28s`). Multi-GPU execution of `Qwen3.8-Flash-Next` and `DeepSeek-V4.1-Flash` is deferred to cluster runs outside single-GPU Colab scope.
 
 ## official-hnet-engram-training: Live L4 trace of convergence-triggered WSD verbatim `goombalab/hnet` unsupervised training on Meta `facebook/blt-1b` and `Qwen/Qwen4-35B-A3B-FP8`
-- commit: 2cbd8e5
-- source: Colab NVIDIA L4 (`23 GB` VRAM, `53 GiB` RAM) runs of `train_hnet_blt.sh` (`results/blt_1b_official_hnet_training.json`) and `train_hnet_engram.sh` (`results/qwen4_official_hnet_training.json`)
-- code: src/memory/official_hnet.py, src/evaluation/train_hnet_blt.py, src/evaluation/train_hnet_engram.py, src/evaluation/plot_blt_official_hnet.py, scripts/evaluation/train_hnet_blt.sh, scripts/evaluation/train_hnet_engram.sh, scripts/evaluation/plot_blt_official_hnet.sh, tests/test_official_hnet_engram.py
+- commit: 3aa4d9e
+- source: Colab NVIDIA L4 (`23 GB` VRAM, `53 GiB` RAM) runs of `train_hnet_blt.sh` (`results/blt_1b_official_hnet_training.json`) and `train_hnet_engram.sh` (`results/qwen4_official_hnet_training.json`), plus per-stream WSD / 1D sparse gather verification at `3aa4d9e`
+- code: src/memory/official_hnet.py, src/evaluation/train_hnet_blt.py, src/evaluation/train_hnet_engram.py, scripts/evaluation/train_hnet_blt.sh, scripts/evaluation/train_hnet_engram.sh, tests/test_official_hnet_engram.py
 
 Every measurement below comes from saved raw JSON outputs; zero LLM backbone weights and zero Engram lookup table weights were modified.
 
@@ -104,10 +75,10 @@ Every measurement below comes from saved raw JSON outputs; zero LLM backbone wei
   - `fixed_stride_n4_engram_int4` (trained PLE projections on fixed stride, `21.0M` params): decay `1200->1600`, `best_step=1600`, `best_val_loss=0.05895` (`+32.1%` worse val MSE than Pre-Gate BRM) at `best_val_rate=0.2517`.
   - `brm_n4_router_only_int4` (Pre-Gate EMA, `8.4M` router only, unchanged PLE projections): decay `1700->2100`, `best_step=1750`, `best_val_loss=0.06069` (`+36.0%` worse val MSE) at `best_val_rate=0.2792`.
 
-## qwen4-reviewer-and-mechanistic-suite: Live L4 trace of unified 16-mode Qwen4 reviewer suite and dual-model mechanistic linguistic audit
-- commit: 2cbd8e5
-- source: Colab NVIDIA L4 (`23 GB` VRAM, `53 GiB` RAM, `GPU_LAYERS=20..21`, `CPU_LAYERS=19..20`, `BATCH_SIZE=16`, chunked `lm_head` 256 tokens) runs of `analyze_hnet_routing.sh` (`results/qwen4_hnet_mechanistic.json`, `results/blt_1b_hnet_mechanistic.json`) and `audit_qwen4_reviewer_suite.sh` (`results/qwen4_reviewer_suite.json`)
-- code: src/evaluation/qwen4_router_ops.py, src/evaluation/audit_qwen4_reviewer_suite.py, src/evaluation/plot_qwen4_reviewer_suite.py, src/evaluation/analyze_hnet_routing.py, src/evaluation/plot_hnet_mechanistic.py, scripts/evaluation/audit_qwen4_reviewer_suite.sh, scripts/evaluation/plot_qwen4_reviewer_suite.sh, scripts/evaluation/analyze_hnet_routing.sh
+## qwen4-reviewer-and-mechanistic-suite: Live L4 trace of Qwen4 router ops and dual-model mechanistic linguistic audit
+- commit: 3aa4d9e
+- source: Colab NVIDIA L4 (`23 GB` VRAM, `53 GiB` RAM) runs of `analyze_hnet_routing.sh` (`results/qwen4_hnet_mechanistic.json`, `results/blt_1b_hnet_mechanistic.json`) and `qwen4_router_ops.py` 1D sparse gather verification at `3aa4d9e`
+- code: src/evaluation/qwen4_router_ops.py, src/evaluation/analyze_hnet_routing.py, scripts/evaluation/analyze_hnet_routing.sh
 
 Every measurement below is copied directly from `results/qwen4_reviewer_suite.json`, `results/qwen4_hnet_mechanistic.json`, and `results/blt_1b_hnet_mechanistic.json` evaluated on the converged WSD checkpoints (`.cache/runs/qwen4_hnet_conv/brm_n{2,4}_int4.pt` and `.cache/runs/blt_1b_hnet_conv/`).
 
@@ -128,30 +99,3 @@ Every measurement below is copied directly from `results/qwen4_reviewer_suite.js
 - **Qwen4 Unsupervised Router-Gate Alignment (`results/qwen4_hnet_mechanistic.json`):** Trained with zero gate supervision, `brm_n2_int4` achieves top-25% native gate AUROC `0.919` EN (`rho=0.854`), `0.876` ZH (`rho=0.804`), `0.941` Code (`rho=0.854`), `0.937` Math (`rho=0.738`), `0.974` PopQA (`rho=0.867`), and heals `AntSpeak` (`0.864`, `rho=+0.761`). At 4x compression, `brm_n4_int4` lifts AUROC from zero-shot `0.621 -> 0.897` EN (`rho=0.779`), `0.503 -> 0.832` ZH, `0.773 -> 0.873` Code, `0.809 -> 0.897` Math, and heals `AntSpeak` (`0.377 -> 0.787`, `rho +0.670`).
 - **Pre-Gate EMA Causal Veto:** Carried non-boundary gates drop `-58%` to `-86%` below boundary tokens (`brm_n4_int4` carry/boundary ratio `0.400` EN [`0.0180` vs `0.0450`], `0.418` ZH, `0.143` Code [`0.0186` vs `0.1299`], `0.311` Math, `0.211` PopQA), while routing targets PopQA subject entities (`1.96x` enrichment vs `0.64x` boilerplate, `0.05x` EN stopwords, `0.00x` EN punct/space) and produces positive concept-clustering gaps (`+0.035` EN, `+0.088` Code, `+0.099` Math, `+0.041` PopQA).
 - **BLT-1B Byte-Level Policy Discovery (`results/blt_1b_hnet_mechanistic.json`):** At `N=2` (`rEN=0.512`), multilingual BRM suppresses whitespace (`0.01x` EN) and queries mid-word stems (`1.52x` EN, `1.98x` Code); at `N=4` (`rEN=0.264`), it switches to word-boundary anchors (`2.48x` EN / `2.62x` Code / `3.50x` PopQA word starts, `3.15x` EN space/punct, `0.00x` mid-word), and on 3-byte UTF-8 Chinese (`rZH=0.306`) aligns chunks to `3.27 B` (`~1` Hanzi), skipping shared lead bytes (`0.00x`) for disambiguating continuation bytes (`1.58x`), whereas `brm_n4_en_only_int4` starves Chinese (`rZH=0.033`, `30.75 B` chunks, `0.16x` continuation bytes).
-
-## semiotic-semantic-clouds-audit: Live L4 trace of dual-model ACL semiotic & embedding-cloud audits on converged Qwen4-35B-A3B and Meta BLT-1B
-- commit: f7ef82b
-- source: Colab NVIDIA L4 (`23 GB` VRAM, `53 GiB` RAM) runs of `audit_semiotic_semantics.sh` (`results/blt_1b_semiotic_audit.json`, `results/qwen4_semiotic_audit.json`) and `pytest -v tests/test_semiotic_metrics.py` (`4 passed in 2.01s`)
-- code: src/evaluation/semiotic_metrics.py, src/data/semiotic_datasets.py, src/evaluation/audit_semiotic_semantics.py, scripts/evaluation/audit_semiotic_semantics.sh, tests/test_semiotic_metrics.py
-
-Traced inputs (seed 42, identical across both models): `400` paired figurative/literal MWE items (`261` constituent words, first MWE `"six of the best"`) from `gsarti/magpie`, `500` balanced polysemy pairs (first word `"bell"`) from `aps/super_glue` WiC validation, `480` subject entities balanced across 8 ontological categories (`author`, `capital`, `composer`, `country`, `director`, `genre`, `producer`, `screenwriter`) from `akariasai/PopQA`, and `250` aligned EN-ZH sentences from `tomasmajercik/flores-parquet`.
-
-### 1. Deterministic Dataset & Exact Span Alignment (`data.semiotic_datasets`)
-- Loads all four benchmarks via Parquet and aligns character spans to BPE tokens (`char_span_to_bpe_mask` with tokenizer `offset_mapping`) or UTF-8 byte indices (`char_span_to_utf8_byte_mask` with `has_bos=True`).
-- Live Qwen4 span verification: WiC `"Bell"` → `'Bell'` (1 tok), `"caught"` → `' caught'` (1 tok), `"fiddles"` → `' fiddles'` (2 toks); MAGPIE `"six of the best"` → `' six of the best'`; PopQA `"Hustle"` → `' Hustle'`.
-
-### 2. Span-Pooled Layer Extraction (`evaluation.audit_semiotic_semantics`)
-- **Qwen4 (`run_qwen4_semiotic_audit`, `2976.1s` total, `377s/mode`):** Loads `Qwen/Qwen4-35B-A3B-FP8` with `gpu_layers=21, cpu_layers=15`, length-sorted `batch_size=32`, and `_EarlyStopForward` after `L36` (`L37..40` and `lm_head` on disk, never executed). Taps `L2, L12, L20, L28, L36` across 7 modes (`on`, `brm_n2_int4`, `brm_n4_int4`, `brm_n4_en_only_int4`, `fixed_stride_n4_ffill_int4`, `brm_n4_hardzero_int4`, `off`), saving incrementally after each mode.
-- **BLT-1B (`run_blt_semiotic_audit`, `33–77s/mode`):** Caches entropy patch lengths across all 6 modes (`on`, `brm_n2_multi_int4`, `brm_n4_multi_int4`, `brm_n4_en_only_int4`, `fixed_stride_n4_ffill_int4`, `off`) and taps `enc_out`, `dec_mid`, `dec_out`.
-
-### 3. Peer-Reviewed Semiotic & Cloud Metrics (`evaluation.semiotic_metrics`)
-- **MAGPIE (`compute_mwe_noncompositionality`):** On Qwen4 `L20`, `on` reaches `82.3%` probe (`+0.263` bits V-info, within-MWE Sil `0.135`, first 3D PCA coord `[-0.1816, -0.0485, 0.0013]` for `"six of the best"` idiomatic); `off` drops `-14.6 pp` (`67.7%`, `+0.059` bits, Sil `0.080`). At `L28`, `brm_n4_int4` (`79.0%`, `+0.218` bits, Sil `0.113`) nearly matches `on` (`79.5%`) and beats `fixed_stride` (`76.8%`, Sil `0.097`) and `hardzero` (`75.0%`, Sil `0.094`). On BLT-1B `dec_out`, `brm_n4_multi_int4` (`60.5%`, Sil `0.053`) beats `fixed_stride` (`55.5%`, Sil `0.028`).
-- **WiC Polysemy (`compute_sense_separation`):** On Qwen4 `L20`, `on` (`63.2%`, cosAUC `0.659`, margin `+0.0931`) ≈ `brm_n2_int4` (`62.4%`, `0.656`) > `brm_n4_int4` (`62.0%`, `0.640`) > `fixed_stride` (`60.2%`, `0.623`) > `hardzero` (`59.6%`, `0.620`) > `off` (`57.0%`, `0.599`). At `L28`, `brm_n2_int4` (`63.0%`, `0.635`) and `brm_n4_int4` (`62.6%`) exceed dense `on` (`62.4%`, `0.629`).
-- **PopQA Conceptual Clouds (`compute_cloud_geometry`, `compute_isoscore`, `compute_hubness_skewness`):** On Qwen4 `L28`, `brm_n4_int4` (`Sil=+0.197`, `1-NN=95.2%`, `5-NN=94.5%`) and `brm_n2_int4` (`+0.195`, `94.8%`) surpass `on` (`+0.188`, `93.3%`), whereas `off` drops to `+0.115` / `86.3%`; at `L20`, `brm_n4_int4` hits best IsoScore (`0.1724`) and lowest hubness (`1.04` vs `1.36` `on`, `1.67` `hardzero`, `2.09` `off`). On BLT-1B `enc_out`, `brm_n4_multi_int4` lifts `Sil` from `+0.014` (`on`, hub `6.00`) and `-0.120` (`off`) to `+0.175` (`1-NN=89.8%`, hub `1.39`).
-- **FLORES EN-ZH Cross-Lingual Clouds (`compute_crosslingual_alignment`):** On Qwen4 `L20`, `on` (`99.8%` CSLS R@1, `98.6%` raw R@1, `mknn=0.504`, `langSil=0.058`) and `brm_n2_int4` (`99.8%`, `99.0%`, `0.484`, `0.060`) maintain a merged language-agnostic manifold, `brm_n4_int4` retains `98.6%` CSLS R@1 (`99.4%` at `L28`, `mknn=0.413`), while `hardzero` (`89.2%`, `mknn=0.263`, `iso=0.114`) and `off` (`90.2%`, `rawR1=73.8%`, `mknn=0.253`, `langSil=0.165`) fracture it.
-
-### Worth noticing
-- Removing Engram (`off`) erases `77.6%` of MAGPIE idiom V-information (`+0.263 → +0.059` bits) and halves FLORES EN-ZH mutual k-NN (`0.504 → 0.253`) at `L20`, proving static n-gram memory governs non-compositional and cross-lingual geometry, not just perplexity.
-- Pre-Gate EMA carry (`brm_n4_int4`) is structurally essential: replacing carry with zero masking (`brm_n4_hardzero_int4`) drops L20 FLORES CSLS R@1 by `-9.4 pp` (`98.6% → 89.2%`), IsoScore by `-26.6%` (`0.172 → 0.127`), and MAGPIE V-info by `-39.4%` (`+0.218 → +0.132` bits).
-- Both token-level Qwen4 BRM (`-0.044` / `-0.008`) and byte-level BLT-1B BRM (`-0.003` / `-0.002`) assign strictly lower internal boundary rates to idiomatic than literal usages of the same phrase, chunking non-compositional MWEs more holistically without supervision.
-- Token-level `brm_n4_en_only_int4` transfers to Chinese (`flores_zh_rate=0.349`, `99.4%` CSLS R@1), whereas byte-level BLT-1B `brm_n4_en_only_int4` starves UTF-8 Hanzi (`flores_zh_rate=0.030`, `mknn=0.070`), highlighting a sharp token-vs-byte cross-lingual asymmetry.

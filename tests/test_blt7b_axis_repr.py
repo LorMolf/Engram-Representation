@@ -33,18 +33,15 @@ from evaluation.acl_blt_scorers import (
     score_blt_single_letter_mc,
 )
 from evaluation.analyze_hnet_routing import resolve_hnet_routing_paths
-from evaluation.audit_blt_engram import (
+from evaluation.engram_adapters import (
+    BLTByteHashEngramController,
     CPUHashEmbedding,
     _estimate_safetensors_weight_bytes,
     _load_blt_safetensors_weights,
+    _precompute_blt_freqs_cis,
     _resolve_blt_lut_device,
     _wrap_blt_cpu_hash_embeddings,
     blt_compute_device,
-)
-from evaluation.audit_semiotic_semantics import _load_or_init_semiotic_payload, resolve_semiotic_paths
-from evaluation.engram_adapters import (
-    BLTByteHashEngramController,
-    _precompute_blt_freqs_cis,
     ensure_blt_rope_capacity,
     input_device,
     spacebyte_utf8_boundary_mask,
@@ -672,7 +669,7 @@ def test_all_evaluation_shell_launchers_parse_against_python_cli(tmp_path: Path)
         ).strip()
         argv = json.loads(raw)
         assert "shared axis" in argv
-    assert checked >= 14
+    assert checked >= 8
 
 
 def _clone_blt_with_cpu_hash_embeddings(model: _MockBLTModel) -> _MockBLTModel:
@@ -842,30 +839,15 @@ def test_train_hnet_blt_grad_checkpoint_exact_router_gradient_parity() -> None:
     assert [layer.forward for layer in model.global_transformer.layers] == orig_fwds
 
 
-def test_semiotic_and_hnet_routing_slug_paths_and_resume_guard(tmp_path: Path) -> None:
+def test_hnet_routing_slug_paths() -> None:
     """
-    Verify model-slug path resolution for `audit_semiotic_semantics` & `analyze_hnet_routing` and cross-model resume rejection.
+    Verify model-slug path resolution for `analyze_hnet_routing` across all 3 study models.
     """
-    ck_1b, out_1b = resolve_semiotic_paths("facebook/blt-1b", "auto", "auto")
-    ck_7b, out_7b = resolve_semiotic_paths("facebook/blt-7b", "auto", "auto")
-    assert ck_1b == Path(".cache/runs/blt_1b_hnet_conv") and out_1b == Path("results/blt_1b_semiotic_audit.json")
-    assert ck_7b == Path(".cache/runs/blt_7b_hnet_conv") and out_7b == Path("results/blt_7b_semiotic_audit.json")
-
     r_ck_1b, r_out_1b = resolve_hnet_routing_paths("facebook/blt-1b", "auto", "auto")
     r_ck_7b, r_out_7b = resolve_hnet_routing_paths("facebook/blt-7b", "auto", "auto")
     r_ck_q4, _ = resolve_hnet_routing_paths("Qwen/Qwen4-35B-A3B-FP8", "auto", "auto")
     assert r_ck_1b == Path(".cache/runs/blt_1b_hnet_conv") and r_out_1b != r_out_7b
     assert r_ck_7b == Path(".cache/runs/blt_7b_hnet_conv") and r_ck_q4 == Path(".cache/runs/qwen4_hnet_conv")
-
-    # Resuming an existing semiotic JSON with a different model_id must fail fast unless overwrite=True.
-    saved = tmp_path / "semiotic.json"
-    saved.write_text(json.dumps({"model": "blt", "model_id": "facebook/blt-1b", "modes": {"on": {}}}), encoding="utf-8")
-    with pytest.raises(ValueError, match="model_id mismatch"):
-        _load_or_init_semiotic_payload(saved, "blt", "facebook/blt-7b", False, {"magpie": 10})
-    same = _load_or_init_semiotic_payload(saved, "blt", "facebook/blt-1b", False, {"magpie": 10})
-    assert "on" in same["modes"]
-    fresh = _load_or_init_semiotic_payload(saved, "blt", "facebook/blt-7b", True, {"magpie": 10})
-    assert fresh["model_id"] == "facebook/blt-7b" and fresh["modes"] == {}
 
 
 def test_blt_prefix_causal_spans_and_bos_preserving_resample() -> None:

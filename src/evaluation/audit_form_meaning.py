@@ -40,14 +40,19 @@ from evaluation.acl_bootstrap_stats import (
     save_json_atomic,
     validate_or_init_resume_state,
 )
+from evaluation.acl_qwen4_scorers import _forward_hidden_or_logits, _row_ce_sum
 from evaluation.analyze_form_meaning_stats import analyze_cache_dir
-from evaluation.audit_qwen4_reviewer_suite import _forward_hidden_or_logits, _row_ce_sum
-from evaluation.engram_adapters import input_device, load_qwen_engram_model
+from evaluation.engram_adapters import (
+    BLT_EVAL_MAX_BYTES,
+    _encode_byte_batch,
+    input_device,
+    load_blt_model,
+    load_qwen_engram_model,
+)
 from evaluation.form_meaning_collectors import (
     BLT_FM_STAGES,
     BLTFormMeaningCollector,
     BLTResampleOrQuantHashHook,
-    QWEN38_FM_LAYERS,
     QWEN4_FM_LAYERS,
     Qwen4FormMeaningCollector,
     extract_blt_stream,
@@ -430,11 +435,11 @@ def _run_qwen4_mode_loop(
 
 def run_qwen4_audit(args: argparse.Namespace, datasets: dict, manifest: dict) -> None:
     """
-    Execute parity verification and cached extraction across all requested Qwen4 / Qwen3.8 modes.
+    Execute parity verification and cached extraction across all requested Qwen4 modes.
     """
     model, tokenizer = load_qwen_engram_model(
         args.model_id, offload_dir=args.offload_dir, gpu_layers=args.gpu_layers, cpu_layers=args.cpu_layers,
-        cluster_auto=(args.cluster_auto == "yes"), expert_quant=args.expert_quant, lut_cache_dir=args.lut_cache_dir,
+        cluster_auto=(args.cluster_auto == "yes"),
     )
     num_layers = int(getattr(getattr(model.config, "text_config", model.config), "num_hidden_layers", 40))
     decoder_taps = qwen_decoder_taps_for_layers(num_layers)
@@ -541,7 +546,6 @@ def _eval_blt_en_bpb(
     Evaluate exact same-config FineWeb-Edu EN BPB on Meta BLT under the active compute_hash hook.
     """
     from evaluation.acl_blt_scorers import patch_blt_rows_isolated  # noqa: PLC0415
-    from evaluation.audit_blt_engram import _encode_byte_batch  # noqa: PLC0415
 
     collector.enabled = False
     if hook is not None and hasattr(hook, "reset_stats"):
@@ -603,8 +607,6 @@ def _extract_blt_mode(
     """
     Extract all streams and matched EN BPB for one BLT mode, returning `(npz_arrays, meta_summary)`.
     """
-    from evaluation.audit_blt_engram import BLT_EVAL_MAX_BYTES  # noqa: PLC0415
-
     flores_only = mode in FLORES_ONLY_MODES
     arrays: dict[str, np.ndarray] = {}
     res_fracs, row_rms = [], []
@@ -643,8 +645,6 @@ def run_blt_audit(args: argparse.Namespace, datasets: dict, manifest: dict) -> N
     """
     Execute 5-stage cached extraction (including global_transformer patch tap) across Meta BLT modes.
     """
-    from evaluation.audit_blt_engram import load_blt_model  # noqa: PLC0415
-
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, tokenizer, patcher = load_blt_model(args.model_id, None, dev, lut_device=args.lut_device)
     import bytelatent.model.blt as blt_mod  # noqa: PLC0415
@@ -724,7 +724,7 @@ def parse_args() -> argparse.Namespace:
     """
     Parse CLI arguments for the ACL form-vs-meaning audit runner.
     """
-    p = argparse.ArgumentParser(description="Run unconfounded ACL form-vs-meaning audit on Qwen4, Qwen3.8, or BLT.")
+    p = argparse.ArgumentParser(description="Run unconfounded ACL form-vs-meaning audit on Qwen4 or BLT.")
     p.add_argument("--model", choices=("qwen4", "blt"), required=True)
     p.add_argument("--model-id", default="")
     p.add_argument("--ckpt-dir", default="auto")
@@ -732,11 +732,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--cache-dir", default="auto")
     p.add_argument("--out-path", default="auto")
     p.add_argument("--offload-dir", type=Path, default=Path(".cache/offload"))
-    p.add_argument("--lut-cache-dir", type=Path, default=Path(".cache/qwen38_lut"))
     p.add_argument("--gpu-layers", type=int, default=20)
     p.add_argument("--cpu-layers", type=int, default=20)
     p.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
-    p.add_argument("--expert-quant", choices=("auto", "none", "nf4"), default="auto")
     p.add_argument("--lut-device", choices=("auto", "cpu", "cuda"), default="auto")
     p.add_argument("--batch-size", type=int, default=0)
     p.add_argument("--bpb-docs", type=int, default=96)
@@ -754,7 +752,7 @@ def parse_args() -> argparse.Namespace:
         args.model_id, args.ckpt_dir, args.cache_dir, args.out_path,
     )
     if args.batch_size <= 0:
-        args.batch_size = 16 if (args.model == "qwen4" and "qwen3.8" in args.model_id.lower()) else 32
+        args.batch_size = 32
     args.parity_check = args.parity_check == "yes"
     args.parity_only = args.parity_only == "yes"
     args.skip_bpb = args.skip_bpb == "yes"
@@ -768,7 +766,7 @@ def _init_form_meaning_manifest(args: argparse.Namespace, datasets: dict, ds_man
     Validate or initialize `<cache_dir>/manifest.json` with strict model-ID and resume-stamp checks.
     """
     if args.model == "qwen4":
-        init_layers = list(QWEN38_FM_LAYERS if "qwen3.8" in args.model_id.lower() else QWEN4_FM_LAYERS)
+        init_layers = list(QWEN4_FM_LAYERS)
         init_primary = qwen_primary_layer_from_layers(init_layers)
     else:
         init_layers = list(BLT_FM_STAGES)
@@ -779,7 +777,8 @@ def _init_form_meaning_manifest(args: argparse.Namespace, datasets: dict, ds_man
         "model": args.model,
         "smoke": bool(args.smoke),
         "dataset_sha256": json_sha256(ds_manifests),
-        "isolated_patching": False,
+        "isolated_patching": args.model == "blt",
+        "prefix_causal_spans": args.model == "blt",
         "transformers_git_sha": runtime_env["transformers_git_sha"],
     }
     fresh_factory = lambda: {

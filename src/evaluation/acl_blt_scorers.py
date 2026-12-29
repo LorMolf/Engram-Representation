@@ -1,7 +1,7 @@
 """
 Pass-B (`axis`) and Pass-C (`repr`) scoring and representation diagnostics for Meta `facebook/blt-7b`.
 
-Provides strict zero-truncation byte-level evaluators matching the Qwen4 / Qwen3.8 ACL 2027 suite:
+Provides strict zero-truncation byte-level evaluators matching the Qwen4 ACL 2027 suite:
 - Single-pass `" A".." D"` byte-logit scorer for MMLU-Redux 2.0 (`5,330`) and RACE-High (`3,498`)
 - Exact stepwise `patcher.patch` greedy UTF-8 byte decoder for 15-shot PopQA (`4 x 400`, dual alias EM + quartiles)
 - Multi-stage (`enc_out`, `global_mid`, `global_out`, `dec_out`) representation suite for Few-NERD,
@@ -21,7 +21,7 @@ import torch
 import torch.nn.functional as F
 
 from evaluation.acl_bootstrap_stats import popqa_first_line_match, popqa_strict_alias_em
-from evaluation.audit_blt_engram import blt_compute_device
+from evaluation.engram_adapters import blt_compute_device
 from evaluation.form_meaning_collectors import BLTFormMeaningCollector, extract_blt_stream
 
 

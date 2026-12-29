@@ -20,12 +20,11 @@ from data.eval_splits import (
     FINEWEB_TRAIN_START,
     read_jsonl_rows,
 )
-from evaluation.audit_blt_engram import patch_lengths_to_start_mask
 from evaluation.engram_adapters import (
     BLTByteHashEngramController,
-    DeepSeekV41MultiLayerEngramController,
     analyze_hnet_concept_clustering,
     build_cluster_qwen_device_map,
+    patch_lengths_to_start_mask,
 )
 from evaluation.qwen4_router_ops import ModeSpec
 from evaluation.train_hnet_engram import (
@@ -34,47 +33,6 @@ from evaluation.train_hnet_engram import (
     train_official_hnet_layer_recon,
 )
 from setup.setup_uv_env import build_uv_commands, resolve_env_targets
-
-
-class _DummyDeepSeekEngram(nn.Module):
-    """
-    Minimal DeepSeek-V4.1 Engram layer returning a learned delta for 4-stream `[B, T, 4, D]`.
-    """
-
-    def __init__(self, d_model: int) -> None:
-        super().__init__()
-        self.proj = nn.Linear(d_model, d_model, bias=False)
-
-    def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
-        return 0.1 * self.proj(hidden_states)
-
-
-class _DummyDeepSeekLayer(nn.Module):
-    """
-    Minimal decoder block matching official DeepSeek residual addition `h = h + engram(h)`.
-    """
-
-    def __init__(self, d_model: int, has_engram: bool) -> None:
-        super().__init__()
-        self.engram = _DummyDeepSeekEngram(d_model) if has_engram else None
-
-    def forward(self, h: torch.Tensor) -> torch.Tensor:
-        return (h + self.engram(hidden_states=h)) if self.engram is not None else h
-
-
-class _DummyDeepSeekModel(nn.Module):
-    """
-    Minimal 16-layer DeepSeek-V4.1 skeleton with dual Engram layers at indices 1 and 14.
-    """
-
-    def __init__(self, d_model: int = 32) -> None:
-        super().__init__()
-        self.layers = nn.ModuleList([_DummyDeepSeekLayer(d_model, idx in (1, 14)) for idx in range(16)])
-
-    def forward(self, h: torch.Tensor) -> torch.Tensor:
-        for layer in self.layers:
-            h = layer(h)
-        return h
 
 
 class _DummyBLTModel(nn.Module):
@@ -136,41 +94,16 @@ class _DummyTokenizer:
         return " ".join(f"t{i}" for i in ids)
 
 
-def test_cluster_qwen38_device_map() -> None:
+def test_cluster_qwen4_device_map() -> None:
     """
-    Verify Qwen3.8-Flash-Next 48-layer multi-GPU device_map pins the 51.2B LUT on CPU and shards layers.
+    Verify Qwen4 40-layer multi-GPU device_map pins the 20.5B LUT on CPU and shards layers across GPUs.
     """
-    dmap = build_cluster_qwen_device_map(num_layers=48, ple_layer_idx=1, num_gpus=4)
+    dmap = build_cluster_qwen_device_map(num_layers=40, ple_layer_idx=1, num_gpus=4)
     assert dmap["model.visual"] == "disk"
     assert dmap["model.language_model.layers.1.ple.ple_embedding"] == "cpu"
     assert dmap["model.language_model.layers.1.ple.key_proj"] == 0
-    assert dmap["model.language_model.layers.47"] == 3
+    assert dmap["model.language_model.layers.39"] == 3
     assert dmap["lm_head"] == 3
-
-
-def test_deepseek_dual_layer_controller() -> None:
-    """
-    Verify independent single-layer ablation, joint off identity, and causal EMA+INT4 on layers (1, 14).
-    """
-    torch.manual_seed(0)
-    model = _DummyDeepSeekModel(d_model=32).eval()
-    ctrl = DeepSeekV41MultiLayerEngramController(model, layer_ids=(1, 14))
-    assert ctrl.layer_ids == (1, 14)
-
-    x = torch.randn(2, 16, 4, 32)
-    ctrl.set_all_specs(ModeSpec("off", "off"))
-    assert torch.allclose(model(x), x)
-    assert ctrl.mean_lookup_rate() == 0.0
-
-    ctrl.set_all_specs(ModeSpec("l1_off", "off"), active_layers=(1,))
-    _ = model(x)
-    rates = ctrl.realized_lookup_rates()
-    assert rates[1] == 0.0 and rates[14] == 1.0
-
-    ctrl.set_all_specs(ModeSpec("stride_ema_int4", "fixed_stride", "ema", 4, 0.0, 0.25))
-    y = model(x)
-    assert y.shape == x.shape
-    assert abs(ctrl.mean_lookup_rate() - 0.25) < 1e-6
 
 
 def test_blt_byte_hash_controller() -> None:
@@ -266,9 +199,9 @@ def test_frozen_backbone_official_hnet_layer_recon() -> None:
 
 def test_uv_per_model_env_builder() -> None:
     """
-    Verify isolated per-model uv environment commands for base, qwen4, deepseek, and blt.
+    Verify isolated per-model uv environment commands for base, qwen4, and blt.
     """
-    assert resolve_env_targets("all") == ["base", "qwen4", "deepseek", "blt"]
+    assert resolve_env_targets("all") == ["base", "qwen4", "blt"]
     cmds = build_uv_commands("blt", Path(".venvs"), "3.12", "https://download.pytorch.org/whl/cu130")
     assert cmds[0] == ["uv", "venv", "--python", "3.12", ".venvs/blt"]
     assert ".[dev,blt]" in cmds[1]

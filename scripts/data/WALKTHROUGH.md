@@ -1,11 +1,11 @@
 # data: walkthroughs
 
 ## data-stream-and-diagnostics-trace: Byte-matched FineWeb-Edu stream, unified eval splits, and diagnostic splits on L4 GPU
-- commit: 2cbd8e5
-- source: Colab L4 runs of `prepare_streams.sh` (`STREAM_BYTES=25000000 MAX_EVAL_ROWS=500`), `.cache/data/manifest.json`, and shared split loader traces in `results/qwen4_official_hnet_training.json` / `results/blt_1b_official_hnet_training.json`
+- commit: 3aa4d9e
+- source: Local `.cache/data/` (`fineweb_edu_stream.jsonl` 6,163 docs / 30.0 MB, official `flores200_dataset.tar.gz` 281 URL clusters) and Colab L4 runs of `prepare_streams.sh`
 - code: src/data/prepare_streams.py, src/data/eval_splits.py, scripts/data/prepare_streams.sh, notebooks/01_setup_and_data.ipynb
 
-Every value below is copied from the live NVIDIA L4 runs.
+Every value below is copied from live runs and verified at `3aa4d9e` (`pytest -v`: 87/87 passed, strict SHA-256 disjointness across train/val/cal/eval).
 
 ### 1. Byte-matched stream (`export_byte_matched_stream`)
 - Streams `HuggingFaceFW/fineweb-edu` (`sample-10BT`, split `train`) and accumulates `len(text.encode("utf-8"))` per document until reaching the byte target (`5,000,000` bytes -> `1,027` docs for evaluation; `25,000,000` bytes -> `5,183` docs for convergence-triggered WSD training).

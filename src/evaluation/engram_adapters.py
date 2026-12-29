@@ -1,18 +1,19 @@
 """
-Unified multi-model Engram adapters and H-Net concept-clustering diagnostics.
+Unified 3-model Engram adapters, model loaders, and H-Net concept-clustering diagnostics.
 
-Supports all four official first-party open-weight Engram / hashed n-gram LLM families
-with one shared evaluation interface:
+Supports the locked ACL 2027 3-model study with one shared interface:
 1. `Qwen/Qwen4-35B-A3B-FP8` (40L, Layer-2 20.5B bigram+trigram PLE)
-2. `Qwen/Qwen3.8-Flash-Next-FP8` (48L, Layer-2 51.2B bigram+trigram PLE; multi-GPU cluster)
-3. `deepseek-ai/DeepSeek-V4.1-Flash` (40L, Layers 1 & 14 196.6B 2-4-gram Engram; multi-GPU cluster)
-4. `facebook/blt-1b` & `facebook/blt-7b` (6-order byte hash n-gram tables, n=3..8, 3.07B-3.84B)
+2. `facebook/blt-1b` (6-order byte hash n-gram tables, n=3..8, 3.07B)
+3. `facebook/blt-7b` (6-order byte hash n-gram tables, n=3..8, 3.84B)
 """
 
 from __future__ import annotations
 
+import json
 import math
+import os
 from pathlib import Path
+import sys
 
 import numpy as np
 import torch
@@ -20,27 +21,42 @@ import torch.nn as nn
 import torch.nn.functional as F
 from transformers import AutoConfig, AutoModelForImageTextToText, AutoTokenizer
 
-from evaluation.audit_qwen4_engram import (
-    build_qwen4_device_map,
-    compute_hnet_cosine_boundary_score,
-    pin_engram_lut_on_cpu,
-)
-from evaluation.qwen38_stream_loader import load_qwen38_streamed
 from evaluation.qwen4_router_ops import (
     ModeSpec,
+    build_qwen4_device_map,
+    compute_hnet_cosine_boundary_score,
     forward_fill_chunk,
     hnet_ema_dechunk,
+    pin_engram_lut_on_cpu,
     quantize_engram_rows,
 )
-from memory.official_hnet import RoutingModule
 
 
 # UTF-8 byte values treated as SpaceByte chunk boundaries (whitespace and ASCII punctuation).
 SPACEBYTE_DELIMS = frozenset(b" \t\n\r.,;:!?()[]{}\"'/-")
 
+# Unified UTF-8 byte sequence cap applied across BLT domain and form-vs-meaning evaluations.
+BLT_EVAL_MAX_BYTES = 512
+
 # Default BLT RoPE capacity bounds covering 5-shot MMLU-Redux and RACE-High without truncation.
 BLT_MIN_ENCODER_ROPE_BYTES = 32768
 BLT_MIN_GLOBAL_ROPE_PATCHES = 8192
+
+# Safetensors non-floating element byte widths for header-only size estimation.
+_SAFETENSOR_NONFLOAT_BYTES = {
+    "I64": 8,
+    "U64": 8,
+    "I32": 4,
+    "U32": 4,
+    "I16": 2,
+    "U16": 2,
+    "I8": 1,
+    "U8": 1,
+    "BOOL": 1,
+}
+
+# Offload BLT Layer-0 byte hash tables to CPU when total BF16 model bytes exceed 60% of GPU VRAM.
+BLT_AUTO_CPU_LUT_VRAM_FRAC = 0.60
 
 
 def input_device(model: nn.Module) -> torch.device:
@@ -249,40 +265,18 @@ def load_qwen_engram_model(
     cluster_auto: bool = False,
     expert_quant: str = "none",
     max_loaded_layer: int | None = None,
-    lut_cache_dir: Path | str = ".cache/qwen38_lut",
+    lut_cache_dir: Path | str = ".cache/offload",
     stream_load: str = "auto",
 ):
     """
-    Load official Qwen4-35B-A3B-FP8 or Qwen3.8-Flash-Next-FP8 with CPU-pinned Engram LUT.
+    Load official `Qwen/Qwen4-35B-A3B-FP8` with CPU-pinned 20.5B Layer-2 Engram LUT.
     """
+    del expert_quant, max_loaded_layer, lut_cache_dir, stream_load
     offload_dir.mkdir(parents=True, exist_ok=True)
     cfg = AutoConfig.from_pretrained(model_id, trust_remote_code=True)
     tc = getattr(cfg, "text_config", cfg)
     num_layers = int(tc.num_hidden_layers)
     ple_idx = int(tc.ple_layer_ids[0]) - 1 if getattr(tc, "ple_layer_ids", None) else 1
-
-    resolved_quant = ("nf4" if (num_layers == 48 and max_loaded_layer is None) else "none") if expert_quant == "auto" else expert_quant
-    eff_gpu_layers = int(gpu_layers)
-    eff_cpu_layers = int(cpu_layers)
-    if num_layers == 48 and resolved_quant == "nf4" and max_loaded_layer is None and (eff_gpu_layers + eff_cpu_layers) == 40:
-        eff_gpu_layers = 48
-        eff_cpu_layers = 0
-
-    use_stream = num_layers == 48 and (
-        stream_load == "yes"
-        or resolved_quant == "nf4"
-        or max_loaded_layer is not None
-        or (stream_load == "auto" and not cluster_auto)
-    )
-    if use_stream:
-        return load_qwen38_streamed(
-            model_id=model_id,
-            gpu_layers=eff_gpu_layers,
-            cpu_layers=eff_cpu_layers,
-            expert_quant=resolved_quant,
-            max_loaded_layer=max_loaded_layer,
-            lut_cache_dir=lut_cache_dir,
-        )
 
     tok_kwargs = {"subfolder": "tokenizer-compat"} if "Qwen4-35B" in model_id else {"trust_remote_code": True}
     tokenizer = AutoTokenizer.from_pretrained(model_id, **tok_kwargs)
@@ -312,159 +306,221 @@ def load_qwen_engram_model(
     return model, tokenizer
 
 
-class _DeepSeekLayerHook:
+def patch_lengths_to_start_mask(patch_lengths: torch.Tensor, seq_len: int) -> torch.Tensor:
     """
-    Callable wrapper replacing `layers[lid].engram.forward` for positional or keyword calls.
+    Convert BLT `patch_lengths` `[B, P]` into a strictly causal boolean byte-start mask `[B, T]`.
+    """
+    bsz = patch_lengths.shape[0]
+    mask = torch.zeros((bsz, seq_len), device=patch_lengths.device, dtype=torch.bool)
+    mask[:, 0] = True
+    starts = patch_lengths.cumsum(dim=-1)
+    for row in range(bsz):
+        pos = starts[row]
+        valid = pos[(pos > 0) & (pos < seq_len)]
+        mask[row, valid] = True
+    return mask
+
+
+class CPUHashEmbedding(nn.Embedding):
+    """
+    CPU-resident `nn.Embedding` gathering byte-hash rows on CPU and transferring results to `input.device`.
     """
 
-    def __init__(self, controller: DeepSeekV41MultiLayerEngramController, lid: int, orig_fn) -> None:
-        self.controller = controller
-        self.lid = lid
-        self.orig_fn = orig_fn
+    def __init__(self, num_embeddings: int, embedding_dim: int, weight: torch.Tensor) -> None:
+        cpu_weight = weight.detach() if weight.device.type == "cpu" else weight.detach().to(device="cpu")
+        super().__init__(num_embeddings, embedding_dim, _weight=cpu_weight, _freeze=True)
 
-    def __call__(self, *args, **kwargs) -> torch.Tensor:
-        return self.controller.run_layer(self.lid, self.orig_fn, *args, **kwargs)
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        out_dev = input.device
+        idx_cpu = input.to(device="cpu", non_blocking=False)
+        rows = F.embedding(
+            idx_cpu, self.weight, self.padding_idx, self.max_norm, self.norm_type, self.scale_grad_by_freq, self.sparse,
+        )
+        return rows.to(device=out_dev, non_blocking=(out_dev.type == "cuda"))
 
 
-class DeepSeekV41MultiLayerEngramController:
+def blt_compute_device(model: nn.Module) -> torch.device:
     """
-    Non-invasive wrapper for DeepSeek-V4.1-Flash's dual Engram layers (`engram_layer_ids=[1, 14]`),
-    enabling independent per-layer H-Net routing, EMA/ffill dechunking, INT4/INT2 simulation,
-    and single-layer vs. joint ablation across multi-GPU clusters.
+    Return the primary compute device for a BLT model, ignoring CPU-offloaded byte-hash tables.
     """
+    local_enc = getattr(model, "local_encoder", None)
+    tok_emb = getattr(local_enc, "tok_embeddings", None)
+    if tok_emb is not None and getattr(tok_emb, "weight", None) is not None:
+        return tok_emb.weight.device
+    for param in model.parameters():
+        if param.device.type == "cuda":
+            return param.device
+    return next(model.parameters()).device
 
-    def __init__(self, model: nn.Module, layer_ids: tuple[int, ...] = (1, 14), returns_residual: bool = False) -> None:
-        """
-        Attach hooks to every `layers[lid].engram` module present on the model.
 
-        Args:
-            model: Loaded DeepSeek-V4.1 model exposing `.layers` or `.model.layers`.
-            layer_ids: Decoder indices carrying `.engram` modules (default `(1, 14)`).
-            returns_residual: False when `engram.forward` returns the delta added by the
-                enclosing block (matching official DeepSeek Engram); True if it returns `h + delta`.
-        """
-        self.layers_root = self._find_layers(model)
-        self.returns_residual = returns_residual
-        self.layer_ids = tuple(lid for lid in layer_ids if lid < len(self.layers_root) and getattr(self.layers_root[lid], "engram", None) is not None)
-        assert len(self.layer_ids) > 0, f"no engram modules found at {layer_ids}"
+def _estimate_safetensors_weight_bytes(fh, use_dtype: torch.dtype) -> int:
+    """
+    Estimate total resident checkpoint bytes in `use_dtype` strictly from safetensors headers.
+    """
+    float_bytes, total = int(use_dtype.itemsize), 0
+    for key in fh.keys():
+        sl = fh.get_slice(key)
+        dt = str(sl.get_dtype()).upper()
+        elem_bytes = float_bytes if dt.startswith(("F", "BF")) else _SAFETENSOR_NONFLOAT_BYTES.get(dt, 4)
+        total += int(math.prod(sl.get_shape())) * elem_bytes
+    return total
 
-        self.specs: dict[int, ModeSpec] = {lid: ModeSpec("on") for lid in self.layer_ids}
-        self.routers: dict[int, RoutingModule] = {}
-        self.records: dict[int, list[dict]] = {lid: [] for lid in self.layer_ids}
-        self.hits: dict[int, int] = {lid: 0 for lid in self.layer_ids}
-        self.totals: dict[int, int] = {lid: 0 for lid in self.layer_ids}
-        self.record = False
-        self._orig_forwards: dict[int, object] = {}
 
-        for lid in self.layer_ids:
-            mod = self.layers_root[lid].engram
-            self._orig_forwards[lid] = mod.forward
-            mod.forward = _DeepSeekLayerHook(self, lid, mod.forward)
+def _resolve_blt_lut_device(
+    total_weight_bytes: int,
+    device: torch.device,
+    lut_device: str = "auto",
+    total_vram_bytes: int | None = None,
+) -> torch.device:
+    """
+    Resolve target device for BLT `encoder_hash_tok_embedding` tables (`auto` offloads when bytes > 0.60 * VRAM).
+    """
+    mode = str(lut_device).strip().lower()
+    assert mode in ("auto", "cpu", "cuda"), f"unsupported lut_device={lut_device!r}; expected auto|cpu|cuda"
+    if mode == "cpu":
+        return torch.device("cpu")
+    if mode == "cuda":
+        if device.type != "cuda":
+            raise ValueError(f"lut_device='cuda' requires a CUDA compute device; got {device}")
+        return device
+    if device.type != "cuda":
+        return device
+    vram = int(total_vram_bytes) if total_vram_bytes is not None else int(torch.cuda.get_device_properties(device).total_memory)
+    return torch.device("cpu") if int(total_weight_bytes) > int(BLT_AUTO_CPU_LUT_VRAM_FRAC * vram) else device
 
-    @staticmethod
-    def _find_layers(model: nn.Module) -> nn.ModuleList:
-        """
-        Locate the decoder layer ModuleList across HF and native DeepSeek inference wrappers.
-        """
-        if hasattr(model, "model") and hasattr(model.model, "layers"):
-            return model.model.layers
-        if hasattr(model, "layers"):
-            return model.layers
-        raise AttributeError("could not find `.layers` or `.model.layers` on DeepSeek model")
 
-    def set_all_specs(self, spec: ModeSpec, active_layers: tuple[int, ...] | None = None) -> None:
-        """
-        Assign a causal ModeSpec to all Engram layers (or ablate a subset while keeping others on).
-        """
-        targets = self.layer_ids if active_layers is None else active_layers
-        for lid in self.layer_ids:
-            self.specs[lid] = spec if lid in targets else ModeSpec("on")
-            self.records[lid].clear()
-            self.hits[lid], self.totals[lid] = 0, 0
+def _wrap_blt_cpu_hash_embeddings(model: nn.Module) -> None:
+    """
+    Replace BLT `encoder_hash_tok_embedding` modules with zero-copy `CPUHashEmbedding` wrappers.
+    """
+    tables = getattr(model, "encoder_hash_tok_embedding", None)
+    if tables is None:
+        return
+    for idx, tbl in enumerate(tables):
+        if not isinstance(tbl, CPUHashEmbedding):
+            tables[idx] = CPUHashEmbedding(int(tbl.num_embeddings), int(tbl.embedding_dim), tbl.weight)
 
-    def realized_lookup_rates(self) -> dict[int, float]:
-        """
-        Return empirical lookup fraction for each hooked DeepSeek Engram layer.
-        """
-        return {lid: self.hits[lid] / max(self.totals[lid], 1) for lid in self.layer_ids}
 
-    def mean_lookup_rate(self) -> float:
-        """
-        Return mean empirical lookup fraction across all hooked DeepSeek Engram layers.
-        """
-        rates = self.realized_lookup_rates()
-        return float(np.mean(list(rates.values()))) if rates else 0.0
+def _load_blt_safetensors_weights(
+    model: nn.Module,
+    ckpt_path: Path,
+    device: torch.device,
+    use_dtype: torch.dtype,
+    lut_device: str,
+) -> torch.device:
+    """
+    Stream BLT safetensors directly onto `device` (and `lut_dev` for Layer-0 hash tables) without peak GPU spikes.
+    """
+    from safetensors import safe_open  # noqa: PLC0415
 
-    def _select_mask(self, lid: int, p_zero: torch.Tensor, valid: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """
-        Build a strictly causal lookup mask for Engram layer `lid`.
-        """
-        spec = self.specs[lid]
-        bsz, seq_len = valid.shape
-        dev = valid.device
-        if spec.router == "all":
-            return valid, p_zero
-        if spec.router == "off":
-            return torch.zeros_like(valid), p_zero
-        if spec.router == "fixed_stride":
-            stride = max(1, int(round(1.0 / max(spec.target_rate, 1e-4))))
-            mask = ((torch.arange(seq_len, device=dev) % stride) == 0).unsqueeze(0).expand(bsz, -1) & valid
-            return mask, mask.float()
-        if spec.router == "random_causal":
-            gen = torch.Generator(device="cpu").manual_seed(42 + lid * 997 + self.totals[lid])
-            mask = (torch.rand((bsz, seq_len), generator=gen).to(dev) < spec.target_rate) & valid
-            mask[:, 0] = valid[:, 0]
-            return mask, mask.float()
-        if spec.router == "hnet_official":
-            assert lid in self.routers, f"missing official H-Net router for DeepSeek layer {lid}"
-            return (p_zero > 0.5) & valid, p_zero
-        mask = (p_zero >= spec.threshold) & valid
-        mask[:, 0] = valid[:, 0]
-        return mask, p_zero
+    with safe_open(str(ckpt_path), framework="pt", device="cpu") as fh:
+        total_bytes = _estimate_safetensors_weight_bytes(fh, use_dtype)
+        lut_dev = _resolve_blt_lut_device(total_bytes, device, lut_device)
+        sd = {}
+        for k in fh.keys():
+            t = fh.get_tensor(k)
+            is_lut = k.startswith("encoder_hash_tok_embedding.")
+            target_dev = lut_dev if is_lut else device
+            if t.is_floating_point():
+                val = t.to(device=target_dev, dtype=use_dtype)
+                sd[k] = val.clone() if (is_lut and target_dev.type == "cpu" and val.data_ptr() == t.data_ptr()) else val
+            else:
+                sd[k] = t.to(device=target_dev)
+    model.load_state_dict(sd, strict=True, assign=True)
+    del sd
+    if lut_dev.type == "cpu" and (device.type != "cpu" or str(lut_device).strip().lower() == "cpu"):
+        _wrap_blt_cpu_hash_embeddings(model)
+    for mod in model.modules():
+        if not isinstance(mod, CPUHashEmbedding) and any(b.device.type == "meta" for b in mod.buffers(recurse=False)):
+            assert not list(mod.children()), f"unexpected meta buffer on non-leaf module {type(mod).__name__}"
+            mod.to_empty(device=device)
+            if hasattr(mod, "reset_parameters"):
+                mod.reset_parameters()
+    if lut_dev.type == "cpu":
+        assert all(t.weight.device.type == "cpu" for t in model.encoder_hash_tok_embedding)
+    print(f"[blt-load] weights={total_bytes / 1e9:.2f}GB | compute={device} | lut={lut_dev} (requested={lut_device})", flush=True)
+    return lut_dev
 
-    def run_layer(self, lid: int, orig_fn, *args, **kwargs) -> torch.Tensor:
-        """
-        Execute one DeepSeek Engram layer with causal sparse routing, quantization, and dechunking.
-        """
-        h = args[0] if args else kwargs["hidden_states"]
-        h_mean = h.mean(dim=-2) if h.ndim == 4 else h
-        spec = self.specs[lid]
-        if lid in self.routers and spec.router == "hnet_official":
-            bpred = self.routers[lid](h_mean.float(), mask=torch.ones(h_mean.shape[:2], device=h.device, dtype=torch.bool))
-            p_score = bpred.boundary_prob[..., -1]
-        else:
-            p_score = compute_hnet_cosine_boundary_score(h_mean)
-        valid = torch.ones(h_mean.shape[:2], device=h.device, dtype=torch.bool)
 
-        if spec.router == "off":
-            self.totals[lid] += int(valid.sum().item())
-            return h if self.returns_residual else torch.zeros_like(h)
+def _configure_blt_flex_attention(device: torch.device, bt, lt) -> None:
+    """
+    Bind compiled `flex_attention` on CUDA with raised dynamo recompile limits for variable-length BLT batches.
+    """
+    from torch.nn.attention.flex_attention import flex_attention  # noqa: PLC0415
 
-        out_full = orig_fn(*args, **kwargs)
-        delta = (out_full - h) if self.returns_residual else out_full
-        if spec.bits < 8:
-            delta = quantize_engram_rows(delta.flatten(2) if delta.ndim == 4 else delta, spec.bits, num_heads=16).view_as(delta)
+    if device.type == "cuda":
+        torch._dynamo.config.recompile_limit = max(int(torch._dynamo.config.recompile_limit), 128)
+        torch._dynamo.config.accumulated_recompile_limit = max(int(torch._dynamo.config.accumulated_recompile_limit), 1024)
+        flex_fn = torch.compile(flex_attention, dynamic=True)
+    else:
+        flex_fn = flex_attention
+    bt.flex_attention_comp = flex_fn
+    lt.flex_attention_comp = flex_fn
 
-        mask, p_used = self._select_mask(lid, p_score, valid)
-        self.hits[lid] += int(mask.sum().item())
-        self.totals[lid] += int(valid.sum().item())
 
-        if spec.dechunk == "ffill":
-            delta_mod = forward_fill_chunk(delta, mask)
-        elif spec.dechunk == "ema":
-            delta_mod = hnet_ema_dechunk(delta, mask, p_used)
-        else:
-            view_s = mask.shape + (1,) * (delta.ndim - 2)
-            delta_mod = delta * mask.view(view_s).to(delta.dtype)
+def load_blt_model(
+    model_id: str,
+    entropy_repo: str | None,
+    device: torch.device,
+    lut_device: str = "auto",
+):
+    """
+    Load official Meta BLT, bundled entropy patcher, and byte tokenizer via verbatim `third_party/blt`.
+    """
+    os.environ["BLT_ALLOW_MISSING_FLEX_ATTENTION"] = "1"
+    blt_root = Path(__file__).resolve().parents[2] / "third_party" / "blt"
+    if str(blt_root) not in sys.path:
+        sys.path.insert(0, str(blt_root))
 
-        if self.record:
-            d_norm = delta.float().flatten(2).norm(dim=-1)
-            h_norm = h.float().flatten(2).norm(dim=-1).clamp_min(1e-6)
-            self.records[lid].append({
-                "p_hnet": p_used.detach().float().cpu().numpy(),
-                "norm_ratio": (d_norm / h_norm).detach().cpu().numpy(),
-            })
-        return (h + delta_mod) if self.returns_residual else delta_mod
+    import bytelatent.base_transformer as bt  # noqa: PLC0415
+    import bytelatent.distributed  # noqa: F401, PLC0415
+    import bytelatent.model.latent_transformer as lt  # noqa: PLC0415
+    from bytelatent.args import TrainArgs  # noqa: PLC0415
+    from bytelatent.entropy_model import load_entropy_model  # noqa: PLC0415
+    from bytelatent.model.blt import ByteLatentTransformer, ByteLatentTransformerArgs  # noqa: PLC0415
+    from bytelatent.transformer import LMTransformer  # noqa: PLC0415
+    from huggingface_hub import snapshot_download  # noqa: PLC0415
+
+    _configure_blt_flex_attention(device, bt, lt)
+    use_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.get_device_capability()[0] >= 8) else (torch.float16 if device.type == "cuda" else torch.float32)
+
+    local_dir = Path(model_id) if Path(model_id).is_dir() else Path(snapshot_download(model_id))
+    train_args = TrainArgs(**json.loads((local_dir / "train_args.json").read_text(encoding="utf-8")))
+    tokenizer, patcher = train_args.data.tokenizer_args.build(), train_args.data.patcher_args.build()
+
+    bundled_ent = local_dir / "entropy_model"
+    if (bundled_ent / "consolidated.pth").is_file():
+        ent_model, _ = load_entropy_model(str(bundled_ent), str(bundled_ent / "consolidated.pth"), device=str(device))
+        torch.set_default_dtype(torch.float32)
+    else:
+        assert entropy_repo is not None, "entropy_repo required when bundled entropy_model is absent"
+        ent_model = LMTransformer.from_pretrained(entropy_repo)
+    patcher.realtime_patching = True
+    patcher.entropy_model = ent_model.to(device=device, dtype=use_dtype).eval()
+
+    blt_args = ByteLatentTransformerArgs(**json.loads((local_dir / "config.json").read_text(encoding="utf-8"))["args"])
+    with torch.device("meta"):
+        model = ByteLatentTransformer(blt_args)
+    _load_blt_safetensors_weights(model, local_dir / "model.safetensors", device, use_dtype, lut_device)
+    ensure_blt_rope_capacity(model, min_encoder_bytes=BLT_MIN_ENCODER_ROPE_BYTES, min_global_patches=BLT_MIN_GLOBAL_ROPE_PATCHES)
+    return model.eval(), tokenizer, patcher
+
+
+def _encode_byte_batch(tokenizer, texts: list[str], max_bytes: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor, int]:
+    """
+    Encode UTF-8 texts into EOS-padded BLT byte-token tensors (valid IDs in `[0, 260)`) and byte count.
+    """
+    seqs = [tokenizer.encode(t, add_bos=True, add_eos=False)[:max_bytes] for t in texts]
+    max_len = max(len(s) for s in seqs)
+    fill_id = int(tokenizer.eos_id)
+    tokens = torch.full((len(seqs), max_len), fill_id, dtype=torch.long, device=device)
+    valid = torch.zeros((len(seqs), max_len), dtype=torch.bool, device=device)
+    tot_bytes = 0
+    for i, s in enumerate(seqs):
+        tokens[i, : len(s)] = torch.tensor(s, dtype=torch.long, device=device)
+        valid[i, : len(s)] = True
+        tot_bytes += max(len(s) - 1, 0)
+    return tokens, valid, tot_bytes
 
 
 class _BLTTableHook:

@@ -35,15 +35,10 @@ import torch.nn.functional as F
 import torch.utils.checkpoint as ckpt_utils
 
 from data.eval_splits import (
-    DEFAULT_DOMAIN_DOCS,
-    DEFAULT_HELLASWAG_ROWS,
-    DEFAULT_MC_ROWS,
-    DEFAULT_POPQA_ROWS,
-    DEFAULT_XWINOGRAD_ROWS,
     FINEWEB_TRAIN_START,
     build_multilingual_train_corpora,
     build_multilingual_train_corpora_splits,
-    load_unified_eval_data,
+    read_jsonl_rows,
 )
 from evaluation.acl_bootstrap_stats import (
     collect_runtime_env_metadata,
@@ -51,27 +46,16 @@ from evaluation.acl_bootstrap_stats import (
     save_json_atomic,
     validate_or_init_resume_state,
 )
-from evaluation.analyze_representations import PERTURBATION_MODES
-from evaluation.audit_qwen4_engram import (
-    LayerTapCollector,
-    QWEN4_GATE_EPS,
-    apply_mask_to_padding_states,
-    run_forward_collect_layers,
-    score_perturbation_curves,
-)
-from evaluation.audit_qwen4_reviewer_suite import (
-    eval_bpb_stream,
-    eval_downstream_suite,
-    eval_popqa_causal_bpb,
-)
+from evaluation.acl_qwen4_scorers import score_qwen4_bpb_stream
 from evaluation.engram_adapters import (
-    analyze_hnet_concept_clustering,
     input_device,
     load_qwen_engram_model,
 )
 from evaluation.qwen4_router_ops import (
     ModeSpec,
+    QWEN4_GATE_EPS,
     Qwen4ExtendedEngramController,
+    apply_mask_to_padding_states,
     engram_projection_params,
     quantize_engram_rows,
     restore_engram_projections,
@@ -166,25 +150,6 @@ def resolve_train_engram_out_dir(model_id: str, out_dir: str | Path) -> Path:
     if str(out_dir).strip().lower() == "auto":
         return Path(".cache/runs") / f"{model_slug_from_id(model_id)}_hnet_conv"
     return Path(out_dir)
-
-
-def validate_qwen38_stage_a_args(
-    model_id: str,
-    objective: str,
-    train_only: str,
-    stream_load: str,
-) -> bool:
-    """
-    Return whether Qwen3.8 Stage A partial loading (`max_loaded_layer=1`) applies, enforcing `--train-only yes`.
-    """
-    is_qwen38 = ("Qwen3.8" in model_id) or (stream_load == "yes")
-    if is_qwen38 and objective == "layer_recon":
-        if train_only != "yes":
-            raise ValueError(
-                "Qwen3.8 layer_recon Stage A requires --train-only yes; run 48-layer evaluations in Stages S3-S5",
-            )
-        return True
-    return False
 
 
 def recon_cache_dir(
@@ -1177,8 +1142,7 @@ def _engram_resume_stamp(args: argparse.Namespace, runtime_env: dict) -> dict:
 
 class OfficialHNetExperiment:
     """
-    Runs unsupervised official H-Net (BRM) training, ablation variants, cross-domain BPB,
-    PopQA, 6-task downstream accuracy, 40-layer Noisy HellaSwag stability, and concept clustering.
+    Runs unsupervised official H-Net (BRM) training and checkpoint persistence for Qwen4-35B-A3B.
     """
 
     def __init__(self, args: argparse.Namespace) -> None:
@@ -1188,12 +1152,12 @@ class OfficialHNetExperiment:
         self.args.out_dir.mkdir(parents=True, exist_ok=True)
         self.runtime_env = collect_runtime_env_metadata()
         self.resume_stamp = _engram_resume_stamp(args, self.runtime_env)
-        stage_a_partial = validate_qwen38_stage_a_args(args.model_id, args.objective, args.train_only, args.stream_load)
-        max_loaded_layer = 1 if stage_a_partial else None
         self.model, self.tokenizer = load_qwen_engram_model(
-            args.model_id, args.offload_dir, args.gpu_layers, args.cpu_layers, args.cluster_auto == "yes",
-            expert_quant="none" if stage_a_partial else args.expert_quant,
-            max_loaded_layer=max_loaded_layer, lut_cache_dir=args.lut_cache_dir, stream_load=args.stream_load,
+            args.model_id,
+            args.offload_dir,
+            args.gpu_layers,
+            args.cpu_layers,
+            args.cluster_auto == "yes",
         )
         self.tokenizer.padding_side = "right"
         self.model.requires_grad_(False)
@@ -1203,14 +1167,7 @@ class OfficialHNetExperiment:
         self.ple_dev = next(self.ple.norm_conv.parameters()).device
         self.ple_embed_dim = int(self.ple.value_proj.in_features)
         self.ple_snapshot = snapshot_engram_projections(self.ple)
-        self.tap = LayerTapCollector(self.model) if max_loaded_layer is None else None
-        if self.tap is not None:
-            self.tap.attach()
 
-        self.data = {"counts": {}} if args.train_only == "yes" else load_unified_eval_data(
-            args.data_dir, max_domain_docs=args.max_domain_docs, max_popqa=args.max_popqa,
-            max_mc=args.max_mc, max_hellaswag=args.max_hellaswag, max_xwinograd=args.max_xwinograd, max_probe=-1,
-        )
         splits = build_multilingual_train_corpora_splits(args.data_dir, args.train_docs)
         self.corpus_splits = {"en": (splits["en_train"], splits["en_val"]), "multilingual": (splits["multi_train"], splits["multi_val"])}
         self.corpora = {"en": [t for _, t in splits["en_train"]], "multilingual": [t for _, t in splits["multi_train"]]}
@@ -1265,109 +1222,6 @@ class OfficialHNetExperiment:
             self.cached_batches[corpus_key] = (tr_batches, va_batches)
             self.ple.forward = self.ctrl._wrapped_forward
         return self.cached_batches[corpus_key]
-
-    def _eval_domains_and_clusters(self, hook_or_ctrl, eval_spec: ModeSpec, is_hnet_hook: bool) -> tuple[dict, dict]:
-        """
-        Score 4-domain BPB and capture unsupervised H-Net concept clustering coherence.
-        """
-        domain_bpb, clustering = {}, {}
-        for d_name, d_texts in self.data["domains"].items():
-            if is_hnet_hook:
-                hook_or_ctrl.record_clusters = True
-            domain_bpb[d_name] = eval_bpb_stream(
-                self.model,
-                self.tokenizer,
-                hook_or_ctrl,
-                d_texts,
-                eval_spec,
-                self.args.eval_batch_size,
-            )
-            if is_hnet_hook:
-                hook_or_ctrl.record_clusters = False
-                recs = hook_or_ctrl.cluster_records
-                clustering[d_name] = analyze_hnet_concept_clustering(
-                    [r["input_ids"] for r in recs],
-                    [r["h0_mean"] for r in recs],
-                    [r["mask"] for r in recs],
-                    [r["valid"] for r in recs],
-                    self.tokenizer,
-                    max_examples=6,
-                )
-        return domain_bpb, clustering
-
-    def evaluate_condition(self, hook_or_ctrl, spec: ModeSpec | None = None) -> dict:
-        """
-        Evaluate 4-domain BPB, PopQA, 6 downstream tasks, Noisy HellaSwag stability, and clustering.
-        """
-        orig_fwd = self.ple.forward
-        is_hnet_hook = isinstance(hook_or_ctrl, OfficialHNetPLEHook)
-        eval_spec = ModeSpec("official_hnet") if is_hnet_hook else spec
-        if is_hnet_hook:
-            self.ple.forward = hook_or_ctrl
-
-        domain_bpb, clustering = self._eval_domains_and_clusters(hook_or_ctrl, eval_spec, is_hnet_hook)
-        popqa_bpb = (
-            eval_popqa_causal_bpb(
-                self.model,
-                self.tokenizer,
-                hook_or_ctrl,
-                self.data["popqa"],
-                eval_spec,
-                self.args.eval_batch_size,
-            )
-            if self.data["popqa"]
-            else {}
-        )
-        downstream = eval_downstream_suite(
-            self.model,
-            self.tokenizer,
-            hook_or_ctrl,
-            self.data,
-            eval_spec,
-            self.args.eval_batch_size,
-        )
-
-        noisy_stab: list[dict] = []
-        if self.data["noisy_hellaswag"] and self.args.max_stab >= 0:
-            stab_rows = (
-                self.data["noisy_hellaswag"]
-                if self.args.max_stab == 0
-                else self.data["noisy_hellaswag"][: self.args.max_stab]
-            )
-            clean_texts = [row["ctx_clean"] for row in stab_rows]
-            if not is_hnet_hook:
-                hook_or_ctrl.spec = eval_spec
-            hook_or_ctrl.reset_stats()
-            clean_layers, _ = run_forward_collect_layers(
-                self.model,
-                self.tokenizer,
-                self.tap,
-                clean_texts,
-                self.args.eval_batch_size,
-                128,
-            )
-            pert_layers = {
-                pmode: run_forward_collect_layers(
-                    self.model,
-                    self.tokenizer,
-                    self.tap,
-                    [row["perturbations"][pmode] for row in stab_rows],
-                    self.args.eval_batch_size,
-                    160,
-                )[0]
-                for pmode in PERTURBATION_MODES
-            }
-            noisy_stab = score_perturbation_curves(clean_layers, pert_layers)
-
-        if is_hnet_hook:
-            self.ple.forward = orig_fwd
-        return {
-            "domain_bpb": domain_bpb,
-            "popqa_bpb": popqa_bpb,
-            "downstream": downstream,
-            "noisy_stability": noisy_stab,
-            "concept_clustering": clustering,
-        }
 
     def _probe_lm_backward_step(self) -> dict[str, object]:
         """
@@ -1427,13 +1281,13 @@ class OfficialHNetExperiment:
 
     def run_smoke_check(self) -> Path:
         """
-        Step 0 live sanity check: compare Pre-Gate vs Post-Gate carry on 32 EN docs + 64 PopQA rows
+        Step 0 live sanity check: compare Pre-Gate vs Post-Gate carry on 32 EN docs
         and probe 1-step `OBJECTIVE=lm` backprop through native Qwen4 FP8 blocks.
         """
         restore_engram_projections(self.ple, self.ple_snapshot)
         self.ple.forward = self.ctrl._wrapped_forward
 
-        en_sub, pq_sub = self.data["domains"]["fineweb_en"][:32], self.data["popqa"][:64]
+        en_sub = [row["text"][:1024] for row in read_jsonl_rows(self.args.data_dir / "fineweb_edu_stream.jsonl", 32)]
         smoke_specs = [
             ModeSpec("on", "all", "zero", 8, 0.0, 1.0, "pre"),
             ModeSpec("fixed_stride_n4_pregate_int4", "fixed_stride", "ffill", 4, 0.0, 0.25, "pre"),
@@ -1442,12 +1296,18 @@ class OfficialHNetExperiment:
         ]
         gate_check = {}
         for spec in smoke_specs:
-            en_res = eval_bpb_stream(self.model, self.tokenizer, self.ctrl, en_sub, spec, self.args.eval_batch_size)
-            pq_res = eval_popqa_causal_bpb(self.model, self.tokenizer, self.ctrl, pq_sub, spec, self.args.eval_batch_size)
-            gate_check[spec.name] = {"en_bpb": en_res["bpb"], "rate": en_res["realized_lookup_rate"], "popqa": pq_res}
+            self.ctrl.spec = spec
+            en_res = score_qwen4_bpb_stream(
+                self.model, self.tokenizer, self.ctrl, en_sub, batch_size=self.args.eval_batch_size,
+            )
+            gate_check[spec.name] = {
+                "en_bpb": en_res["bpb"],
+                "rate": en_res["realized_lookup_rate"],
+                "physical_rate": en_res["physical_lookup_rate"],
+            }
             print(
                 f"[smoke] {spec.name:30s} | rate={en_res['realized_lookup_rate']:.3f} | "
-                f"EN={en_res['bpb']:.4f} | PopQA={pq_res['all_bpb']:.4f}",
+                f"phys={en_res['physical_lookup_rate']:.3f} | EN={en_res['bpb']:.4f}",
                 flush=True,
             )
 
@@ -1511,9 +1371,9 @@ class OfficialHNetExperiment:
         scope: str,
         dechunk_pos: str,
         corpus_key: str,
-    ) -> tuple[dict, dict, OfficialHNetQwenEngram]:
+    ) -> tuple[dict, OfficialHNetQwenEngram]:
         """
-        Train one official H-Net (BRM) or matched stride control from a clean PLE snapshot and evaluate it.
+        Train one official H-Net (BRM) or matched stride control from a clean PLE snapshot and save its checkpoint.
         """
         seed_everything(self.args.seed)
         restore_engram_projections(self.ple, self.ple_snapshot)
@@ -1543,33 +1403,7 @@ class OfficialHNetExperiment:
                     "bits": int(self.args.bits),
                 },
             )
-        eval_res = {} if self.args.train_only == "yes" else self.evaluate_condition(OfficialHNetPLEHook(self.ple, module))
-        return train_stats, eval_res, module
-
-    def _eval_saved_int2_variant(self, module: OfficialHNetQwenEngram) -> dict:
-        """
-        Evaluate an already-trained BRM module under 2-bit table quantization (zero extra training).
-        """
-        orig_bits = module.bits
-        module.bits = 2
-        res = self.evaluate_condition(OfficialHNetPLEHook(self.ple, module))
-        module.bits = orig_bits
-        return res
-
-    def _log_variant(self, name: str, e_res: dict) -> None:
-        """
-        Print a compact single-line summary for one completed Qwen4 / Qwen3.8 BRM or baseline condition.
-        """
-        stab = e_res["noisy_stability"]
-        mid = len(stab) // 2
-        l_mid = stab[mid]["cos_mean"] if stab else float("nan")
-        pq = e_res["popqa_bpb"].get("all_bpb", float("nan"))
-        print(
-            f"[brm] {name:28s} | rate={e_res['domain_bpb']['fineweb_en']['realized_lookup_rate']:.3f} | "
-            f"EN={e_res['domain_bpb']['fineweb_en']['bpb']:.4f} | ZH={e_res['domain_bpb']['chinese_zh']['bpb']:.4f} | "
-            f"PopQA={pq:.4f} | 6t={e_res['downstream']['mean_6task_acc']:.3f} | L{mid}={l_mid:.3f}",
-            flush=True,
-        )
+        return train_stats, module
 
     def _variant_plan(self) -> list[tuple[str, float, int | None, str | None, str, str, str]]:
         """
@@ -1589,9 +1423,9 @@ class OfficialHNetExperiment:
             ("brm_n4_en_only_int4", 4.0, None, "brm_n4_en_only_int4.pt", "router+engram", "pre", "en"),
         ]
 
-    def _save_progress(self, out_path: Path, training_summary: dict, results: dict, t0: float) -> None:
+    def _save_progress(self, out_path: Path, training_summary: dict, t0: float) -> None:
         """
-        Persist progressive training and evaluation results after each finished condition.
+        Persist progressive training summary after each finished checkpoint.
         """
         payload = {
             "model_id": self.args.model_id,
@@ -1604,27 +1438,15 @@ class OfficialHNetExperiment:
             "ratio_alpha": self.args.ratio_alpha,
             "train_docs_en": len(self.corpora["en"]),
             "train_docs_multilingual": len(self.corpora["multilingual"]),
-            "dataset_counts": self.data["counts"],
             "training_summary": training_summary,
-            "results": results,
             "elapsed_seconds": time.time() - t0,
         }
         save_json_atomic(out_path, payload)
         mirror_output_dir(out_path.parent)
 
-    def _should_cleanup_recon_cache(self) -> bool:
-        """
-        Return whether per-corpus `recon_cache` folders should be deleted once their variants finish.
-        """
-        if self.args.cleanup_recon_cache == "yes":
-            return True
-        if self.args.cleanup_recon_cache == "no":
-            return False
-        return ("Qwen3.8" in self.args.model_id) or (self.args.stream_load == "yes")
-
     def run(self) -> Path:
         """
-        Execute the smoke check or full BRM training + ablation suite with incremental checkpointing.
+        Execute the smoke check or full Qwen4 BRM checkpoint training schedule with resume support.
         """
         if self.args.smoke_only == "yes":
             out_path = self.run_smoke_check()
@@ -1636,10 +1458,10 @@ class OfficialHNetExperiment:
                 resume=(self.args.resume == "yes"),
                 expected_model_id=self.args.model_id,
                 expected_stamp=self.resume_stamp,
-                empty_factory=lambda: {"results": {}, "training_summary": {}},
+                empty_factory=lambda: {"training_summary": {}},
             )
-            results, training_summary = dict(prior.get("results", {})), dict(prior.get("training_summary", {}))
-            cleanup_cache = self._should_cleanup_recon_cache()
+            training_summary = dict(prior.get("training_summary", {}))
+            cleanup_cache = self.args.cleanup_recon_cache == "yes"
 
             last_corpus: str | None = None
             for name, ratio, stride, ckpt, scope, dechunk_pos, corpus_key in self._variant_plan():
@@ -1652,48 +1474,25 @@ class OfficialHNetExperiment:
                     self.cached_batches.pop(last_corpus, None)
                 last_corpus = corpus_key
 
-                ckpt_exists = ckpt is None or (self.args.out_dir / ckpt).is_file()
-                if self.args.train_only == "yes" and ckpt is not None and ckpt_exists and self.args.resume == "yes":
+                ckpt_exists = ckpt is not None and (self.args.out_dir / ckpt).is_file()
+                if ckpt_exists and name in training_summary and self.args.resume == "yes":
                     print(f"[brm] Skipping already-saved checkpoint: {ckpt}", flush=True)
                     continue
-                if name in results and ckpt_exists:
-                    print(f"[brm] Skipping completed variant: {name}", flush=True)
-                    continue
                 self.ple.forward = self.ctrl._orig_forward
-                t_stats, e_res, trained_mod = self.run_variant(name, ratio, stride, ckpt, scope, dechunk_pos, corpus_key)
+                t_stats, _ = self.run_variant(name, ratio, stride, ckpt, scope, dechunk_pos, corpus_key)
                 training_summary[name] = t_stats
-                if self.args.train_only == "yes":
-                    print(
-                        f"[brm-train] {name:28s} | best_step={t_stats.get('best_step')} "
-                        f"| val_loss={t_stats.get('best_val_loss', float('nan')):.4f} "
-                        f"| val_rate={t_stats.get('best_val_rate', float('nan')):.3f}",
-                        flush=True,
-                    )
-                    self._save_progress(out_path, training_summary, results, t0)
-                    continue
-                results[name] = e_res
-                self._log_variant(name, results[name])
-                self._save_progress(out_path, training_summary, results, t0)
-                if name == "brm_n4_int4" and "brm_n4_int2" not in results:
-                    results["brm_n4_int2"] = self._eval_saved_int2_variant(trained_mod)
-                    self._log_variant("brm_n4_int2", results["brm_n4_int2"])
-                    self._save_progress(out_path, training_summary, results, t0)
+                print(
+                    f"[brm-train] {name:28s} | best_step={t_stats.get('best_step')} "
+                    f"| val_loss={t_stats.get('best_val_loss', float('nan')):.4f} "
+                    f"| val_rate={t_stats.get('best_val_rate', float('nan')):.3f}",
+                    flush=True,
+                )
+                self._save_progress(out_path, training_summary, t0)
 
-            if self.args.train_only != "yes":
-                restore_engram_projections(self.ple, self.ple_snapshot)
-                self.ple.forward = self.ctrl._wrapped_forward
-                for base_name, base_spec in (("on", ModeSpec("on")), ("off", ModeSpec("off", "off"))):
-                    if base_name in results:
-                        continue
-                    results[base_name] = self.evaluate_condition(self.ctrl, base_spec)
-                    self._log_variant(base_name, results[base_name])
-                    self._save_progress(out_path, training_summary, results, t0)
             if cleanup_cache:
                 shutil.rmtree(self.args.out_dir / "recon_cache", ignore_errors=True)
             print(f"[brm] Saved {out_path} ({time.time() - t0:.1f}s)", flush=True)
 
-        if self.tap is not None:
-            self.tap.detach()
         del self.model
         gc.collect()
         if torch.cuda.is_available():
@@ -1703,9 +1502,9 @@ class OfficialHNetExperiment:
 
 def parse_args() -> argparse.Namespace:
     """
-    Parse CLI options for unsupervised official H-Net (BRM) training on Qwen4 / Qwen3.8.
+    Parse CLI options for unsupervised official H-Net (BRM) training on Qwen4-35B-A3B.
     """
-    parser = argparse.ArgumentParser(description="Train verbatim official H-Net dynamic chunking on frozen Engram LLMs.")
+    parser = argparse.ArgumentParser(description="Train verbatim official H-Net dynamic chunking on frozen Qwen4-35B-A3B.")
     parser.add_argument("--model-id", default="Qwen/Qwen4-35B-A3B-FP8")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", default="auto")
@@ -1713,9 +1512,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--gpu-layers", type=int, default=40)
     parser.add_argument("--cpu-layers", type=int, default=0)
     parser.add_argument("--cluster-auto", choices=("yes", "no"), default="no")
-    parser.add_argument("--expert-quant", choices=("auto", "none", "nf4"), default="none")
-    parser.add_argument("--stream-load", choices=("auto", "yes", "no"), default="auto")
-    parser.add_argument("--lut-cache-dir", type=Path, default=Path(".cache/qwen38_lut"))
     parser.add_argument("--objective", choices=("lm", "layer_recon"), default="layer_recon")
     parser.add_argument("--schedule", choices=("full", "canonical"), default="full")
     parser.add_argument("--bits", type=int, default=4)
@@ -1731,15 +1527,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--eval-batch-size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--ratio-alpha", type=float, default=HNET_RATIO_LOSS_ALPHA)
-    parser.add_argument("--max-domain-docs", type=int, default=DEFAULT_DOMAIN_DOCS)
-    parser.add_argument("--max-popqa", type=int, default=DEFAULT_POPQA_ROWS)
-    parser.add_argument("--max-mc", type=int, default=DEFAULT_MC_ROWS)
-    parser.add_argument("--max-hellaswag", type=int, default=DEFAULT_HELLASWAG_ROWS)
-    parser.add_argument("--max-xwinograd", type=int, default=DEFAULT_XWINOGRAD_ROWS)
-    parser.add_argument("--max-stab", type=int, default=160)
     parser.add_argument("--resume", choices=("yes", "no"), default="yes")
     parser.add_argument("--smoke-only", choices=("yes", "no"), default="no")
-    parser.add_argument("--train-only", choices=("yes", "no"), default="no")
+    parser.add_argument("--train-only", choices=("yes", "no"), default="yes")
     parser.add_argument("--cleanup-recon-cache", choices=("auto", "yes", "no"), default="auto")
     return parser.parse_args()
 

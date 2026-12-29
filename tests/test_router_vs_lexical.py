@@ -20,8 +20,8 @@ import torch
 
 from evaluation import analyze_form_meaning_stats as fm_stats
 from evaluation import analyze_router_vs_lexical as rvl
-from evaluation import audit_blt_engram as blt_audit
 from evaluation import audit_form_meaning as fm_audit
+from evaluation import engram_adapters
 from evaluation import eval_acl_qwen4_suite as q4_suite
 from evaluation import train_hnet_blt as blt_train
 from evaluation.qwen4_router_ops import (
@@ -35,7 +35,7 @@ from evaluation.qwen4_router_ops import (
     classify_subword_token,
 )
 from memory.official_hnet import RoutingModule
-from test_ruler_kv_step_parity import _MockDynamicCache, _MockQwen4Model
+from test_qwen4_kv_step_parity import _MockDynamicCache, _MockQwen4Model
 
 
 class _MockLexicalTokenizer:
@@ -458,7 +458,7 @@ def test_blt_dynamo_recompile_and_smoke_order() -> None:
     """
     smoke_src = inspect.getsource(blt_train._run_blt_smoke_check)
     assert smoke_src.index("_eval_blt_popqa") < smoke_src.index("hook.active_tables")
-    dyn_src = inspect.getsource(blt_audit._configure_blt_flex_attention)
+    dyn_src = inspect.getsource(engram_adapters._configure_blt_flex_attention)
     assert "recompile_limit" in dyn_src and "accumulated_recompile_limit" in dyn_src
 
 
@@ -499,7 +499,6 @@ def test_candidate_sentences_and_thin_launcher_cli_parity(monkeypatch) -> None:
         "--data-dir": ".cache/data",
         "--out-path": "auto",
         "--offload-dir": "/tmp/offload",
-        "--lut-cache-dir": ".cache/qwen38_lut",
         "--gpu-layers": "2",
         "--cpu-layers": "0",
         "--cluster-auto": "no",

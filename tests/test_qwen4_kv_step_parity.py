@@ -1,24 +1,21 @@
 """
 Unit and integration tests for KV-cached stepwise BRM decoding, 2-token cached n-gram hashing,
-batched `step_dechunk_layer`, bit-exact `quantize_on_gather`, and Pass-D `RULER MQ-NIAH`.
+batched `step_dechunk_layer`, and bit-exact `quantize_on_gather` on Qwen4-35B-A3B.
 """
 
 from __future__ import annotations
 
 from types import SimpleNamespace
-import sys
 
 import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from data.ruler_niah import _build_mq_niah_sample, load_ruler_mq_niah, load_ruler_wordlist, score_ruler_prediction
 from evaluation.acl_qwen4_scorers import (
     _build_decode_schedule,
     _greedy_decode_batch,
     _greedy_generate_kv,
-    score_ruler_mq_niah,
 )
 from evaluation.qwen4_router_ops import (
     ModeSpec,
@@ -484,54 +481,6 @@ def test_quantize_on_gather_bit_exact_int4_and_int2(head_dim: int, bits: int) ->
     assert torch.equal(quant_on_gather, gathered_pre)
 
 
-def test_ruler_mq_niah_dry_run_scoring_and_end_to_end(tmp_path) -> None:
-    """
-    Verify verbatim RULER MQ-NIAH dry-run prompt generation, scoring edge cases, and KV runner.
-    """
-    tok = _WordHashTokenizer()
-    by_len, manifest = load_ruler_mq_niah(
-        tok,
-        context_lengths=(256, 512),
-        items_per_length=4,
-        tokens_to_generate=16,
-        seed=42,
-        dry_run=True,
-        cache_dir=tmp_path / "ruler",
-    )
-    assert manifest["num_needles"] == 4
-    for ctx_len in (256, 512):
-        assert len(by_len[ctx_len]) == 4
-        for item in by_len[ctx_len]:
-            assert len(item["outputs"]) == 4
-            assert len(tok.encode(item["prompt"])) <= ctx_len - 16
-            for val in item["outputs"]:
-                assert val in item["prompt"]
-
-    # Verify official recall vs word-boundary strict all-4 EM.
-    vals = ["1234567", "2345678", "3456789", "4567890"]
-    assert score_ruler_prediction("1234567, 2345678, 3456789, and 4567890.", vals) == (1.0, 1)
-    assert score_ruler_prediction("912345678, 2345678, 3456789, and 4567890.", vals) == (1.0, 0)
-    assert score_ruler_prediction("1234567 and 4567890 only.", vals) == (0.5, 0)
-
-    # End-to-end Pass-D scorer execution on the synthetic 4-layer model.
-    vocab_n = max(len(tok._s2i) + 16, 256)
-    model = _MockQwen4Model(vocab_size=vocab_n, hidden_size=64, hc_count=4).eval()
-    controller = Qwen4ExtendedEngramController(model)
-    controller.spec = ModeSpec("fixed_stride_n4_engram_int4", "fixed_stride", "ema", 4, 0.5, 0.25, "pre")
-    res = score_ruler_mq_niah(
-        model,
-        controller,
-        tok,
-        {256: by_len[256][:2]},
-        batch_sizes={256: 2},
-        max_new_tokens=6,
-    )
-    assert "256" in res and "macro_avg" in res
-    assert res["256"]["n_items"] == 2
-    assert 0.0 <= res["256"]["prefill_lookup_rate"] <= 1.0
-    assert 0.0 <= res["256"]["decode_lookup_rate"] <= 1.0
-
-
 class _ForcedEOSLMHead(nn.Module):
     """
     Deterministic LM head emitting `eos_id` for sequences whose hidden state carries positive marker, else token 5.
@@ -554,45 +503,10 @@ class _ForcedEOSLMHead(nn.Module):
         return logits
 
 
-class _FakeWonderwordsRandomWord:
-    """
-    Stub matching `wonderwords.random_word._get_words_from_text_file` for offline verbatim-loader checks.
-    """
-
-    seen_files: list[str] = []
-
-    @classmethod
-    def _get_words_from_text_file(cls, fname: str) -> list[str]:
-        cls.seen_files.append(fname)
-        return ["apple", "river"] if fname == "nounlist.txt" else ["bright", "calm"]
-
-
-def _assert_ruler_space_join_and_wonderwords(monkeypatch: pytest.MonkeyPatch) -> None:
-    """
-    Verify RULER haystack joins sentences with spaces (no newlines) and loads verbatim `wonderwords` files.
-    """
-    import random  # noqa: PLC0415
-
-    prompt, _, _, _ = _build_mq_niah_sample(
-        ["Sentence one.", "Sentence two.", "Sentence three."] * 20, 40, ["a-b", "c-d", "e-f", "g-h"], random.Random(7),
-    )
-    ctx_body = prompt.split("afterwards.\n", 1)[1].split("\nWhat are all the special magic numbers", 1)[0]
-    assert "\n" not in ctx_body and "One of the special magic numbers" in ctx_body
-
-    _FakeWonderwordsRandomWord.seen_files = []
-    monkeypatch.setitem(sys.modules, "wonderwords", SimpleNamespace(random_word=_FakeWonderwordsRandomWord))
-    wl = load_ruler_wordlist(dry_run=False)
-    assert _FakeWonderwordsRandomWord.seen_files == ["nounlist.txt", "adjectivelist.txt"]
-    assert wl == ["bright-apple", "bright-river", "calm-apple", "calm-river"]
-
-
-def test_dynamic_cache_v5_conv_state_and_count_matched_active_kv_decode(
-    tmp_path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_dynamic_cache_v5_conv_state_and_count_matched_active_kv_decode() -> None:
     """
     Verify v5 `DynamicCache` conv-state reads without `get_conv_state`, early-EOS active-mask lookup invariance,
-    count-matched `uniform_matched` KV decode, `" "` haystack join, and verbatim `wonderwords` wordlist loading.
+    and count-matched `uniform_matched` KV decode.
     """
     torch.manual_seed(43)
     cache = _MockDynamicCache()
@@ -634,8 +548,6 @@ def test_dynamic_cache_v5_conv_state_and_count_matched_active_kv_decode(
     )
     assert stats_um["per_item_prefill_hits"] == [2, 3]
     assert stats_um["per_item_decode_hits"] == [3, 1]
-    _assert_ruler_space_join_and_wonderwords(monkeypatch)
-    assert tmp_path is not None
 
 
 def test_real_transformers_v5_dynamic_cache_conv_state_parity() -> None:

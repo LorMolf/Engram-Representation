@@ -36,15 +36,19 @@ from data.eval_splits import (
     load_unified_eval_data,
 )
 from evaluation.acl_bootstrap_stats import model_slug_from_id
-from evaluation.audit_qwen4_engram import QWEN4_GATE_EPS, compute_hnet_cosine_boundary_score
 from evaluation.engram_adapters import (
+    BLT_EVAL_MAX_BYTES,
+    _encode_byte_batch,
     analyze_hnet_concept_clustering,
     input_device,
+    load_blt_model,
     load_qwen_engram_model,
 )
 from evaluation.qwen4_router_ops import (
     EN_STOPWORDS,
+    QWEN4_GATE_EPS,
     classify_subword_token as _classify_subword,
+    compute_hnet_cosine_boundary_score,
     load_brm_checkpoint,
     quantize_engram_rows,
     restore_engram_projections,
@@ -527,8 +531,6 @@ def _analyze_blt_checkpoint(
     """
     Evaluate one saved BLT BRM `RoutingModule` across all domains for UTF-8 enrichment and chunk stats.
     """
-    from evaluation.audit_blt_engram import BLT_EVAL_MAX_BYTES, _encode_byte_batch  # noqa: PLC0415
-
     rm = RoutingModule(d_model=int(tok_emb.embedding_dim)).to(dev)
     rm.load_state_dict(torch.load(cpath, map_location=dev, weights_only=True)["routing_module"])
     rm.eval()
@@ -551,10 +553,8 @@ def _analyze_blt_checkpoint(
 
 def run_blt_analysis(args: argparse.Namespace) -> dict:
     """
-    Execute BLT-1B byte-level H-Net routing analyses (UTF-8 enrichment, chunk lengths, noise shift).
+    Execute BLT-1B/7B byte-level H-Net routing analyses (UTF-8 enrichment, chunk lengths, noise shift).
     """
-    from evaluation.audit_blt_engram import load_blt_model  # noqa: PLC0415
-
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, tokenizer, _ = load_blt_model(args.model_id, None, dev, lut_device=args.lut_device)
     tok_emb = model.local_encoder.tok_embeddings

@@ -26,7 +26,6 @@ dependencies = [
 eval = [
     "lm-eval>=0.4.5",
     "mteb>=1.20.0",
-    "wonderwords==2.2.0",
 ]
 dev = [
     "pytest>=8.0.0",
@@ -36,12 +35,6 @@ qwen4 = [
     "huggingface-hub>=0.28.0",
     "safetensors>=0.4.5",
     "kernels>=0.11.0",
-    "wonderwords==2.2.0",
-]
-deepseek = [
-    "transformers @ git+https://github.com/huggingface/transformers.git@d21dedb0b9e270a24da1f0df4cc169510b54dd8d",
-    "huggingface-hub>=0.28.0",
-    "safetensors>=0.4.5",
 ]
 blt = [
     "transformers @ git+https://github.com/huggingface/transformers.git@d21dedb0b9e270a24da1f0df4cc169510b54dd8d",
@@ -68,7 +61,6 @@ where = ["src"]
 pythonpath = [
     "src",
     "third_party/Engram",
-    "third_party/ConceptMoE",
     "third_party/hnet",
     "third_party/blt",
 ]

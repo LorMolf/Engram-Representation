@@ -19,7 +19,7 @@ from data.form_meaning_datasets import (
     content_mask_qwen4,
     final_true_index_mask,
 )
-from evaluation.engram_adapters import input_device
+from evaluation.engram_adapters import _encode_byte_batch, input_device
 from evaluation.qwen4_router_ops import (
     ModeSpec,
     Qwen4ExtendedEngramController,
@@ -34,16 +34,15 @@ from evaluation.qwen4_router_ops import (
 
 QWEN4_FM_LAYERS = ("L0", "L2", "L12", "L20", "L28", "L36")
 QWEN4_DECODER_TAPS = (2, 12, 20, 28, 36)
-QWEN38_FM_LAYERS = ("L0", "L2", "L14", "L24", "L34", "L44")
-QWEN38_DECODER_TAPS = (2, 14, 24, 34, 44)
 BLT_FM_STAGES = ("enc_out", "global_mid", "global_out", "dec_mid", "dec_out")
 
 
 def qwen_decoder_taps_for_layers(num_hidden_layers: int) -> tuple[int, ...]:
     """
-    Return form-vs-meaning decoder layer taps (`(2,12,20,28,36)` for 40L Qwen4; `(2,14,24,34,44)` for 48L Qwen3.8).
+    Return form-vs-meaning decoder layer taps (`(2, 12, 20, 28, 36)` for 40L Qwen4).
     """
-    return QWEN38_DECODER_TAPS if int(num_hidden_layers) >= 48 else QWEN4_DECODER_TAPS
+    del num_hidden_layers
+    return QWEN4_DECODER_TAPS
 
 
 def qwen_fm_layers_for_taps(decoder_taps: tuple[int, ...]) -> tuple[str, ...]:
@@ -55,7 +54,7 @@ def qwen_fm_layers_for_taps(decoder_taps: tuple[int, ...]) -> tuple[str, ...]:
 
 def qwen_primary_layer_from_layers(layers: list[str] | tuple[str, ...]) -> str:
     """
-    Return the mid-depth decoder tap label (`L20` on 40L Qwen4, `L24` on 48L Qwen3.8).
+    Return the mid-depth decoder tap label (`L20` on 40L Qwen4).
     """
     dec = [lay for lay in layers if lay != "L0"]
     assert dec, f"expected at least one decoder tap in layers={layers}"
@@ -677,8 +676,6 @@ def _get_blt_batch_tensors(
     """
     Encode one BLT batch and compute or retrieve cloned `patch_lengths` from `patch_cache`.
     """
-    from evaluation.audit_blt_engram import _encode_byte_batch  # noqa: PLC0415
-
     key = (bool(isolated_patching), tuple(b_texts))
     if patch_cache is not None and key in patch_cache:
         tc, vc, plc = patch_cache[key]

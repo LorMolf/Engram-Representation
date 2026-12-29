@@ -27,13 +27,11 @@ import torch
 import torch.nn.functional as F
 
 from data.form_meaning_datasets import char_spans_to_bpe_mask, content_mask_qwen4, final_true_index_mask
-from data.ruler_niah import RULER_TOKENS_TO_GENERATE, score_ruler_prediction
 from evaluation.acl_bootstrap_stats import (
     popqa_first_line_match,
     popqa_strict_alias_em,
     summarize_surprisal_stratification,
 )
-from evaluation.audit_qwen4_reviewer_suite import _batch_ce_sums, _forward_hidden_or_logits, _lm_head_device, _row_ce_sum
 from evaluation.engram_adapters import input_device
 from evaluation.form_meaning_collectors import Qwen4FormMeaningCollector, _EarlyStopForward, make_sorted_batches
 from evaluation.qwen4_router_ops import Qwen4ExtendedEngramController, build_uniform_matched_mask
@@ -41,12 +39,80 @@ from evaluation.qwen4_router_ops import Qwen4ExtendedEngramController, build_uni
 
 BLIMP_QWEN4_PREFIX = "\n"
 QWEN4_FIXED_LAYERS = (2, 12, 20, 28)
-QWEN38_FIXED_LAYERS = (2, 14, 24, 34)
-RULER_DEFAULT_BATCH_SIZES = {
-    4096: 4,
-    8192: 2,
-    16384: 1,
-}
+
+
+def _lm_head_device(model) -> torch.device | None:
+    """
+    Resolve the execution device of `model.lm_head`, returning `None` when disk-offloaded.
+    """
+    hook = getattr(model.lm_head, "_hf_hook", None)
+    if hook is not None and getattr(hook, "execution_device", None) is not None:
+        return torch.device(hook.execution_device)
+    param_dev = next(model.lm_head.parameters()).device
+    return None if param_dev.type == "meta" else param_dev
+
+
+def _forward_hidden_or_logits(model, ids: torch.Tensor, mask: torch.Tensor) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+    """
+    Return `(last_hidden_state, None)` on Qwen4-style models to avoid full-batch `[B, L, V]` logits OOM.
+    """
+    if hasattr(model, "model") and hasattr(model.model, "language_model") and hasattr(model, "lm_head"):
+        out = model.model.language_model(input_ids=ids, attention_mask=mask, use_cache=False)
+        return out.last_hidden_state, None
+    return None, model(input_ids=ids, attention_mask=mask, use_cache=False).logits
+
+
+def _row_ce_sum(
+    model,
+    last_hidden: torch.Tensor | None,
+    logits: torch.Tensor | None,
+    row_idx: int,
+    sel_mask: torch.Tensor,
+    row_targets: torch.Tensor,
+) -> float:
+    """
+    Compute exact token cross-entropy sum for one row via chunked `lm_head` or precomputed logits.
+    """
+    if last_hidden is not None:
+        h_sel = last_hidden[row_idx, :-1][sel_mask]
+        lm_dev = _lm_head_device(model)
+        row_logits = model.lm_head(h_sel.to(lm_dev) if lm_dev is not None else h_sel).float()
+        return float(F.cross_entropy(row_logits, row_targets.to(row_logits.device), reduction="sum").item())
+    assert logits is not None
+    row_logits = logits[row_idx, :-1, :][sel_mask].float()
+    return float(F.cross_entropy(row_logits, row_targets.to(row_logits.device), reduction="sum").item())
+
+
+def _batch_ce_sums(
+    model,
+    last_hidden: torch.Tensor | None,
+    logits: torch.Tensor | None,
+    sel_masks: list[torch.Tensor],
+    row_targets: list[torch.Tensor],
+    chunk_tokens: int = 256,
+) -> list[float]:
+    """
+    Compute exact per-row cross-entropy sums via bounded-memory chunked `lm_head` projections.
+    """
+    if last_hidden is not None:
+        h_chunks = [last_hidden[i, :-1][m] for i, m in enumerate(sel_masks)]
+        lengths = [int(h.shape[0]) for h in h_chunks]
+        total_toks = sum(lengths)
+        if total_toks == 0:
+            return [0.0] * len(lengths)
+        lm_dev = _lm_head_device(model)
+        h_cat, t_cat = torch.cat(h_chunks, dim=0), torch.cat(row_targets, dim=0)
+        loss_parts: list[torch.Tensor] = []
+        for pos in range(0, total_toks, chunk_tokens):
+            h_sl = h_cat[pos : pos + chunk_tokens]
+            logits_sl = model.lm_head(h_sl.to(lm_dev) if lm_dev is not None else h_sl).float()
+            loss_parts.append(F.cross_entropy(logits_sl, t_cat[pos : pos + chunk_tokens].to(logits_sl.device), reduction="none").cpu())
+        return [float(seg.sum().item()) for seg in torch.cat(loss_parts, dim=0).split(lengths)]
+    assert logits is not None
+    return [
+        float(F.cross_entropy(logits[i, :-1, :][m].float(), t.to(logits.device), reduction="sum").item())
+        for i, (m, t) in enumerate(zip(sel_masks, row_targets))
+    ]
 
 
 def _build_gpt2_byte_decoder() -> dict[str, int]:
@@ -1210,146 +1276,6 @@ def eval_qwen4_paws_train_val(
         hits = _fit_train_val_pair_probe(_l2_normalize(tr_pools["mean"][key]), _l2_normalize(va_pools["mean"][key]), y_tr, y_va)
         out["layers"][key] = {"probe_acc": float(hits.mean()), "per_item_correct": hits.tolist()}
     return out
-
-
-def _summarize_ruler_length(
-    items: list[dict],
-    generations: list[str],
-    seq_lookups: list[int],
-    decode_lookups: list[int],
-    decode_steps: list[int],
-    target_decode_counts: list[int] | None,
-    max_seen: int,
-    rates: tuple[int, int, int, int],
-    elapsed: float,
-) -> dict:
-    """
-    Score all RULER MQ-NIAH generations for one context length and package per-item diagnostics.
-    """
-    recalls, strict_ems = [], []
-    for pred, it in zip(generations, items):
-        rec, sem = score_ruler_prediction(pred, it["outputs"])
-        recalls.append(rec)
-        strict_ems.append(sem)
-    pf_h, pf_t, dc_h, dc_t = rates
-    out = {
-        "ruler_recall": float(np.mean(recalls)),
-        "strict_all4_em": float(np.mean(strict_ems)),
-        "n_items": len(items),
-        "max_prompt_tokens": int(max_seen),
-        "prefill_lookup_rate": float(pf_h / max(pf_t, 1)),
-        "decode_lookup_rate": float(dc_h / max(dc_t, 1)),
-        "elapsed_seconds": float(elapsed),
-        "per_item_recall": recalls,
-        "per_item_strict_em": strict_ems,
-        "seq_lookups": seq_lookups,
-        "decode_lookups": decode_lookups,
-        "decode_steps": decode_steps,
-        "generations": generations,
-    }
-    if target_decode_counts is not None:
-        out["target_decode_lookups"] = [int(v) for v in target_decode_counts]
-    return out
-
-
-def _score_ruler_one_length(
-    model,
-    controller: Qwen4ExtendedEngramController,
-    tokenizer,
-    items: list[dict],
-    max_len: int,
-    batch_size: int,
-    max_new_tokens: int,
-    dev: torch.device,
-    pad: int,
-    eos_id: int,
-    target_counts: list[int] | None,
-    target_decode_counts: list[int] | None = None,
-    target_decode_steps: list[int] | None = None,
-) -> dict:
-    """
-    Evaluate all RULER MQ-NIAH items at one context length using KV-cached stepwise BRM decoding.
-    """
-    t0 = time.time()
-    encoded = [tokenizer.encode(it["prompt"], add_special_tokens=False) for it in items]
-    max_seen = max(len(s) for s in encoded)
-    assert max_seen + max_new_tokens <= max_len, f"RULER prompt {max_seen}+{max_new_tokens} > {max_len}"
-
-    n = len(items)
-    generations, seq_lookups, decode_lookups, decode_steps = [""] * n, [0] * n, [0] * n, [0] * n
-    pf_h, pf_t, dc_h, dc_t = 0, 0, 0, 0
-    order = sorted(range(n), key=lambda i: len(encoded[i]))
-
-    for start in range(0, n, batch_size):
-        idxs = order[start : start + batch_size]
-        bt = [int(target_counts[i]) for i in idxs] if target_counts is not None else None
-        bdt = [int(target_decode_counts[i]) for i in idxs] if target_decode_counts is not None else None
-        bds = [int(target_decode_steps[i]) for i in idxs] if target_decode_steps is not None else None
-        decoded, plook, kv_stats = _greedy_generate_kv(
-            model, tokenizer, controller, [encoded[i] for i in idxs],
-            max_new_tokens, pad, eos_id, dev, stop_on_newline=False,
-            batch_targets=bt, batch_decode_targets=bdt, batch_decode_steps=bds,
-        )
-        pf_h += int(kv_stats["prefill_hits"])
-        pf_t += int(kv_stats["prefill_total"])
-        dc_h += int(kv_stats["decode_hits"])
-        dc_t += int(kv_stats["decode_total"])
-        for orig_i, txt, cnt, dcnt, dst in zip(idxs, decoded, plook, kv_stats["per_item_decode_hits"], kv_stats["per_item_decode_steps"]):
-            generations[orig_i], seq_lookups[orig_i], decode_lookups[orig_i], decode_steps[orig_i] = txt, int(cnt), int(dcnt), int(dst)
-
-    return _summarize_ruler_length(
-        items, generations, seq_lookups, decode_lookups, decode_steps, target_decode_counts,
-        max_seen, (pf_h, pf_t, dc_h, dc_t), time.time() - t0,
-    )
-
-
-def score_ruler_mq_niah(
-    model,
-    controller: Qwen4ExtendedEngramController,
-    tokenizer,
-    ruler_by_len: dict[int, list[dict]],
-    batch_sizes: dict[int, int] | None = None,
-    max_new_tokens: int = RULER_TOKENS_TO_GENERATE,
-    device: torch.device | None = None,
-    target_counts_by_len: dict[str, list[int]] | None = None,
-    target_decode_by_len: dict[str, list[int]] | None = None,
-    target_decode_steps_by_len: dict[str, list[int]] | None = None,
-) -> dict:
-    """
-    Evaluate Pass D `RULER MQ-NIAH` across all target context lengths using KV-cached stepwise BRM.
-    """
-    controller.record_gate = False
-    controller.reset_stats()
-    dev, pad = (device if device is not None else input_device(model)), _pad_id(tokenizer)
-    eos_id = int(tokenizer.eos_token_id) if tokenizer.eos_token_id is not None else pad
-    bsz_map = batch_sizes if batch_sizes is not None else RULER_DEFAULT_BATCH_SIZES
-
-    by_length: dict[str, dict] = {}
-    all_recalls, all_strict = [], []
-    for ctx_len in sorted(ruler_by_len):
-        k_str = str(ctx_len)
-        res = _score_ruler_one_length(
-            model, controller, tokenizer, ruler_by_len[ctx_len], ctx_len, int(bsz_map.get(ctx_len, 1)),
-            max_new_tokens, dev, pad, eos_id,
-            target_counts_by_len.get(k_str) if target_counts_by_len is not None else None,
-            target_decode_counts=target_decode_by_len.get(k_str) if target_decode_by_len is not None else None,
-            target_decode_steps=target_decode_steps_by_len.get(k_str) if target_decode_steps_by_len is not None else None,
-        )
-        by_length[k_str] = res
-        all_recalls.extend(res["per_item_recall"])
-        all_strict.extend(res["per_item_strict_em"])
-
-    by_length["macro_avg"] = {
-        "ruler_recall": float(np.mean([by_length[str(k)]["ruler_recall"] for k in sorted(ruler_by_len)])),
-        "strict_all4_em": float(np.mean([by_length[str(k)]["strict_all4_em"] for k in sorted(ruler_by_len)])),
-        "pooled_ruler_recall": float(np.mean(all_recalls)) if all_recalls else None,
-        "pooled_strict_all4_em": float(np.mean(all_strict)) if all_strict else None,
-        "n_items": len(all_recalls),
-        "per_item_recall": all_recalls,
-        "per_item_strict_em": all_strict,
-        "realized_lookup_rate": float(controller.realized_lookup_rate()),
-    }
-    return by_length
 
 
 def _center_and_normalize_rows(mat: np.ndarray) -> np.ndarray:

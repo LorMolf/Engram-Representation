@@ -1,5 +1,5 @@
 #!/bin/bash
-# Create an isolated per-model uv virtualenv under .venvs/<UV_ENV> (base, qwen4, deepseek, blt, or all).
+# Create an isolated per-model uv virtualenv under .venvs/<UV_ENV> (base, qwen4, blt, or all).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../environment.sh"
 

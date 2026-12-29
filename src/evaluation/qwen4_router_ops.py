@@ -23,12 +23,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from evaluation.audit_qwen4_engram import (
-    EPS,
-    QWEN4_GATE_EPS,
-    apply_mask_to_padding_states,
-    compute_hnet_cosine_boundary_score,
-)
 from memory.official_hnet import (
     ChunkLayer,
     DeChunkLayer,
@@ -43,6 +37,86 @@ from memory.official_hnet import (
 
 if TYPE_CHECKING:
     from transformers.models.qwen4_moe import Qwen4MoeForConditionalGeneration
+
+
+# Numerical floor avoiding zero division in norms and gate denominators.
+EPS = 1e-12
+
+# Official Qwen4 signed-sqrt clamp matching modeling_qwen4_moe.py.
+QWEN4_GATE_EPS = 1e-6
+
+
+def apply_mask_to_padding_states(hidden_states: torch.Tensor, attention_mask: torch.Tensor | None) -> torch.Tensor:
+    """
+    Zero out padded sequence positions in `hidden_states` using 2D boolean/binary `attention_mask`.
+    """
+    if attention_mask is not None:
+        return (hidden_states * attention_mask[:, :, None]).to(hidden_states.dtype)
+    return hidden_states
+
+
+def compute_hnet_cosine_boundary_score(hidden_mean: torch.Tensor) -> torch.Tensor:
+    """
+    Compute unsupervised H-Net boundary surprisal `p_t = (1 - cos(h_t, h_{t-1})) / 2` in `[0, 1]`.
+    """
+    normed = F.normalize(hidden_mean.float(), dim=-1)
+    cos_sim = (normed[:, 1:] * normed[:, :-1]).sum(dim=-1)
+    p_tail = ((1.0 - cos_sim) / 2.0).clamp(0.0, 1.0)
+    return F.pad(p_tail, (1, 0), value=1.0)
+
+
+def build_qwen4_device_map(gpu_layers: int = 40, cpu_layers: int = 0, num_layers: int = 40) -> dict[str, int | str]:
+    """
+    Build a deterministic single-GPU device map pinning Layer-2 Engram LUT permanently in CPU RAM.
+    """
+    assert 2 <= gpu_layers <= num_layers, f"gpu_layers must be between 2 and {num_layers}"
+    assert cpu_layers >= 0 and gpu_layers + cpu_layers <= num_layers, f"gpu_layers + cpu_layers must be <= {num_layers}"
+    dmap: dict[str, int | str] = {
+        "model.visual": "disk",
+        "model.language_model.embed_tokens": 0,
+        "model.language_model.rotary_emb": 0,
+        "model.language_model.layers.0": 0,
+        "model.language_model.layers.1.linear_attn": 0,
+        "model.language_model.layers.1.mlp": 0,
+        "model.language_model.layers.1.attn_hyper_connection": 0,
+        "model.language_model.layers.1.mlp_hyper_connection": 0,
+        "model.language_model.layers.1.ple.ple_embedding": "cpu",
+        "model.language_model.layers.1.ple.key_proj": 0,
+        "model.language_model.layers.1.ple.value_proj": 0,
+        "model.language_model.layers.1.ple.norm_key": 0,
+        "model.language_model.layers.1.ple.norm_query": 0,
+        "model.language_model.layers.1.ple.norm_conv": 0,
+        "model.language_model.layers.1.ple.conv1d": 0,
+    }
+    for idx in range(2, num_layers):
+        dmap[f"model.language_model.layers.{idx}"] = 0 if idx < gpu_layers else ("cpu" if idx < gpu_layers + cpu_layers else "disk")
+    tail_dev: int | str = 0 if gpu_layers == num_layers else ("cpu" if gpu_layers + cpu_layers == num_layers else "disk")
+    dmap["model.language_model.hyper_connection_mixer"] = tail_dev
+    dmap["lm_head"] = tail_dev
+    return dmap
+
+
+def pin_engram_lut_on_cpu(model: Qwen4MoeForConditionalGeneration) -> None:
+    """
+    Materialize `layers[1].ple.ple_embedding` permanently in CPU RAM so accelerate never copies it onto GPU 0.
+    """
+    from accelerate.hooks import remove_hook_from_module  # noqa: PLC0415
+
+    pe = model.model.language_model.layers[1].ple.ple_embedding
+    for mod in (pe, pe.ngram_embedding):
+        if hasattr(mod, "_hf_hook"):
+            hook = mod._hf_hook
+            wmap = getattr(hook, "weights_map", None)
+            saved = {}
+            if wmap is not None:
+                for name, _ in mod.named_parameters(recurse=False):
+                    if name in wmap:
+                        saved[name] = wmap[name].to("cpu")
+            hook.execution_device = torch.device("cpu")
+            remove_hook_from_module(mod)
+            for name, tensor in saved.items():
+                setattr(mod, name, torch.nn.Parameter(tensor, requires_grad=False))
+    pe.to("cpu")
 
 
 # Number of multi-head n-gram slices in Qwen4 / Qwen3.8 Layer-2 PLE embeddings (`2 orders * 8 heads`).

@@ -2,8 +2,8 @@
 Provision isolated per-model `uv` virtual environments under `.venvs/<env_name>`.
 
 Each official Engram model family gets its own clean `uv` virtual environment so incompatible
-dependencies (`transformers` main for Qwen4/Qwen3.8/DeepSeek-V4.1, `xformers` + `bytelatent`
-deps for Meta BLT-1B/7B, standard eval stack for baseline audits/plots) never collide.
+dependencies (`transformers` pinned commit for Qwen4-35B-A3B, `xformers` + `bytelatent`
+deps for Meta BLT-1B/7B, standard eval stack for local analysis and tests) never collide.
 
 Usage:
     python -m setup.setup_uv_env --env qwen4 --venv-root .venvs --python-version 3.12
@@ -21,14 +21,13 @@ from pathlib import Path
 ENV_EXTRAS: dict[str, str] = {
     "base": ".[dev,eval]",
     "qwen4": ".[dev,qwen4]",
-    "deepseek": ".[dev,deepseek]",
     "blt": ".[dev,blt]",
 }
 
 
 def resolve_env_targets(env_name: str) -> list[str]:
     """
-    Expand `env_name` (`base`, `qwen4`, `deepseek`, `blt`, or `all`) into ordered target names.
+    Expand `env_name` (`base`, `qwen4`, `blt`, or `all`) into ordered target names.
     """
     if env_name == "all":
         return list(ENV_EXTRAS.keys())

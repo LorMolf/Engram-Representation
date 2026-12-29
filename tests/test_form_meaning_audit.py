@@ -25,7 +25,6 @@ from data.form_meaning_datasets import (
 )
 from evaluation.analyze_form_meaning_stats import _contrast_pair_rosters
 from evaluation.audit_form_meaning import _configure_qwen4_fm_mode
-from evaluation.audit_qwen4_reviewer_suite import _build_mode_specs, _prepare_controller_for_spec
 from evaluation.eval_acl_qwen4_suite import _QWEN4_CKPT_MODES
 from evaluation.form_meaning_collectors import make_sorted_batches
 from evaluation.form_meaning_metrics import (
@@ -197,41 +196,6 @@ def test_uniform_matched_mask_and_controller_parity() -> None:
     assert out_r.shape == h.shape
     assert ctrl.last_resample_changed_frac is not None and ctrl.last_resample_changed_frac > 0.90
     assert ctrl.last_gathered_row_rms is not None and ctrl.last_gathered_row_rms > 0.0
-
-
-def test_reviewer_suite_explicit_checkpoint_loading() -> None:
-    """
-    Verify Post-Gate loads `postgate` router+PLE, adapted stride loads `stride_n4` PLE, and frozen stays base.
-    """
-    ctrl = _make_toy_controller()
-    base_snap = snapshot_engram_projections(ctrl.ple)
-
-    r_n4 = RoutingModule(d_model=16).eval()
-    r_pg = RoutingModule(d_model=16).eval()
-    p_n4 = {k: v + 1.0 for k, v in base_snap.items()}
-    p_pg = {k: v + 2.0 for k, v in base_snap.items()}
-    p_st = {k: v + 3.0 for k, v in base_snap.items()}
-    ckpts = {
-        "n4": {"router": r_n4, "ple_proj": p_n4, "meta": {"dechunk_pos": "pre"}},
-        "postgate": {"router": r_pg, "ple_proj": p_pg, "meta": {"dechunk_pos": "post"}},
-        "stride_n4": {"router": None, "ple_proj": p_st, "meta": {"fixed_stride": 4}},
-    }
-    specs = {s.name: s for s in _build_mode_specs(0.5, 0.5, False, True, has_postgate=True, has_stride_n4=True)}
-
-    _prepare_controller_for_spec(ctrl, specs["brm_n4_postgate_int4_trained"], ckpts, base_snap)
-    assert ctrl.official_router is r_pg
-    assert torch.allclose(ctrl.ple.value_proj.weight.detach().cpu(), p_pg["value_proj.weight"])
-
-    _prepare_controller_for_spec(ctrl, specs["fixed_stride_n4_engram_int4"], ckpts, base_snap)
-    assert ctrl.official_router is None
-    assert torch.allclose(ctrl.ple.value_proj.weight.detach().cpu(), p_st["value_proj.weight"])
-
-    _prepare_controller_for_spec(ctrl, specs["brm_n4_hardzero_adapted_int4"], ckpts, base_snap)
-    assert ctrl.official_router is r_n4
-    assert torch.allclose(ctrl.ple.value_proj.weight.detach().cpu(), p_n4["value_proj.weight"])
-
-    _prepare_controller_for_spec(ctrl, specs["brm_n4_hardzero_int4"], ckpts, base_snap)
-    assert torch.allclose(ctrl.ple.value_proj.weight.detach().cpu(), base_snap["value_proj.weight"])
 
 
 def test_magpie_discontinuous_spans_no_pos0_drop_and_strict_bounds() -> None:

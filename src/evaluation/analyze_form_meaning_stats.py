@@ -421,7 +421,7 @@ def _compute_bpb_transparency(modes_out: dict, primary_layer: str) -> dict:
     return out
 
 
-_KNOWN_MODEL_SLUGS = ("qwen4", "qwen38", "blt_1b", "blt_7b", "deepseek_v41")
+_KNOWN_MODEL_SLUGS = ("qwen4", "blt_1b", "blt_7b")
 
 
 def resolve_form_meaning_out_path(cache_dir: Path, out_path: str | Path, model_id: str | None = None) -> Path:

@@ -39,7 +39,6 @@ from evaluation.acl_bootstrap_stats import (
 )
 from evaluation.acl_qwen4_scorers import _encode_strict_continuations, bpe_token_byte_length
 from evaluation.analyze_form_meaning_stats import resolve_form_meaning_out_path
-from evaluation.audit_blt_engram import resolve_blt_audit_out_dir
 from evaluation.audit_form_meaning import _load_brm_counts, resolve_form_meaning_paths
 from evaluation.eval_acl_blt_suite import (
     _merge_blt_output,
@@ -57,7 +56,6 @@ from evaluation.train_hnet_engram import (
     _recon_cache_valid,
     recon_cache_dir,
     resolve_train_engram_out_dir,
-    validate_qwen38_stage_a_args,
 )
 
 
@@ -251,25 +249,24 @@ class _FakeByteBPETokenizer:
         return mapping[text]
 
 
-def _assert_seven_entry_point_paths_distinct(tmp_path: Path) -> None:
+def _assert_entry_point_paths_distinct(tmp_path: Path) -> None:
     """
-    Verify all 7 evaluation/training entry points resolve distinct per-model paths and guard cross-model collisions.
+    Verify all evaluation/training entry points resolve distinct per-model paths and guard cross-model collisions.
     """
-    assert resolve_qwen_suite_paths("Qwen/Qwen3.8-Flash-Next-FP8", "auto", "auto", "auto") != resolve_qwen_suite_paths("Qwen/Qwen4-15B-A2B-Base", "auto", "auto", "auto")
+    assert resolve_qwen_suite_paths("Qwen/Qwen4-35B-A3B-FP8", "auto", "auto", "auto")[0].name == "qwen4_hnet_conv"
     assert resolve_blt_suite_paths("facebook/blt-7b", "auto", "auto", "auto") != resolve_blt_suite_paths("facebook/blt-1b", "auto", "auto", "auto")
-    assert resolve_train_engram_out_dir("Qwen/Qwen3.8-Flash-Next-FP8", "auto") != resolve_train_engram_out_dir("Qwen/Qwen4-15B-A2B-Base", "auto")
+    assert resolve_train_engram_out_dir("Qwen/Qwen4-35B-A3B-FP8", "auto").name == "qwen4_hnet_conv"
     assert resolve_train_blt_out_dir("facebook/blt-7b", "auto") != resolve_train_blt_out_dir("facebook/blt-1b", "auto")
-    assert resolve_blt_audit_out_dir("facebook/blt-7b", "auto") != resolve_blt_audit_out_dir("facebook/blt-1b", "auto")
-    assert resolve_form_meaning_paths("Qwen/Qwen3.8-Flash-Next-FP8", "auto", "auto", "auto") != resolve_form_meaning_paths("Qwen/Qwen4-15B-A2B-Base", "auto", "auto", "auto")
     assert resolve_form_meaning_paths("facebook/blt-7b", "auto", "auto", "auto") != resolve_form_meaning_paths("facebook/blt-1b", "auto", "auto", "auto")
+    assert resolve_form_meaning_paths("Qwen/Qwen4-35B-A3B-FP8", "auto", "auto", "auto") != resolve_form_meaning_paths("facebook/blt-1b", "auto", "auto", "auto")
 
-    c_q38 = tmp_path / "form_meaning_qwen38"
-    c_q38.mkdir(parents=True)
-    p_q38 = resolve_form_meaning_out_path(c_q38, "auto", model_id="Qwen/Qwen3.8-Flash-Next-FP8")
-    p_q4 = resolve_form_meaning_out_path(c_q38, "auto", model_id="Qwen/Qwen4-15B-A2B-Base")
-    assert p_q38 != p_q4 and "qwen38" in str(p_q38)
+    c_b7 = tmp_path / "form_meaning_blt7b"
+    c_b7.mkdir(parents=True)
+    p_b7 = resolve_form_meaning_out_path(c_b7, "auto", model_id="facebook/blt-7b")
+    p_q4 = resolve_form_meaning_out_path(c_b7, "auto", model_id="Qwen/Qwen4-35B-A3B-FP8")
+    assert p_b7 != p_q4 and "blt_7b" in str(p_b7)
     try:
-        resolve_form_meaning_out_path(c_q38, "results/blt_1b_form_meaning_audit.json", model_id="Qwen/Qwen3.8-Flash-Next-FP8")
+        resolve_form_meaning_out_path(c_b7, "results/blt_1b_form_meaning_audit.json", model_id="facebook/blt-7b")
     except ValueError:
         pass
     else:
@@ -278,57 +275,52 @@ def _assert_seven_entry_point_paths_distinct(tmp_path: Path) -> None:
 
 def test_resume_stamps_protect_unstamped_files_reject_cross_model_and_stamp_recon_cache(tmp_path: Path) -> None:
     """
-    Verify per-model path derivation across all 7 entry points, strict resume-stamp/merge/brm guards, Stage-A train-only guard, and recon cache validation.
+    Verify per-model path derivation across all entry points, strict resume-stamp/merge/brm guards, and recon cache validation.
     """
     import pytest  # noqa: PLC0415
 
-    _assert_seven_entry_point_paths_distinct(tmp_path)
+    _assert_entry_point_paths_distinct(tmp_path)
 
     # Unstamped and cross-model existing files must fail fast on resume=True.
     unstamped = tmp_path / "unstamped_state.json"
     unstamped.write_text(json.dumps({"modes": {"on": {}}}), encoding="utf-8")
-    stamp_q38 = {"model_id": "Qwen/Qwen3.8-Flash-Next-FP8", "pass": "shared"}
+    stamp_b7 = {"model_id": "facebook/blt-7b", "pass": "shared"}
     with pytest.raises(ValueError):
-        validate_or_init_resume_state(unstamped, True, "Qwen/Qwen3.8-Flash-Next-FP8", stamp_q38, lambda: {"modes": {}})
+        validate_or_init_resume_state(unstamped, True, "facebook/blt-7b", stamp_b7, lambda: {"modes": {}})
 
     stamped = tmp_path / "qwen4_state.json"
-    stamped.write_text(json.dumps({"resume_stamp": {"model_id": "Qwen/Qwen4-15B-A2B-Base"}, "modes": {}}), encoding="utf-8")
+    stamped.write_text(json.dumps({"resume_stamp": {"model_id": "Qwen/Qwen4-35B-A3B-FP8"}, "modes": {}}), encoding="utf-8")
     with pytest.raises(ValueError):
-        validate_or_init_resume_state(stamped, True, "Qwen/Qwen3.8-Flash-Next-FP8", stamp_q38, lambda: {"modes": {}})
+        validate_or_init_resume_state(stamped, True, "facebook/blt-7b", stamp_b7, lambda: {"modes": {}})
 
     # Merged output guards reject unstamped or cross-model files.
     with pytest.raises(ValueError):
-        _merge_suite_output(unstamped, "Qwen/Qwen3.8-Flash-Next-FP8", {"shared": {"modes": {}}}, None)
+        _merge_suite_output(unstamped, "Qwen/Qwen4-35B-A3B-FP8", {"shared": {"modes": {}}}, None)
     with pytest.raises(ValueError):
         _merge_blt_output(unstamped, "facebook/blt-7b", {"shared": {"modes": {}}})
-
-    # Qwen3.8 Stage A enforces --train-only yes.
-    with pytest.raises(ValueError):
-        validate_qwen38_stage_a_args("Qwen/Qwen3.8-Flash-Next-FP8", "layer_recon", "no", "auto")
-    assert validate_qwen38_stage_a_args("Qwen/Qwen3.8-Flash-Next-FP8", "layer_recon", "yes", "auto") is True
 
     # uniform_matched .npz loader verifies model_id and brm_n4_int4 ckpt_sha256.
     fm_dir = tmp_path / "fm_cache"
     fm_dir.mkdir(parents=True)
     (fm_dir / "manifest.json").write_text(
-        json.dumps({"model_id": "Qwen/Qwen4-15B-A2B-Base", "modes_meta": {"brm_n4_int4": {"ckpt_sha256": "aaa"}}}),
+        json.dumps({"model_id": "Qwen/Qwen4-35B-A3B-FP8", "modes_meta": {"brm_n4_int4": {"ckpt_sha256": "aaa"}}}),
         encoding="utf-8",
     )
     np.savez(fm_dir / "brm_n4_int4.npz", wic_s1__seq_counts=np.array([2, 3]))
     with pytest.raises(ValueError):
-        _load_brm_counts(fm_dir, expected_model_id="Qwen/Qwen3.8-Flash-Next-FP8", expected_brm_sha="aaa")
+        _load_brm_counts(fm_dir, expected_model_id="facebook/blt-7b", expected_brm_sha="aaa")
     with pytest.raises(ValueError):
-        _load_brm_counts(fm_dir, expected_model_id="Qwen/Qwen4-15B-A2B-Base", expected_brm_sha="bbb")
-    assert _load_brm_counts(fm_dir, expected_model_id="Qwen/Qwen4-15B-A2B-Base", expected_brm_sha="aaa")["wic_s1"].tolist() == [2, 3]
+        _load_brm_counts(fm_dir, expected_model_id="Qwen/Qwen4-35B-A3B-FP8", expected_brm_sha="bbb")
+    assert _load_brm_counts(fm_dir, expected_model_id="Qwen/Qwen4-35B-A3B-FP8", expected_brm_sha="aaa")["wic_s1"].tolist() == [2, 3]
 
     # Recon cache is scoped under out_dir and rejects mismatched meta.json.
-    rc = recon_cache_dir(tmp_path / "run_q38", "Qwen/Qwen3.8-Flash-Next-FP8", "mixed", 512, 8)
-    assert str(rc).startswith(str(tmp_path / "run_q38" / "recon_cache"))
+    rc = recon_cache_dir(tmp_path / "run_q4", "Qwen/Qwen4-35B-A3B-FP8", "mixed", 512, 8)
+    assert str(rc).startswith(str(tmp_path / "run_q4" / "recon_cache"))
     rc.mkdir(parents=True)
     (rc / "batch_0000.pt").write_bytes(b"0")
-    (rc / "meta.json").write_text(json.dumps({"model_id": "Qwen/Qwen4-15B-A2B-Base", "n_batches": 1}), encoding="utf-8")
-    assert _recon_cache_valid(rc, 1, {"model_id": "Qwen/Qwen3.8-Flash-Next-FP8", "n_batches": 1}) is None
-    assert _recon_cache_valid(rc, 1, {"model_id": "Qwen/Qwen4-15B-A2B-Base", "n_batches": 1}) == [rc / "batch_0000.pt"]
+    (rc / "meta.json").write_text(json.dumps({"model_id": "Qwen/Qwen4-35B-A3B-FP8", "n_batches": 1}), encoding="utf-8")
+    assert _recon_cache_valid(rc, 1, {"model_id": "facebook/blt-7b", "n_batches": 1}) is None
+    assert _recon_cache_valid(rc, 1, {"model_id": "Qwen/Qwen4-35B-A3B-FP8", "n_batches": 1}) == [rc / "batch_0000.pt"]
 
 
 def test_bpb_ratio_of_sums_offline_blt1b_exact_recompute_bpe_bytes_and_dechunk_rosters(tmp_path: Path) -> None:

@@ -771,8 +771,6 @@ def run_router_vs_lexical_diagnostic(args: argparse.Namespace) -> dict[str, obje
         gpu_layers=args.gpu_layers,
         cpu_layers=args.cpu_layers,
         cluster_auto=(args.cluster_auto == "yes"),
-        max_loaded_layer=1,
-        lut_cache_dir=args.lut_cache_dir,
     )
     tc = getattr(getattr(model, "config", None), "text_config", getattr(model, "config", None))
     ple_ids = getattr(tc, "ple_layer_ids", None)
@@ -781,7 +779,7 @@ def run_router_vs_lexical_diagnostic(args: argparse.Namespace) -> dict[str, obje
     dev = next(ple.norm_conv.parameters()).device
 
     routers = _load_trained_routers(args.ckpt_dir, int(ple.hidden_size), dev)
-    lex_state, cal = build_calibrated_lexical_state(tokenizer, args.data_dir, train_docs=64 if args.smoke else 640)
+    lex_state, cal = build_calibrated_lexical_state(tokenizer, args.data_dir, train_docs=64 if args.smoke else 3200)
     streams, clusters, manifests = _build_diagnostic_streams(args)
     stream_reports, overall_summary = _evaluate_all_streams(
         model, tokenizer, ple, routers, lex_state, streams, clusters, dev, args,
@@ -818,13 +816,12 @@ def parse_args() -> argparse.Namespace:
     """
     Parse CLI arguments for the fast Layer-0..1 contextual-vs-lexical router diagnostic.
     """
-    p = argparse.ArgumentParser(description="Fast Layer-0..1 contextual vs. lexical routing diagnostic for Qwen4 / Qwen3.8.")
+    p = argparse.ArgumentParser(description="Fast Layer-0..1 contextual vs. lexical routing diagnostic for Qwen4.")
     p.add_argument("--model-id", default="Qwen/Qwen4-35B-A3B-FP8")
     p.add_argument("--ckpt-dir", default="auto")
     p.add_argument("--data-dir", type=Path, default=Path(".cache/data"))
     p.add_argument("--out-path", default="auto")
-    p.add_argument("--offload-dir", type=Path, default=Path("/content/offload"))
-    p.add_argument("--lut-cache-dir", type=Path, default=Path(".cache/qwen38_lut"))
+    p.add_argument("--offload-dir", type=Path, default=Path(".cache/offload"))
     p.add_argument("--gpu-layers", type=int, default=2)
     p.add_argument("--cpu-layers", type=int, default=0)
     p.add_argument("--cluster-auto", choices=("yes", "no"), default="no")

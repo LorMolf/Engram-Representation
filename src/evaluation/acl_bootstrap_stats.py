@@ -74,16 +74,12 @@ def model_slug_from_id(model_id: str) -> str:
     Map a HuggingFace model ID to its canonical short directory/filename slug.
     """
     low = str(model_id).lower()
-    if "qwen3.8" in low:
-        return "qwen38"
     if "qwen4" in low:
         return "qwen4"
     if "blt-7b" in low or "blt_7b" in low:
         return "blt_7b"
     if "blt-1b" in low or "blt_1b" in low:
         return "blt_1b"
-    if "deepseek" in low:
-        return "deepseek_v41"
     tail = str(model_id).rstrip("/").rsplit("/", 1)[-1].lower()
     return re.sub(r"[^a-z0-9]+", "_", tail).strip("_") or "model"
 

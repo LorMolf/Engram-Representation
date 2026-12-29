@@ -46,10 +46,8 @@ from evaluation.acl_bootstrap_stats import (
     save_json_atomic,
     validate_or_init_resume_state,
 )
-from evaluation.audit_blt_engram import (
+from evaluation.engram_adapters import (
     BLT_EVAL_MAX_BYTES,
-    BLT_FIVE_TASK_KEYS,
-    BLT_SIX_TASK_KEYS,
     CPUHashEmbedding,
     _encode_byte_batch,
     blt_compute_device,
@@ -86,6 +84,16 @@ from memory.official_hnet import (
 
 # Maximum UTF-8 bytes per unlabeled training sequence for BLT (matched to BLT_EVAL_MAX_BYTES = 512).
 BLT_TRAIN_MAX_BYTES = 512
+
+# Five-task and six-task downstream key sets for optional inline BLT verification.
+BLT_FIVE_TASK_KEYS = (
+    "hellaswag_clean",
+    "noisy_hs_drop",
+    "noisy_hs_antspeak",
+    "arc_challenge",
+    "xwinograd_zh",
+)
+BLT_SIX_TASK_KEYS = BLT_FIVE_TASK_KEYS + ("nevir_pairwise",)
 
 
 class OfficialHNetBLTEngram(nn.Module):

@@ -2,8 +2,8 @@
 
 | Launcher | Module | Purpose |
 | :--- | :--- | :--- |
-| `scripts/setup/fetch_baselines.sh` | `setup.fetch_baselines` | Clone pinned upstream baseline repos into `third_party/`. |
-| `scripts/setup/setup_uv_env.sh` | `setup.setup_uv_env` | Provision isolated per-model `uv` virtual environments under `.venvs/<UV_ENV>` (`base`, `qwen4`, `deepseek`, `blt`, or `all`). |
+| `scripts/setup/fetch_baselines.sh` | `setup.fetch_baselines` | Clone pinned upstream repositories (`hnet`, `blt`, `Engram`) into `third_party/`. |
+| `scripts/setup/setup_uv_env.sh` | `setup.setup_uv_env` | Provision isolated per-model `uv` virtual environments under `.venvs/<UV_ENV>` (`base`, `qwen4`, `blt`, or `all`). |
 
 Example:
 ```bash

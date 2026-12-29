@@ -44,7 +44,6 @@ from data.eval_splits import (
     FINEWEB_CHAR_CAP,
     read_jsonl_rows,
 )
-from data.ruler_niah import RULER_TOKENS_TO_GENERATE, load_ruler_mq_niah
 from evaluation.acl_bootstrap_stats import (
     bootstrap_paired_delta,
     bootstrap_paired_ratio_delta,
@@ -61,7 +60,6 @@ from evaluation.acl_bootstrap_stats import (
 )
 from evaluation.acl_qwen4_scorers import (
     BLIMP_QWEN4_PREFIX,
-    QWEN38_FIXED_LAYERS,
     QWEN4_FIXED_LAYERS,
     _choice_letter_token_ids,
     _encode_strict_continuations,
@@ -77,7 +75,6 @@ from evaluation.acl_qwen4_scorers import (
     eval_qwen4_wic_train_val,
     eval_qwen4_xwinograd_zh,
     score_qwen4_bpb_stream,
-    score_ruler_mq_niah,
     summarize_surprisal_stratification,
     truncate_utf8_char_boundary,
 )
@@ -1071,18 +1068,19 @@ def _load_repr_datasets(args) -> tuple[dict, dict, list[str]]:
 
 def resolve_qwen_repr_layers(repr_layers_arg: str, num_hidden_layers: int) -> tuple[int, ...]:
     """
-    Resolve Pass-C decoder tap indices (`2,12,20,28` on 40L Qwen4; `2,14,24,34` on 48L Qwen3.8).
+    Resolve Pass-C decoder tap indices (`2, 12, 20, 28` on 40L Qwen4).
     """
+    del num_hidden_layers
     if repr_layers_arg and repr_layers_arg != "auto":
         parsed = tuple(int(x.strip()) for x in repr_layers_arg.split(",") if x.strip())
         assert len(parsed) >= 1, f"invalid --repr-layers: {repr_layers_arg!r}"
         return parsed
-    return QWEN38_FIXED_LAYERS if int(num_hidden_layers) >= 48 else QWEN4_FIXED_LAYERS
+    return QWEN4_FIXED_LAYERS
 
 
 def mid_depth_layer_key(repr_layers: tuple[int, ...]) -> str:
     """
-    Return the mid-depth layer label for bootstrap summaries (`L20` on Qwen4, `L24` on Qwen3.8).
+    Return the mid-depth layer label for bootstrap summaries (`L20` on Qwen4).
     """
     return f"L{int(repr_layers[len(repr_layers) // 2])}"
 
@@ -1238,110 +1236,6 @@ def _run_repr_pass(args, model, tokenizer, controller, ple_snap, ple_dev, runtim
     return state
 
 
-def _parse_ruler_lengths(raw: str, smoke: bool) -> tuple[int, ...]:
-    """
-    Parse comma-separated Pass-D RULER context lengths, applying compact smoke defaults when `--smoke yes`.
-    """
-    if smoke:
-        return (512, 1024)
-    return tuple(int(x.strip()) for x in raw.split(",") if x.strip())
-
-
-def _eval_ruler_one_mode(args, mode: str, model, tokenizer, controller, ruler_by_len: dict[int, list[dict]], brm_ref_counts: dict) -> tuple[dict, dict]:
-    """
-    Evaluate one mode across all Pass-D RULER MQ-NIAH context lengths with KV-cached stepwise BRM.
-    """
-    use_matched = mode.startswith(("uniform_matched_", "uniform_isocount_oracle_"))
-    if use_matched:
-        assert brm_ref_counts, "uniform_matched/isocount_oracle requires brm_n4_int4 lookup counts; run brm_n4_int4 first"
-
-    bsz_map = {
-        4096: min(args.long_batch_size, 4),
-        8192: min(max(1, args.long_batch_size // 2), 2),
-        16384: 1,
-    }
-    dec_targets = {str(k): brm_ref_counts[f"{k}_decode"] for k in ruler_by_len if f"{k}_decode" in brm_ref_counts} if use_matched else None
-    dec_steps = {str(k): brm_ref_counts[f"{k}_decode_steps"] for k in ruler_by_len if f"{k}_decode_steps" in brm_ref_counts} if use_matched else None
-    raw = score_ruler_mq_niah(
-        model=model,
-        controller=controller,
-        tokenizer=tokenizer,
-        ruler_by_len=ruler_by_len,
-        batch_sizes=bsz_map,
-        max_new_tokens=RULER_TOKENS_TO_GENERATE,
-        target_counts_by_len=brm_ref_counts if use_matched else None,
-        target_decode_by_len=dec_targets or None,
-        target_decode_steps_by_len=dec_steps or None,
-    )
-    mode_items: dict = {"lookup_counts": {}, "per_item": {}, "generations": {}}
-    for key, entry in raw.items():
-        if key == "macro_avg":
-            mode_items["per_item"]["ruler_recall_macro"] = entry.pop("per_item_recall")
-            mode_items["per_item"]["ruler_strict_em_macro"] = entry.pop("per_item_strict_em")
-            continue
-        mode_items["lookup_counts"][key] = entry.pop("seq_lookups")
-        mode_items["lookup_counts"][f"{key}_decode"] = entry.pop("decode_lookups")
-        mode_items["lookup_counts"][f"{key}_decode_steps"] = entry.pop("decode_steps")
-        mode_items["per_item"][f"ruler_recall_{key}"] = entry.pop("per_item_recall")
-        mode_items["per_item"][f"ruler_strict_em_{key}"] = entry.pop("per_item_strict_em")
-        mode_items["generations"][key] = entry.pop("generations")
-    return raw, mode_items
-
-
-def _run_ruler_pass(args, model, tokenizer, controller, ple_snap, ple_dev, runtime_env: dict) -> dict:
-    """
-    Run Pass D (`RULER MQ-NIAH`, 4K/8K/16K, 200 items/length) with KV-cached stepwise BRM routing.
-    """
-    out_path = Path(args.out_dir) / "qwen4_acl_pass_ruler.json"
-    per_item_dir = Path(args.out_dir) / "per_item" / "ruler"
-    per_item_dir.mkdir(parents=True, exist_ok=True)
-
-    lengths = _parse_ruler_lengths(args.ruler_lengths, args.smoke)
-    n_items = 4 if args.smoke else args.ruler_items_per_length
-    ruler_by_len, ruler_man = load_ruler_mq_niah(
-        tokenizer, context_lengths=lengths, items_per_length=n_items,
-        tokens_to_generate=RULER_TOKENS_TO_GENERATE, seed=args.seed, dry_run=args.smoke, cache_dir=args.ruler_cache_dir,
-    )
-    pass_stamp = {
-        "model_id": args.model_id, "pass": "ruler", "smoke": bool(args.smoke),
-        "ruler_lengths": list(lengths), "ruler_items_per_length": int(n_items),
-        "dataset_sha256": json_sha256(ruler_man), "transformers_git_sha": runtime_env["transformers_git_sha"],
-    }
-    state = validate_or_init_resume_state(out_path, args.resume, args.model_id, pass_stamp, lambda: {"modes": {}})
-    state["manifests"], state["runtime_env"] = {"ruler_mq_niah": ruler_man}, runtime_env
-    modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(SMOKE_MODES if args.smoke else QWEN4_AXIS_MODES)
-    _ensure_lexical_state_if_needed(modes, args, tokenizer, controller, state)
-    _ensure_gaterq_calibration_if_needed(modes, args, model, tokenizer, controller, ple_snap, state)
-    brm_ref_counts = _load_verified_brm_ref_counts(per_item_dir, pass_stamp, Path(args.ckpt_dir), args.resume)
-
-    for mode in modes:
-        item_file = per_item_dir / f"{mode}.json"
-        mode_stamp = _build_mode_stamp(pass_stamp, mode, Path(args.ckpt_dir), controller)
-        if args.resume and mode in state["modes"] and _mode_item_cache_matches(item_file, mode_stamp):
-            continue
-        _configure_qwen4_mode(mode, controller, ple_snap, Path(args.ckpt_dir), ple_dev)
-        summary, mode_items = _eval_ruler_one_mode(args, mode, model, tokenizer, controller, ruler_by_len, brm_ref_counts)
-        mode_items["resume_stamp"] = mode_stamp
-        if mode == "brm_n4_int4":
-            brm_ref_counts = mode_items["lookup_counts"]
-        _save_json_atomic(item_file, mode_items)
-        state["modes"][mode] = summary
-        _save_json_atomic(out_path, state)
-        print(f"[ruler] {mode}: macro_recall={summary['macro_avg']['ruler_recall']:.3f} strict_all4={summary['macro_avg']['strict_all4_em']:.3f}", flush=True)
-        _release_gpu_memory()
-
-    cached = _load_cached_per_item(per_item_dir, list(state["modes"]))
-    n_reps = 1000 if args.smoke else args.n_reps
-    boot_keys = [*(f"ruler_recall_{k}" for k in lengths), *(f"ruler_strict_em_{k}" for k in lengths), "ruler_recall_macro", "ruler_strict_em_macro"]
-    state["bootstrap_stats"] = {
-        tk: _compute_contrast_table({m: v[tk] for m, v in cached.items() if tk in v and v[tk]}, cluster_ids=None, n_reps=n_reps)
-        for tk in boot_keys if any(tk in v for v in cached.values())
-    }
-    _save_json_atomic(out_path, state)
-    mirror_output_dir(out_path.parent)
-    return state
-
-
 def _check_shared_lengths(args, tokenizer) -> dict[str, int]:
     """
     Verify zero-truncation across 7 BPB streams (511-byte cut) and all Pass-A MC/BLiMP/XWinograd items.
@@ -1415,32 +1309,17 @@ def _check_axis_and_repr_lengths(args, tokenizer) -> dict[str, int]:
             paws_max = max(len(tokenizer.encode(s, add_special_tokens=False)) for r in (*data["paws_tr"], *data["paws_va"]) for s in (r["sentence1"], r["sentence2"]))
             assert paws_max <= 256, f"PAWS len {paws_max} > 256"
             stats["paws_max_tok"] = paws_max
-
-    if "ruler" in args.passes:
-        lengths = _parse_ruler_lengths(args.ruler_lengths, args.smoke)
-        _, ruler_man = load_ruler_mq_niah(
-            tokenizer,
-            context_lengths=lengths,
-            items_per_length=4 if args.smoke else args.ruler_items_per_length,
-            tokens_to_generate=RULER_TOKENS_TO_GENERATE,
-            seed=args.seed,
-            dry_run=args.smoke,
-            cache_dir=args.ruler_cache_dir,
-        )
-        for k_str, linfo in ruler_man["by_length"].items():
-            stats[f"ruler_{k_str}_max_tok"] = int(linfo["max_prompt_tokens"])
     return stats
 
 
 def _dry_run_qwen4_lengths(args) -> None:
     """
-    Load only the Qwen4 / Qwen3.8 tokenizer and verify zero truncation across 100% of selected passes.
+    Load only the Qwen4 tokenizer and verify zero truncation across 100% of selected passes.
     """
     # Tokenizer-only dry run avoids importing full model weights on CPU.
     from transformers import AutoTokenizer  # noqa: PLC0415
 
-    tok_kwargs = {"subfolder": "tokenizer-compat"} if "Qwen4-35B" in args.model_id else {"trust_remote_code": True}
-    tokenizer = AutoTokenizer.from_pretrained(args.model_id, **tok_kwargs)
+    tokenizer = AutoTokenizer.from_pretrained(args.model_id, subfolder="tokenizer-compat")
     report: dict[str, int] = {}
     if "shared" in args.passes:
         report.update(_check_shared_lengths(args, tokenizer))
@@ -1479,19 +1358,17 @@ def _merge_suite_output(
 
 def parse_args() -> argparse.Namespace:
     """
-    Parse CLI arguments for the frozen ACL 2027 Qwen4 / Qwen3.8 evaluation driver.
+    Parse CLI arguments for the frozen ACL 2027 Qwen4 evaluation driver.
     """
-    p = argparse.ArgumentParser(description="Frozen ACL 2027 evaluation suite for Qwen4-35B-A3B and Qwen3.8-Flash-Next.")
+    p = argparse.ArgumentParser(description="Frozen ACL 2027 evaluation suite for Qwen4-35B-A3B.")
     p.add_argument("--model-id", default="Qwen/Qwen4-35B-A3B-FP8")
     p.add_argument("--ckpt-dir", default="auto")
     p.add_argument("--data-dir", default=".cache/data")
     p.add_argument("--out-dir", default="auto")
     p.add_argument("--output", default="auto")
     p.add_argument("--offload-dir", default=".cache/offload")
-    p.add_argument("--lut-cache-dir", default=".cache/qwen38_lut")
     p.add_argument("--gpu-layers", type=int, default=40)
     p.add_argument("--cpu-layers", type=int, default=0)
-    p.add_argument("--expert-quant", choices=("auto", "none", "nf4"), default="auto")
     p.add_argument("--passes", nargs="+", default=["shared"])
     p.add_argument("--repr-layers", default="auto")
     p.add_argument("--modes", default="")
@@ -1501,9 +1378,6 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--bpb-docs", type=int, default=500)
     p.add_argument("--hellaswag-n", type=int, default=1000)
     p.add_argument("--blimp-per-paradigm", type=int, default=200)
-    p.add_argument("--ruler-lengths", default="4096,8192,16384")
-    p.add_argument("--ruler-items-per-length", type=int, default=200)
-    p.add_argument("--ruler-cache-dir", default=".cache/ruler")
     p.add_argument("--n-reps", type=int, default=10000)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--include-paws", choices=("yes", "no"), default="no")
@@ -1511,11 +1385,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--smoke", choices=("yes", "no"), default="no")
     p.add_argument("--dry-run-lengths", choices=("yes", "no"), default="no")
     args = p.parse_args()
-    args.passes = normalize_passes_arg(args.passes, ("shared", "axis", "repr", "ruler"))
+    args.passes = normalize_passes_arg(args.passes, ("shared", "axis", "repr"))
     ckpt_p, out_p, out_str = resolve_qwen_suite_paths(args.model_id, args.ckpt_dir, args.out_dir, args.output)
     args.ckpt_dir, args.out_dir, args.output = str(ckpt_p), str(out_p), out_str
     if args.batch_size <= 0:
-        args.batch_size = 8 if "Qwen3.8" in args.model_id else 16
+        args.batch_size = 16
     args.include_paws = args.include_paws == "yes"
     args.resume = args.resume == "yes"
     args.smoke = args.smoke == "yes"
@@ -1525,7 +1399,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     """
-    Load official Qwen4 / Qwen3.8 once and run the requested frozen ACL evaluation passes.
+    Load official Qwen4 once and run the requested frozen ACL evaluation passes.
     """
     args = parse_args()
     Path(args.out_dir).mkdir(parents=True, exist_ok=True)
@@ -1539,8 +1413,6 @@ def main() -> None:
         Path(args.offload_dir),
         gpu_layers=args.gpu_layers,
         cpu_layers=args.cpu_layers,
-        expert_quant=args.expert_quant,
-        lut_cache_dir=Path(args.lut_cache_dir),
     )
     controller = Qwen4ExtendedEngramController(model)
     ple_snap = snapshot_engram_projections(controller.ple)
@@ -1564,8 +1436,6 @@ def main() -> None:
             completed["axis"] = _run_axis_pass(args, model, tokenizer, controller, ple_snap, ple_dev, runtime_env)
         elif p_name == "repr":
             completed["repr"] = _run_repr_pass(args, model, tokenizer, controller, ple_snap, ple_dev, runtime_env)
-        elif p_name == "ruler":
-            completed["ruler"] = _run_ruler_pass(args, model, tokenizer, controller, ple_snap, ple_dev, runtime_env)
 
     if args.output:
         _merge_suite_output(Path(args.output), args.model_id, completed, cpu_profile, runtime_env=runtime_env)
