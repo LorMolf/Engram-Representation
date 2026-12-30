@@ -343,6 +343,14 @@ def _ple_stage_tensors_one_batch(
         lookup = ple.ple_embedding(ids.to(lut_dev), None).to(device=ple_dev, dtype=ple_dtype)
         gate = _compute_native_gate_4d(ple, h_in, lookup)
         direct = (gate * ple.value_proj(lookup).float().unsqueeze(-2)).flatten(-2).to(ple_dtype)
+    elif dechunk_override == "dense_mask_replay":
+        bpred, _ = module.route(h_in, vm)
+        bmask_f = (bpred.boundary_mask & vm).unsqueeze(-1).to(ple_dtype)
+        lookup_full = ple.ple_embedding(ids.to(lut_dev), None).to(device=ple_dev, dtype=ple_dtype)
+        gate_full = _compute_native_gate_4d(ple, h_in, lookup_full)
+        direct_full = (gate_full * ple.value_proj(lookup_full).float().unsqueeze(-2)).flatten(-2).to(ple_dtype)
+        lookup = lookup_full * bmask_f
+        direct = direct_full * bmask_f
     else:
         bpred, _ = module.route(h_in, vm)
         bmask = bpred.boundary_mask & vm
@@ -447,6 +455,7 @@ def _compute_qwen4_shared_energy_suite(
         ("brm_n4_int4", "brm_n4_int4.pt", None, None),
         ("brm_n4_ffill_int4", "brm_n4_int4.pt", None, "ffill"),
         ("brm_n4_hardzero_int4", "brm_n4_int4.pt", None, "zero"),
+        ("brm_n4_mask_replay_on_dense", "brm_n4_int4.pt", None, "dense_mask_replay"),
         ("brm_n4_postgate_int4_trained", "brm_n4_postgate_int4.pt", None, None),
         ("fixed_stride_n4_engram_int4", "fixed_stride_n4_engram_int4.pt", 4, None),
     ]
@@ -460,6 +469,8 @@ def _compute_qwen4_shared_energy_suite(
             if not cpath.is_file():
                 continue
             mod = _load_qwen4_variant_module(cpath, ple, ple_dev, fixed_stride=fixed_stride)
+            if override == "dense_mask_replay":
+                restore_engram_projections(ple, ple_snap)
         out[name] = _compute_mode_shared_energy(ple, mod, en_batches, ple_dev, ple_dtype, dechunk_override=override)
     restore_engram_projections(ple, ple_snap)
     return out

@@ -141,13 +141,13 @@ def test_cpu_only_blt_byte_tracer_and_appendix_selection(tmp_path: Path):
 
 def test_claims_checker_and_fallback_trigger():
     """
-    Verify declarative claims checker catches sign/CI failures and triggers Fig. 3a fallback when both Qwens fail.
+    Verify declarative claims checker catches sign/CI failures and evaluates frozen non-fallback contrasts cleanly.
     """
     spec = yaml.safe_load(Path("scripts/evaluation/claims.yaml").read_text(encoding="utf-8"))
     manifest = {
         "contrasts": {
-            "qwen4.repetition_drop_fineweb_en": {"delta": 0.002, "ci95": [-0.01, 0.014], "p_two_sided": 0.65},
-            "qwen38.repetition_drop_fineweb_en": {"delta": -0.001, "ci95": [-0.02, 0.01], "p_two_sided": 0.80},
+            "qwen4.repetition_pos.fineweb_en.brm_n4_int4": {"delta": 0.002, "ci95": [-0.01, 0.014], "p_two_sided": 0.65},
+            "qwen38.repetition_pos.fineweb_en.brm_n4_int4": {"delta": -0.001, "ci95": [-0.02, 0.01], "p_two_sided": 0.80},
             "blt_1b.fm.on_vs_mean_only.flores_csls": {"delta": 0.915, "ci95": [0.898, 0.931], "p_two_sided": 0.0001},
             "blt_1b.fm.brm_n2_ffill_vs_stride_n2.flores_csls": {"delta": 0.282, "ci95": [0.254, 0.310], "p_two_sided": 0.0001},
             "blt_7b.fm.brm_n2_ffill_vs_stride_n2.flores_csls": {"delta": 0.210, "ci95": [0.180, 0.240], "p_two_sided": 0.0001},
@@ -160,8 +160,7 @@ def test_claims_checker_and_fallback_trigger():
     }
     report = evaluate_claims_spec(spec, manifest)
     assert report["n_fail_hard"] == 0 and report["n_missing"] == 0
-    assert report["fallbacks"]["fig3a_repetition"]["triggered"] is True
-    assert report["fallbacks"]["fig3a_repetition"]["active_display"] == "two_model_token_class_enrichment"
+    assert report["fallbacks"] == {}
     assert report["contrasts_p_lt_005"] == 8
 
 

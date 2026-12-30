@@ -161,17 +161,24 @@ def _collect_contrasts_ledger(loaded: dict[str, dict]) -> dict[str, dict]:
 
         rvl_file = f"{slug}_router_vs_lexical.json"
         if rvl_file in loaded:
-            rep = loaded[rvl_file].get("repetition_drop") or {}
-            for sname, srec in rep.items():
-                if isinstance(srec, dict) and "delta" in srec:
-                    ledger[f"{slug}.repetition_drop_{sname}"] = {
-                        "source_json": rvl_file,
-                        "delta": srec.get("delta"),
-                        "se": srec.get("se"),
-                        "ci95": srec.get("ci95"),
-                        "p_two_sided": srec.get("p_value", srec.get("p_two_sided")),
-                        "n_clusters": srec.get("n_clusters"),
-                    }
+            streams = loaded[rvl_file].get("streams") or {}
+            for sname, srec in streams.items():
+                rep_c = (srec or {}).get("repetition_content") or {}
+                for rname, rrec in rep_c.items():
+                    if not isinstance(rrec, dict):
+                        continue
+                    for kind, bkey in (("doc", "doc_paired_bootstrap_first_vs_repeat"), ("pos", "position_matched_control")):
+                        brec = rrec.get(bkey)
+                        if isinstance(brec, dict) and "delta" in brec:
+                            ci = brec.get("ci95") or [brec.get("ci_low"), brec.get("ci_high")]
+                            ledger[f"{slug}.repetition_{kind}.{sname}.{rname}"] = {
+                                "source_json": rvl_file,
+                                "delta": brec.get("delta"),
+                                "se": brec.get("se"),
+                                "ci95": ci,
+                                "p_two_sided": brec.get("p_value", brec.get("p_two_sided")),
+                                "n_clusters": brec.get("n_clusters"),
+                            }
     return ledger
 
 

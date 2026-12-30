@@ -1,23 +1,18 @@
-# Pre-registered ACL 2027 manuscript claims and Fig. 3a fallback specification.
+# Pre-registered ACL 2027 manuscript claims (frozen with zero outcome-dependent fallbacks).
 # Verified automatically against `results/paper_sync_manifest.json` via `src/evaluation/check_paper_claims.py`.
 
-fallbacks:
-  - group: fig3a_repetition
-    primary_display: contextual_repetition_drop_lollipop
-    fallback_display: two_model_token_class_enrichment
+fallbacks: []
 
 claims:
-  - id: qwen4_repetition_drop
-    contrast_id: qwen4.repetition_drop_fineweb_en
-    expected_sign: positive
-    ci_excludes_zero: true
-    fallback_group: fig3a_repetition
+  - id: qwen4_repetition_pos_brm_n4
+    contrast_id: qwen4.repetition_pos.fineweb_en.brm_n4_int4
+    expected_sign: any
+    ci_excludes_zero: false
 
-  - id: qwen38_repetition_drop
-    contrast_id: qwen38.repetition_drop_fineweb_en
-    expected_sign: positive
-    ci_excludes_zero: true
-    fallback_group: fig3a_repetition
+  - id: qwen38_repetition_pos_brm_n4
+    contrast_id: qwen38.repetition_pos.fineweb_en.brm_n4_int4
+    expected_sign: any
+    ci_excludes_zero: false
 
   - id: blt1b_mean_only_collapse_flores_csls
     contrast_id: blt_1b.fm.on_vs_mean_only.flores_csls

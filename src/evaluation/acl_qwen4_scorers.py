@@ -1439,13 +1439,22 @@ def _summarize_layer_geometry_and_stability(
             r_unit = _center_and_normalize_rows(clean_ref_layers[li])
             drift_vec.append(float(1.0 - np.mean(np.sum(r_unit * c_unit, axis=1))))
         s_rec: dict[str, float | int | None] = {"layer": li, "norm_depth": li / num_layers}
-        p_scores = []
+        p_scores, mm_scores = [], []
         for pm in perts:
             p_unit = _center_and_normalize_rows(pert_layers[pm][li])
             sim = float(np.mean(np.sum(c_unit * p_unit, axis=1)))
+            mm_sim = float(np.mean(np.sum(c_unit * np.roll(p_unit, 1, axis=0), axis=1)))
             s_rec[f"cos_{pm}"] = sim
+            s_rec[f"cos_mismatched_{pm}"] = mm_sim
             p_scores.append(sim)
+            mm_scores.append(mm_sim)
         s_rec["cos_mean"] = float(np.mean(p_scores)) if p_scores else None
+        s_rec["cos_mismatched_mean"] = float(np.mean(mm_scores)) if mm_scores else None
+        s_rec["cos_mean_excess"] = (
+            float(s_rec["cos_mean"] - s_rec["cos_mismatched_mean"])
+            if (s_rec["cos_mean"] is not None and s_rec["cos_mismatched_mean"] is not None)
+            else None
+        )
         stab_rows.append(s_rec)
     return geom_rows, stab_rows, drift_vec
 
