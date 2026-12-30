@@ -440,18 +440,23 @@ def _run_qwen4_mode_loop(
         cal_sha = str(controller.lexical_state.calibration_sha256) if (mode in LEXICAL_MODE_NAMES and controller.lexical_state is not None) else ""
         cal_ok = (mode not in LEXICAL_MODE_NAMES) or (prev.get("lexical_calibration_sha256") == cal_sha)
         mean_ok = (mode not in ("mean_only", "remove_mean")) or (prev.get("mean_only_mu_sha256") == controller.calibrated_mean_sha256)
-        if not args.overwrite and npz_path.is_file() and prev.get("ckpt_sha256") == ckpt_sha and cal_ok and mean_ok:
+        is_matched = mode.startswith("uniform_matched_") or mode.startswith("uniform_isocount_oracle_")
+        ref_brm_sha = _sha256_file(args.ckpt_dir / "brm_n4_int4.pt") if is_matched else ""
+        ref_ok = (not is_matched) or (prev.get("ref_brm_n4_sha256") == ref_brm_sha)
+        if not args.overwrite and npz_path.is_file() and prev.get("ckpt_sha256") == ckpt_sha and cal_ok and mean_ok and ref_ok:
             print(f"[fm-qwen4] Skipping verified cache: {mode}", flush=True)
             continue
 
         brm_cnt = (
-            _load_brm_counts(args.cache_dir, expected_model_id=args.model_id, expected_brm_sha=_sha256_file(args.ckpt_dir / "brm_n4_int4.pt"))
-            if (mode.startswith("uniform_matched_") or mode.startswith("uniform_isocount_oracle_"))
+            _load_brm_counts(args.cache_dir, expected_model_id=args.model_id, expected_brm_sha=ref_brm_sha)
+            if is_matched
             else None
         )
         arrays, meta = _extract_qwen4_mode(mode, datasets, model, tokenizer, controller, collector, args, brm_cnt, is_res, res_off)
         np.savez(npz_path, **arrays)
         meta.update({"ckpt_sha256": ckpt_sha, "elapsed_seconds": time.time() - t0})
+        if is_matched:
+            meta["ref_brm_n4_sha256"] = ref_brm_sha
         if mode in LEXICAL_MODE_NAMES and lex_cal is not None:
             meta["lexical_calibration_sha256"] = cal_sha
             meta["lexical_calibration"] = lex_cal

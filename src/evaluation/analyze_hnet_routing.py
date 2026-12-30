@@ -347,7 +347,11 @@ def _ple_stage_tensors_one_batch(
         bpred, _ = module.route(h_in, vm)
         bmask = bpred.boundary_mask & vm
         embs_c = sparse_gather_qwen4_engram(ple.ple_embedding, ids, bmask, vm, module.chunk_layer, ple_dev)
-        embs_q = quantize_engram_rows(embs_c, module.bits)
+        pe = getattr(ple, "ple_embedding", None)
+        n_heads = int(getattr(pe, "ngram_size", 3) - 1) * int(getattr(pe, "heads_per_ngram", 8))
+        if embs_c.shape[-1] % max(n_heads, 1) != 0:
+            n_heads = 1
+        embs_q = quantize_engram_rows(embs_c, module.bits, num_heads=n_heads)
         if module.dechunk_pos == "post":
             lookup = expand_chunked_ffill(embs_q, bmask).to(ple_dtype)
             h_c, _, _, _ = module.chunk_layer(h_in, bmask, mask=vm)
@@ -589,7 +593,11 @@ def _route_one_qwen4_batch(
         p_b = bpred.boundary_prob[..., -1].float()
         bmask = bpred.boundary_mask & vm
         embs_chunk = sparse_gather_qwen4_engram(ple.ple_embedding, ids, bmask, vm, module.chunk_layer, ple_dev)
-        embs_q = quantize_engram_rows(embs_chunk, module.bits)
+        pe = getattr(ple, "ple_embedding", None)
+        n_heads = int(getattr(pe, "ngram_size", 3) - 1) * int(getattr(pe, "heads_per_ngram", 8))
+        if embs_chunk.shape[-1] % max(n_heads, 1) != 0:
+            n_heads = 1
+        embs_q = quantize_engram_rows(embs_chunk, module.bits, num_heads=n_heads)
         embs_carried = module._carry_chunked(embs_q, bpred, vm).to(ple_dtype)
         a_pre = _compute_native_alpha_from_embs(ple, h_in, embs_carried).float().cpu().numpy()
     return p_b.float().cpu().numpy(), bmask.cpu().numpy(), vm.cpu().numpy(), a_pre, h_mean.float().cpu().numpy()
