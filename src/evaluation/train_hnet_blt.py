@@ -1109,7 +1109,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--train-docs", type=int, default=3200)
     parser.add_argument("--train-max-bytes", type=int, default=BLT_TRAIN_MAX_BYTES)
     parser.add_argument("--alpha-n2", type=float, default=0.5)
-    parser.add_argument("--alpha-n4", type=float, default=2.0)
+    parser.add_argument("--alpha-n4", type=float, default=0.5)
     parser.add_argument("--schedule", choices=("full", "canonical"), default="full")
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--grad-accum", type=int, default=2)
@@ -1166,7 +1166,7 @@ def _save_blt_progress(
 def _blt_schedule(
     schedule: str,
     alpha_n2: float = 0.5,
-    alpha_n4: float = 2.0,
+    alpha_n4: float = 0.5,
 ) -> list[tuple[str, str, float, float, int | None, int, str | None]]:
     """
     Build ordered `(name, corpus_key, N, alpha, fixed_stride, max_ngram_order, ckpt_name)` schedule.
