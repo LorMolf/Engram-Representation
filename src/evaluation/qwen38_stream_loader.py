@@ -1227,17 +1227,19 @@ def _collect_parity_logprobs(
     batch_size: int,
     max_length: int,
     max_kl_docs: int = 32,
-) -> list[torch.Tensor]:
+    spool_dir: Path | None = None,
+) -> list[torch.Tensor | Path]:
     """
-    Collect next-token float32 log-probabilities on CPU for the leading `max_kl_docs` documents.
+    Collect next-token float32 log-probabilities (in RAM or spooled per-doc to disk) for `max_kl_docs`.
     """
     from evaluation.acl_qwen4_scorers import _forward_hidden_or_logits, _lm_head_device  # noqa: PLC0415
     from evaluation.engram_adapters import input_device  # noqa: PLC0415
 
     dev = input_device(model)
-    pad_id = int(tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id)
     subset = texts[:max_kl_docs]
-    out: list[torch.Tensor] = []
+    if spool_dir is not None:
+        spool_dir.mkdir(parents=True, exist_ok=True)
+    out: list[torch.Tensor | Path] = []
 
     for start in range(0, len(subset), batch_size):
         chunk = subset[start : start + batch_size]
@@ -1255,18 +1257,28 @@ def _collect_parity_logprobs(
                     hd = _lm_head_device(model)
                     h_sel = last_h[bi, :-1][vm.to(last_h.device)]
                     row_lg = model.lm_head(h_sel.to(hd) if hd is not None else h_sel).float()
-                out.append(F.log_softmax(row_lg, dim=-1).cpu())
-    del pad_id
+                lp = F.log_softmax(row_lg, dim=-1).cpu()
+                if spool_dir is not None:
+                    lp_path = spool_dir / f"doc_{len(out):04d}.pt"
+                    torch.save(lp, lp_path)
+                    out.append(lp_path)
+                else:
+                    out.append(lp)
     return out
 
 
-def _compute_top1_and_kl(fp8_lps: list[torch.Tensor], nf4_lps: list[torch.Tensor]) -> tuple[float, float]:
+def _compute_top1_and_kl(
+    fp8_lps: list[torch.Tensor | Path],
+    nf4_lps: list[torch.Tensor | Path],
+) -> tuple[float, float]:
     """
     Compute token-level top-1 argmax agreement and mean `KL(P_fp8 || P_nf4)` in nats.
     """
     assert len(fp8_lps) == len(nf4_lps) and fp8_lps, "mismatched log-prob lists in Q38-0 parity"
     match, total, kl_sum = 0, 0, 0.0
-    for lp_ref, lp_cmp in zip(fp8_lps, nf4_lps):
+    for ref_item, cmp_item in zip(fp8_lps, nf4_lps):
+        lp_ref = torch.load(ref_item, map_location="cpu", weights_only=True) if isinstance(ref_item, Path) else ref_item
+        lp_cmp = torch.load(cmp_item, map_location="cpu", weights_only=True) if isinstance(cmp_item, Path) else cmp_item
         assert lp_ref.shape == lp_cmp.shape
         match += int((lp_ref.argmax(dim=-1) == lp_cmp.argmax(dim=-1)).sum().item())
         total += int(lp_ref.shape[0])
@@ -1284,7 +1296,8 @@ def _run_parity_arm(
     batch_size: int,
     max_length: int,
     cleanup_shards: bool,
-) -> tuple[dict[str, float], list[torch.Tensor]]:
+    spool_dir: Path | None = None,
+) -> tuple[dict[str, float], list[torch.Tensor | Path]]:
     """
     Evaluate one Q38-0 parity arm (`native_fp8` or `packed_nf4`) for `on`/`off` BPB and leading log-probs.
     """
@@ -1298,7 +1311,7 @@ def _run_parity_arm(
     ctrl = Qwen4ExtendedEngramController(model)
     ctrl.spec = ModeSpec("on", "all", "zero", 8, 0.0, 1.0, "pre")
     bpb_on = float(score_qwen4_bpb_stream(model, tokenizer, ctrl, texts, batch_size=batch_size, max_length=max_length)["bpb"])
-    lps = _collect_parity_logprobs(model, tokenizer, texts, batch_size=batch_size, max_length=max_length)
+    lps = _collect_parity_logprobs(model, tokenizer, texts, batch_size=batch_size, max_length=max_length, spool_dir=spool_dir)
     ctrl.spec = ModeSpec("off", "off", "zero", 8, 0.0, 0.0, "pre")
     bpb_off = float(score_qwen4_bpb_stream(model, tokenizer, ctrl, texts, batch_size=batch_size, max_length=max_length)["bpb"])
     del model, ctrl
@@ -1327,15 +1340,21 @@ def run_qwen38_nf4_parity_check(
         vram = int(torch.cuda.get_device_properties(0).total_memory)
         assert vram >= G4_MIN_VRAM_BYTES, f"Q38-0 32-GPU-layer FP8 arm requires a >=90 GiB GPU (G4); detected {vram / 1e9:.1f} GB"
 
-    fp8_res, fp8_lps = _run_parity_arm(
-        model_id, texts, lut_cache_dir, "none", gpu_layers_fp8, cpu_layers_fp8, batch_size, max_length, cleanup_shards,
-    )
-    nf4_res, nf4_lps = _run_parity_arm(
-        model_id, texts, lut_cache_dir, "nf4", gpu_layers_fp8 + cpu_layers_fp8, 0, batch_size, max_length, cleanup_shards,
-    )
-    delta_gap = abs(fp8_res["delta_on_minus_off"] - nf4_res["delta_on_minus_off"])
-    rel_on_gap = abs(nf4_res["bpb_on"] - fp8_res["bpb_on"]) / max(fp8_res["bpb_on"], 1e-6)
-    top1_agree, mean_kl = _compute_top1_and_kl(fp8_lps, nf4_lps)
+    spool_root = out_path.parent / f".{out_path.stem}_lp_spool"
+    try:
+        fp8_res, fp8_lps = _run_parity_arm(
+            model_id, texts, lut_cache_dir, "none", gpu_layers_fp8, cpu_layers_fp8, batch_size, max_length, cleanup_shards,
+            spool_dir=spool_root / "fp8",
+        )
+        nf4_res, nf4_lps = _run_parity_arm(
+            model_id, texts, lut_cache_dir, "nf4", gpu_layers_fp8 + cpu_layers_fp8, 0, batch_size, max_length, cleanup_shards,
+            spool_dir=None,
+        )
+        delta_gap = abs(fp8_res["delta_on_minus_off"] - nf4_res["delta_on_minus_off"])
+        rel_on_gap = abs(nf4_res["bpb_on"] - fp8_res["bpb_on"]) / max(fp8_res["bpb_on"], 1e-6)
+        top1_agree, mean_kl = _compute_top1_and_kl(fp8_lps, nf4_lps)
+    finally:
+        shutil.rmtree(spool_root, ignore_errors=True)
     passed = bool(
         delta_gap < Q38_PARITY_MAX_DELTA_BPB and rel_on_gap < Q38_PARITY_MAX_REL_BPB
         and top1_agree >= Q38_PARITY_MIN_TOP1 and mean_kl <= Q38_PARITY_MAX_KL

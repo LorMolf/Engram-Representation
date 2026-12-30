@@ -64,6 +64,7 @@ from evaluation.acl_qwen4_scorers import (
     QWEN4_FIXED_LAYERS,
     _choice_letter_token_ids,
     _encode_strict_continuations,
+    bpe_token_byte_length,
     calibrate_gaterq_threshold,
     eval_qwen4_blimp,
     eval_qwen4_depth_geometry_and_stability,
@@ -1323,6 +1324,36 @@ def _check_axis_and_repr_lengths(args, tokenizer) -> dict[str, int]:
     return stats
 
 
+def compute_qwen_first_tok_bytes_map(tokenizer, domains: dict[str, list[str]]) -> dict[str, list[int]]:
+    """
+    Compute exact Qwen first-token UTF-8 byte lengths across the 7 Pass-A BPB streams without loading model weights.
+    """
+    first_tok_map: dict[str, list[int]] = {}
+    for dname, dtexts in domains.items():
+        qwen_texts = [truncate_utf8_char_boundary(t, 511) for t in dtexts]
+        raw_encoded = [tokenizer.encode(t, add_special_tokens=False) for t in qwen_texts]
+        max_seen = max((len(s) for s in raw_encoded), default=0)
+        assert max_seen <= 1024, f"BPB stream {dname} sequence len {max_seen} exceeds 1024"
+        first_tok_map[dname] = [int(bpe_token_byte_length(tokenizer, seq[0])) if seq else 0 for seq in raw_encoded]
+    return first_tok_map
+
+
+def _export_qwen_first_tok_bytes(args) -> Path:
+    """
+    Load only the Qwen tokenizer and write `qwen_first_tok_bytes.json` bit-identically to Pass A `mode="on"`.
+    """
+    from transformers import AutoTokenizer  # noqa: PLC0415
+
+    tok_kwargs = {"subfolder": "tokenizer-compat"} if "Qwen4-35B" in args.model_id else {"trust_remote_code": True}
+    tokenizer = AutoTokenizer.from_pretrained(args.model_id, **tok_kwargs)
+    domains, _ = load_seven_stream_bpb_eval(Path(args.data_dir), docs_per_stream=16 if args.smoke else args.bpb_docs, seed=args.seed)
+    first_tok_map = compute_qwen_first_tok_bytes_map(tokenizer, domains)
+    out_path = Path(args.out_dir) / "qwen_first_tok_bytes.json"
+    _save_json_atomic(out_path, {"model_id": args.model_id, "first_tok_bytes": first_tok_map})
+    print(f"[qwen-ftb] Exported {len(first_tok_map)} streams ({sum(len(v) for v in first_tok_map.values())} docs) -> {out_path}", flush=True)
+    return out_path
+
+
 def _dry_run_qwen4_lengths(args) -> None:
     """
     Load only the Qwen4 tokenizer and verify zero truncation across 100% of selected passes.
@@ -1406,6 +1437,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--resume", choices=("yes", "no"), default="yes")
     p.add_argument("--smoke", choices=("yes", "no"), default="no")
     p.add_argument("--dry-run-lengths", choices=("yes", "no"), default="no")
+    p.add_argument("--export-first-tok-bytes-only", choices=("yes", "no"), default="no")
     args = p.parse_args()
     args.passes = normalize_passes_arg(args.passes, ("shared", "axis", "repr"))
     ckpt_p, out_p, out_str = resolve_qwen_suite_paths(args.model_id, args.ckpt_dir, args.out_dir, args.output)
@@ -1416,6 +1448,7 @@ def parse_args() -> argparse.Namespace:
     args.resume = args.resume == "yes"
     args.smoke = args.smoke == "yes"
     args.dry_run_lengths = args.dry_run_lengths == "yes"
+    args.export_first_tok_bytes_only = args.export_first_tok_bytes_only == "yes"
     return args
 
 
@@ -1425,6 +1458,9 @@ def main() -> None:
     """
     args = parse_args()
     Path(args.out_dir).mkdir(parents=True, exist_ok=True)
+    if args.export_first_tok_bytes_only:
+        _export_qwen_first_tok_bytes(args)
+        return
     if args.dry_run_lengths:
         _dry_run_qwen4_lengths(args)
         return

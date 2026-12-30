@@ -59,36 +59,44 @@ MODEL_ID=facebook/blt-1b SMOKE_ONLY=yes bash scripts/evaluation/train_hnet_blt.s
 > On GPUs with `>= 48 GB` VRAM, default `GPU_LAYERS=40 CPU_LAYERS=0` fits all 40 Qwen4 layers on GPU (with the 20.5B Engram LUT pinned in host CPU RAM). On `24 GB` GPUs (e.g., L4), pass `GPU_LAYERS=20 CPU_LAYERS=20` for Qwen4 and `LUT_DEVICE=cpu` for BLT-7B. All launchers are `--resume yes` by default and write final JSONs directly into `results/`.
 
 ```bash
-# --- Model 1: Qwen4-35B-A3B (run first so Pass A exports qwen_first_tok_bytes.json for matched-byte BLT BPB) ---
+# --- Step 0 (CPU-only, ~3s): export Qwen4 first-token byte counts from the frozen tokenizer ---
+EXPORT_FIRST_TOK_BYTES_ONLY=yes bash scripts/evaluation/eval_acl_qwen4_suite.sh
+
+# --- Model 1 (smallest): Meta BLT-1B (4 checkpoints -> Pass A/Orders/Repr/Axis -> Form-vs-Meaning -> Mechanistic) ---
+MODEL_ID=facebook/blt-1b bash scripts/evaluation/train_hnet_blt.sh
+MODEL_ID=facebook/blt-1b PASSES="shared orders repr axis" INCLUDE_PAWS=yes \
+  QWEN_FIRST_TOK_BYTES_JSON=.cache/runs/qwen4_acl_final/qwen_first_tok_bytes.json \
+  bash scripts/evaluation/eval_acl_blt_suite.sh
+MODEL=blt MODEL_ID=facebook/blt-1b bash scripts/evaluation/audit_form_meaning.sh
+MODEL=blt MODEL_ID=facebook/blt-1b bash scripts/evaluation/analyze_hnet_routing.sh
+
+# --- Model 2: Meta BLT-7B (4 checkpoints -> Pass A/Orders/Repr/Axis -> Form-vs-Meaning -> Mechanistic) ---
+MODEL_ID=facebook/blt-7b bash scripts/evaluation/train_hnet_blt.sh
+MODEL_ID=facebook/blt-7b PASSES="shared orders repr axis" INCLUDE_PAWS=yes \
+  QWEN_FIRST_TOK_BYTES_JSON=.cache/runs/qwen4_acl_final/qwen_first_tok_bytes.json \
+  bash scripts/evaluation/eval_acl_blt_suite.sh
+MODEL=blt MODEL_ID=facebook/blt-7b bash scripts/evaluation/audit_form_meaning.sh
+MODEL=blt MODEL_ID=facebook/blt-7b bash scripts/evaluation/analyze_hnet_routing.sh
+
+# --- Model 3: Qwen4-35B-A3B (7 checkpoints -> Pass A/B/C -> Form-vs-Meaning -> Router-vs-Lexical -> Mechanistic) ---
 bash scripts/evaluation/train_hnet_engram.sh
 PASSES="shared axis repr" bash scripts/evaluation/eval_acl_qwen4_suite.sh
 MODEL=qwen4 bash scripts/evaluation/audit_form_meaning.sh
 bash scripts/evaluation/analyze_router_vs_lexical.sh
 MODEL=qwen4 bash scripts/evaluation/analyze_hnet_routing.sh
 
-# --- Model 2: Meta BLT-1B (4 checkpoints -> Pass A/Orders -> Form-vs-Meaning -> Mechanistic) ---
-MODEL_ID=facebook/blt-1b bash scripts/evaluation/train_hnet_blt.sh
-MODEL_ID=facebook/blt-1b PASSES="shared orders" \
-  QWEN_FIRST_TOK_BYTES_JSON=.cache/runs/qwen4_acl_final/qwen_first_tok_bytes.json \
-  bash scripts/evaluation/eval_acl_blt_suite.sh
-MODEL=blt MODEL_ID=facebook/blt-1b bash scripts/evaluation/audit_form_meaning.sh
-MODEL=blt MODEL_ID=facebook/blt-1b bash scripts/evaluation/analyze_hnet_routing.sh
-
-# --- Model 3: Meta BLT-7B (4 checkpoints -> Pass A/C/B/Orders -> Form-vs-Meaning -> Mechanistic) ---
-MODEL_ID=facebook/blt-7b bash scripts/evaluation/train_hnet_blt.sh
-MODEL_ID=facebook/blt-7b PASSES="shared repr axis orders" INCLUDE_PAWS=yes \
-  QWEN_FIRST_TOK_BYTES_JSON=.cache/runs/qwen4_acl_final/qwen_first_tok_bytes.json \
-  bash scripts/evaluation/eval_acl_blt_suite.sh
-MODEL=blt MODEL_ID=facebook/blt-7b bash scripts/evaluation/audit_form_meaning.sh
-MODEL=blt MODEL_ID=facebook/blt-7b bash scripts/evaluation/analyze_hnet_routing.sh
-
-# --- Model 4: Qwen3.8-Flash-Next-FP8 (96+ GB GPU; Stage A native FP8 L0..1 + Stage B Packed NF4 48L) ---
-bash scripts/evaluation/qwen38_stream_loader.sh
+# --- Model 4 (last): Qwen3.8-Flash-Next-FP8 (96+ GB GPU; Stage A native FP8 L0..1 + Stage B Packed NF4 48L) ---
 MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 bash scripts/evaluation/train_hnet_engram.sh
 MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 GPU_LAYERS=48 PASSES="shared axis repr" bash scripts/evaluation/eval_acl_qwen4_suite.sh
 MODEL=qwen4 MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 GPU_LAYERS=48 bash scripts/evaluation/audit_form_meaning.sh
 MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 bash scripts/evaluation/analyze_router_vs_lexical.sh
 MODEL=qwen4 MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 bash scripts/evaluation/analyze_hnet_routing.sh
+bash scripts/evaluation/qwen38_stream_loader.sh
+```
+
+To run all 4 models end-to-end on a 96 GB Blackwell workstation with strict Docker cgroup RAM caps (`BLT-1B -> BLT-7B -> Qwen4` in Wave 1, `Qwen3.8` last in Wave 2):
+```bash
+FRESH_START=yes bash docker/run_all_4_models_s6000.sh
 ```
 
 ### 4. Strict Manuscript & Artifact Verification

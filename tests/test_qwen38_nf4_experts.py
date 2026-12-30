@@ -646,3 +646,23 @@ def test_qwen38_model_slug_and_path_isolation() -> None:
     assert resolve_form_meaning_paths(q38, "auto", "auto", "auto") != resolve_form_meaning_paths(q4, "auto", "auto", "auto")
     assert resolve_hnet_routing_paths(q38, "auto", "auto") != resolve_hnet_routing_paths(q4, "auto", "auto")
     assert resolve_router_vs_lexical_paths(q38, "auto", "auto") != resolve_router_vs_lexical_paths(q4, "auto", "auto")
+
+
+def test_qwen38_parity_top1_and_kl_spooled_exact(tmp_path: Path) -> None:
+    """
+    Verify disk-spooled float32 parity log-probs match in-memory top-1 agreement and KL bit-for-bit.
+    """
+    from evaluation.qwen38_stream_loader import _compute_top1_and_kl
+
+    torch.manual_seed(41)
+    fp8_mem = [F.log_softmax(torch.randn(12, 32), dim=-1) for _ in range(3)]
+    nf4_mem = [F.log_softmax(torch.randn(12, 32), dim=-1) for _ in range(3)]
+    top1_mem, kl_mem = _compute_top1_and_kl(fp8_mem, nf4_mem)
+
+    spooled: list[Path] = []
+    for idx, t in enumerate(fp8_mem):
+        p = tmp_path / f"doc_{idx:04d}.pt"
+        torch.save(t, p)
+        spooled.append(p)
+    top1_disk, kl_disk = _compute_top1_and_kl(spooled, nf4_mem)
+    assert top1_disk == top1_mem and kl_disk == kl_mem

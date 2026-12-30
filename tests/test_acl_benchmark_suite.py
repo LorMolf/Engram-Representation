@@ -458,5 +458,59 @@ def test_matched_control_brm_dependency_stamp_and_smoke_merge_rejection(tmp_path
         _merge_blt_output(b_out, "facebook/blt-7b", {"repr": {"resume_stamp": {"smoke": True}}})
 
 
+class _MiniWordByteTok:
+    """
+    Minimal byte-level word tokenizer stub for verifying exact `qwen_first_tok_bytes` export parity.
+    """
+
+    def __init__(self) -> None:
+        self.vocab: dict[str, int] = {}
+        self.inv: dict[int, str] = {}
+
+    def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+        del add_special_tokens
+        ids = []
+        for piece in text.split(" "):
+            if not piece:
+                continue
+            if piece not in self.vocab:
+                tid = len(self.vocab) + 1
+                self.vocab[piece] = tid
+                self.inv[tid] = piece
+            ids.append(self.vocab[piece])
+        return ids
+
+    def convert_ids_to_tokens(self, tid: int) -> bytes:
+        return self.inv[tid].encode("utf-8")
+
+    def decode(self, ids: list[int], skip_special_tokens: bool = True) -> str:
+        del skip_special_tokens
+        return "".join(self.inv[i] for i in ids)
+
+
+def test_export_qwen_first_tok_bytes_exact_parity() -> None:
+    """
+    Verify tokenizer-only `compute_qwen_first_tok_bytes_map` matches `_compute_doc_byte_char_counts` bit-for-bit.
+    """
+    from evaluation.acl_qwen4_scorers import _compute_doc_byte_char_counts, truncate_utf8_char_boundary
+    from evaluation.eval_acl_qwen4_suite import compute_qwen_first_tok_bytes_map
+
+    domains = {
+        "fineweb_en": ["Hello world test", "Alpha beta"],
+        "chinese_zh": ["你好 世界 测试", "科学 论文"],
+    }
+    rtok = _MiniWordByteTok()
+    got = compute_qwen_first_tok_bytes_map(rtok, domains)
+    for dname, dtexts in domains.items():
+        expected = []
+        for t in dtexts:
+            cut = truncate_utf8_char_boundary(t, 511)
+            seq = rtok.encode(cut, add_special_tokens=False)
+            k_first, _, _ = _compute_doc_byte_char_counts(rtok, cut, seq, truncated=False)
+            expected.append(k_first)
+        assert got[dname] == expected
+    assert got["fineweb_en"] == [5, 5] and got["chinese_zh"] == [6, 6]
+
+
 if __name__ == "__main__":
     unittest.main()

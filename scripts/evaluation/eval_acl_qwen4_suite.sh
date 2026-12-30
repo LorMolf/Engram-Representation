@@ -26,6 +26,7 @@ INCLUDE_PAWS=${INCLUDE_PAWS:-yes}
 RESUME=${RESUME:-yes}
 SMOKE=${SMOKE:-no}
 DRY_RUN_LENGTHS=${DRY_RUN_LENGTHS:-no}
+EXPORT_FIRST_TOK_BYTES_ONLY=${EXPORT_FIRST_TOK_BYTES_ONLY:-no}
 
 exec "$PYTHON" -m evaluation.eval_acl_qwen4_suite \
   --model-id "$MODEL_ID" \
@@ -47,4 +48,5 @@ exec "$PYTHON" -m evaluation.eval_acl_qwen4_suite \
   --include-paws "$INCLUDE_PAWS" \
   --resume "$RESUME" \
   --smoke "$SMOKE" \
-  --dry-run-lengths "$DRY_RUN_LENGTHS"
+  --dry-run-lengths "$DRY_RUN_LENGTHS" \
+  --export-first-tok-bytes-only "$EXPORT_FIRST_TOK_BYTES_ONLY"

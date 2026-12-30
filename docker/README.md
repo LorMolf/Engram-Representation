@@ -19,7 +19,10 @@ bash docker/build.sh
 NO_GPU=1 bash docker/container_run.sh pytest -v
 NO_GPU=1 bash docker/container_run.sh bash scripts/data/prepare_streams.sh
 
-# GPU runs (enforces hard --memory/--memory-swap caps: 48g BLT, 76g Qwen4; override via RUN_MEM=...)
+# GPU runs (enforces hard --memory/--memory-swap caps: 48g BLT, 76g Qwen4, 92g Qwen3.8; override via RUN_MEM=...)
 UV_ENV=blt MODEL_ID=facebook/blt-1b bash docker/container_run.sh bash scripts/evaluation/train_hnet_blt.sh
 UV_ENV=qwen4 bash docker/container_run.sh bash scripts/evaluation/train_hnet_engram.sh
+
+# Full 4-model autonomous 2-wave orchestrator on s6000 (BLT-1B -> BLT-7B -> Qwen4 -> Qwen3.8 last)
+FRESH_START=yes bash docker/run_all_4_models_s6000.sh
 ```
