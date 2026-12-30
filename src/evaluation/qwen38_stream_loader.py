@@ -908,7 +908,9 @@ def _replace_qwen38_experts_and_lut(
         lm.layers[idx] = _NoOpDecoderLayer()
     for idx in range(last_layer + 1):
         layer_dev = exec_device if idx < gpu_layers else torch.device("cpu")
-        lm.layers[idx].mlp.experts = _make_expert_bank(text_cfg, expert_quant, nf4_group_size, layer_dev)
+        # Keep prefix layers up through PLE in native FP8 so Stage-A training and Stage-B eval see identical Layer-2 inputs.
+        layer_quant = "none" if idx <= ple_idx else expert_quant
+        lm.layers[idx].mlp.experts = _make_expert_bank(text_cfg, layer_quant, nf4_group_size, layer_dev)
 
     lm.rotary_emb = type(lm.rotary_emb)(config=text_cfg).to(exec_device)
     ple_emb = lm.layers[ple_idx].ple.ple_embedding
@@ -1415,12 +1417,13 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     """
-    Load disjoint FineWeb-Edu evaluation documents and execute the Q38-0 NF4 parity gate.
+    Load disjoint FineWeb-Edu calibration documents (`FINEWEB_CAL_START..`) and execute the Q38-0 NF4 parity gate.
     """
-    from data.eval_splits import FINEWEB_CHAR_CAP, read_jsonl_rows  # noqa: PLC0415
+    from data.eval_splits import FINEWEB_CAL_END, FINEWEB_CAL_START, FINEWEB_CHAR_CAP, read_jsonl_rows  # noqa: PLC0415
 
     args = parse_args()
-    texts = [row["text"][:FINEWEB_CHAR_CAP] for row in read_jsonl_rows(args.data_dir / "fineweb_edu_stream.jsonl", args.n_docs)]
+    cal_rows = read_jsonl_rows(args.data_dir / "fineweb_edu_stream.jsonl", FINEWEB_CAL_END)[FINEWEB_CAL_START:FINEWEB_CAL_END]
+    texts = [row["text"][:FINEWEB_CHAR_CAP] for row in cal_rows[: args.n_docs]]
     report = run_qwen38_nf4_parity_check(
         model_id=args.model_id,
         texts=texts,

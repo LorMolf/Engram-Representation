@@ -693,3 +693,109 @@ def test_stationary_dual_patience_guard_and_wandb_tracker() -> None:
         wb.log({"x": 1.0}, step=1)
         wb.log_table("tbl", [{"a": 1.0, "b": float("nan")}])
         wb.log_summary({"done": True})
+
+
+def test_blt_causal_context_and_ste_ffill(tmp_path: Path) -> None:
+    """
+    Verify BLT `CausalByteContextEncoder` strict causality, zero-init identity, `ste_ffill` exact forward +
+    router gradient flow, and checkpoint save/load round-trip.
+    """
+    from evaluation.qwen4_router_ops import expand_chunked_ffill
+    from evaluation.train_hnet_blt import (
+        CausalByteContextEncoder,
+        OfficialHNetBLTEngram,
+        _save_blt_router_ckpt,
+        load_blt_brm_module,
+    )
+
+    torch.manual_seed(19)
+    ctx = CausalByteContextEncoder(d_model=16, kernel_size=8)
+    x = torch.randn(2, 12, 16)
+    vm = torch.ones((2, 12), dtype=torch.bool)
+    vm[1, 9:] = False
+    assert torch.allclose(ctx(x, vm)[vm], x[vm], atol=1e-6)
+
+    with torch.no_grad():
+        ctx.fc2.weight.normal_(std=0.2)
+    x_mut = x.clone()
+    x_mut[:, 6:, :] += 10.0
+    assert torch.allclose(ctx(x, vm)[:, :6, :], ctx(x_mut, vm)[:, :6, :], atol=1e-6)
+
+    mod = OfficialHNetBLTEngram(d_model=16, bits=4, router_conv_kernel=8, carry_mode="ste_ffill")
+    with torch.no_grad():
+        mod.router_context.fc2.weight.normal_(std=0.1)
+    tbls = nn.ModuleList([nn.Embedding(64, 16)])
+    h_ids = [torch.randint(0, 64, (2, 12))]
+    out_tr, bpred = mod.combine_hash_tables(x, tbls, h_ids, vm)
+    out_tr.pow(2).mean().backward()
+    assert mod.routing_module.q_proj_layer.weight.grad.abs().sum().item() > 0.0
+    assert mod.router_context.fc2.weight.grad.abs().sum().item() > 0.0
+
+    mod_ff = OfficialHNetBLTEngram(d_model=16, bits=4, router_conv_kernel=8, carry_mode="ffill")
+    mod_ff.load_state_dict(mod.state_dict())
+    with torch.no_grad():
+        y_ste, _ = mod.eval().combine_hash_tables(x, tbls, h_ids, vm)
+        y_ff, _ = mod_ff.eval().combine_hash_tables(x, tbls, h_ids, vm)
+    assert torch.allclose(y_ste, y_ff, atol=1e-6)
+    chunk_dummy = torch.randn(2, 12, 16)
+    assert torch.allclose(mod._carry_chunk_sum(chunk_dummy, bpred, vm), expand_chunked_ffill(chunk_dummy, bpred.boundary_mask))
+
+    ckpt_p = tmp_path / "brm_conv.pt"
+    _save_blt_router_ckpt(ckpt_p, mod, "brm_n2_multi_int4", "multilingual", 2.0, 0.5, 8, 4, rate_feasible=True, feasibility_tier="strict_per_stream")
+    reloaded, meta = load_blt_brm_module(ckpt_p, d_model=16, bits=4, device=torch.device("cpu"))
+    assert meta["router_conv_kernel"] == 8 and meta["carry_mode"] == "ste_ffill" and reloaded.router_context is not None
+    with torch.no_grad():
+        y_rel, _ = reloaded.combine_hash_tables(x, tbls, h_ids, vm)
+    assert torch.allclose(y_rel, y_ste, atol=1e-6)
+
+
+def test_utf8_cont_mid_vs_final_enrichment() -> None:
+    """
+    Verify UTF-8 byte enrichment separates non-final (`utf8_cont_mid`) from character-completing (`utf8_cont_final`) bytes.
+    """
+    from evaluation.analyze_hnet_routing import compute_utf8_byte_enrichment
+    import numpy as np  # noqa: PLC0415
+
+    # UTF-8 3-byte Chinese ("中文" = E4 B8 AD, E6 96 87): selecting byte-2 only yields 100% mid / 0% final.
+    zh_bytes = np.array([[4 + 0xE4, 4 + 0xB8, 4 + 0xAD, 4 + 0xE6, 4 + 0x96, 4 + 0x87]])
+    mid_only = np.array([[1, 1, 0, 0, 1, 0]], dtype=bool)
+    enr = compute_utf8_byte_enrichment([zh_bytes], [mid_only], [np.ones_like(mid_only)], byte_offset=4)
+    assert enr["utf8_cont_mid"]["rate"] == 1.0
+    assert enr["utf8_cont_final"]["rate"] == 0.0
+    assert abs(enr["utf8_continuation"]["rate"] - 0.5) < 1e-9
+
+
+def test_infeasible_streak_and_all_layer_tap_bos_mask() -> None:
+    """
+    Verify anchored infeasible validation checks advance stagnation patience and `_AllLayerTap` only masks actual BOS.
+    """
+    from types import SimpleNamespace
+    from evaluation.acl_qwen4_scorers import _AllLayerTap
+    from evaluation.train_hnet_engram import _record_val_check
+
+    recs: list[dict] = []
+    best_l, stag = float("inf"), 0
+    best_l, stag = _record_val_check(
+        recs, 100, 1.20, 0.251, {"en": 10.0, "zh": 10.0}, {"s": 1}, 0.25, best_l, stag,
+        stream_val_rates={"en": 0.251, "zh": 0.251}, prev_alpha=None,
+    )
+    assert best_l == 1.20 and stag == 0
+    # Stationary alpha (<=15% change) + infeasible stream slip must advance stagnation once anchored.
+    best_l, stag = _record_val_check(
+        recs, 200, 1.19, 0.255, {"en": 10.5, "zh": 10.0}, {"s": 2}, 0.25, best_l, stag,
+        stream_val_rates={"en": 0.255, "zh": 0.280}, prev_alpha={"en": 10.0, "zh": 10.0},
+    )
+    assert best_l == 1.20 and stag == 1
+
+    fake_model = SimpleNamespace(
+        model=SimpleNamespace(language_model=SimpleNamespace()),
+        config=SimpleNamespace(text_config=SimpleNamespace(hc_count=1, hidden_size=4)),
+    )
+    tap = _AllLayerTap(fake_model, bos_token_id=99)
+    tap.attention_mask = torch.ones((2, 3), dtype=torch.long)
+    tap.input_ids = torch.tensor([[10, 20, 30], [99, 20, 30]])
+    feats = torch.tensor([[[10.0] * 4, [2.0] * 4, [0.0] * 4], [[10.0] * 4, [2.0] * 4, [0.0] * 4]])
+    pooled = tap._pool(feats)
+    # Row 0 starts with content token 10 -> mean(10, 2, 0) = 4.0; Row 1 starts with BOS 99 -> mean(2, 0) = 1.0.
+    assert abs(float(pooled[0, 0]) - 4.0) < 1e-6
+    assert abs(float(pooled[1, 0]) - 1.0) < 1e-6

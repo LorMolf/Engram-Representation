@@ -666,3 +666,53 @@ def test_qwen38_parity_top1_and_kl_spooled_exact(tmp_path: Path) -> None:
         spooled.append(p)
     top1_disk, kl_disk = _compute_top1_and_kl(spooled, nf4_mem)
     assert top1_disk == top1_mem and kl_disk == kl_mem
+
+
+class _DummyRotary(nn.Module):
+    """
+    Minimal rotary stub accepting `config` for `_replace_qwen38_experts_and_lut` unit tests.
+    """
+
+    def __init__(self, config) -> None:
+        super().__init__()
+        self.config = config
+
+
+def test_qwen38_prefix_layers_stay_native_fp8_under_nf4() -> None:
+    """
+    Verify `_replace_qwen38_experts_and_lut` retains `NativeFP8Experts` on layers `<= ple_idx` even under `expert_quant='nf4'`.
+    """
+    from evaluation.qwen38_stream_loader import NativeFP8Experts, PackedNF4Experts, _replace_qwen38_experts_and_lut
+
+    text_cfg = SimpleNamespace(
+        num_experts=4,
+        hidden_size=128,
+        moe_intermediate_size=128,
+        num_hidden_layers=4,
+        ple_layers=[1],
+        ple_ngram_size=3,
+        ple_heads_per_ngram=2,
+        ple_head_dim_per_ngram=8,
+    )
+    layers = [
+        SimpleNamespace(mlp=SimpleNamespace(experts=None))
+        for _ in range(4)
+    ]
+    layers[1].ple = SimpleNamespace(ple_embedding=SimpleNamespace(ngram_embedding=SimpleNamespace(num_embeddings=32, embedding_dim=16)))
+    lm = SimpleNamespace(layers=layers, rotary_emb=_DummyRotary(text_cfg))
+    model = SimpleNamespace(model=SimpleNamespace(language_model=lm))
+    _replace_qwen38_experts_and_lut(
+        model,
+        text_cfg,
+        gpu_layers=4,
+        exec_device=torch.device("cpu"),
+        expert_quant="nf4",
+        nf4_group_size=64,
+        max_loaded_layer=None,
+        lut_cache_dir=None,
+        mmap_lut=False,
+    )
+    assert isinstance(layers[0].mlp.experts, NativeFP8Experts)
+    assert isinstance(layers[1].mlp.experts, NativeFP8Experts)
+    assert isinstance(layers[2].mlp.experts, PackedNF4Experts)
+    assert isinstance(layers[3].mlp.experts, PackedNF4Experts)

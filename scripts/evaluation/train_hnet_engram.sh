@@ -16,6 +16,8 @@ EXPERT_QUANT=${EXPERT_QUANT:-auto}
 STREAM_LOAD=${STREAM_LOAD:-auto}
 OBJECTIVE=${OBJECTIVE:-layer_recon}
 SCHEDULE=${SCHEDULE:-full}
+CARRY_MODE=${CARRY_MODE:-ema}
+VARIANTS=${VARIANTS:-}
 BITS=${BITS:-4}
 STEPS=${STEPS:-10000}
 WARMUP_STEPS=${WARMUP_STEPS:-100}
@@ -47,6 +49,8 @@ exec "$PYTHON" -m evaluation.train_hnet_engram \
   --stream-load "$STREAM_LOAD" \
   --objective "$OBJECTIVE" \
   --schedule "$SCHEDULE" \
+  --carry-mode "$CARRY_MODE" \
+  --variants "$VARIANTS" \
   --bits "$BITS" \
   --steps "$STEPS" \
   --warmup-steps "$WARMUP_STEPS" \

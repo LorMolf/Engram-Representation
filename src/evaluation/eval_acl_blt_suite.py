@@ -80,7 +80,7 @@ from evaluation.engram_adapters import (
 )
 from evaluation.form_meaning_metrics import paired_cluster_test_auroc
 from evaluation.qwen4_router_ops import forward_fill_chunk, quantize_engram_rows
-from evaluation.train_hnet_blt import OfficialHNetBLTEngram, _BLTComputeHashHook, _align_valid_mask
+from evaluation.train_hnet_blt import _BLTComputeHashHook, _align_valid_mask, load_blt_brm_module
 from evaluation.train_hnet_engram import mirror_output_dir
 
 
@@ -110,6 +110,7 @@ BLT_AXIS_MODES = (
     "int4_all",
     "int2_all",
     "order_le6_int4",
+    "fixed_stride_n2_ffill_int4",
     "brm_n2_multi_int4",
     "brm_n2_multi_n6_int4",
     "brm_n4_multi_int4",
@@ -313,12 +314,16 @@ def _parse_stride_mode(mode: str) -> int | None:
 
 
 _BLT_CKPT_MAP = {
-    "brm_n2_multi_int4": ("brm_n2_multi_int4.pt", 4),
-    "brm_n2_multi_int2": ("brm_n2_multi_int4.pt", 2),
-    "brm_n2_multi_n6_int4": ("brm_n2_multi_n6_int4.pt", 4),
-    "brm_n4_multi_int4": ("brm_n4_multi_int4.pt", 4),
-    "brm_n4_multi_int2": ("brm_n4_multi_int4.pt", 2),
-    "brm_n4_en_only_int4": ("brm_n4_en_only_int4.pt", 4),
+    "brm_n2_multi_int4": ("brm_n2_multi_int4.pt", 4, None),
+    "brm_n2_multi_int2": ("brm_n2_multi_int4.pt", 2, None),
+    "brm_n2_multi_ffill_int4": ("brm_n2_multi_int4.pt", 4, "ffill"),
+    "brm_n2_multi_ema_int4": ("brm_n2_multi_int4.pt", 4, "ema"),
+    "brm_n2_multi_n6_int4": ("brm_n2_multi_n6_int4.pt", 4, None),
+    "brm_n4_multi_int4": ("brm_n4_multi_int4.pt", 4, None),
+    "brm_n4_multi_int2": ("brm_n4_multi_int4.pt", 2, None),
+    "brm_n4_multi_ffill_int4": ("brm_n4_multi_int4.pt", 4, "ffill"),
+    "brm_n4_multi_ema_int4": ("brm_n4_multi_int4.pt", 4, "ema"),
+    "brm_n4_en_only_int4": ("brm_n4_en_only_int4.pt", 4, None),
 }
 
 
@@ -371,18 +376,11 @@ def _build_blt_hook(mode: str, model, ckpt_dir: Path, blt_mod, dev: torch.device
         return _SimpleBLTHashHook("fixed_stride", 4, stride, hash_fn)
 
     assert mode in _BLT_CKPT_MAP, f"unknown BLT ACL mode: {mode}"
-    fname, bits = _BLT_CKPT_MAP[mode]
-    payload = torch.load(ckpt_dir / fname, map_location="cpu", weights_only=False)
-    meta = payload.get("metadata", {})
+    fname, bits, carry_override = _BLT_CKPT_MAP[mode]
     d_model = int(model.local_encoder.tok_embeddings.embedding_dim)
-    mod = OfficialHNetBLTEngram(
-        d_model=d_model,
-        bits=bits,
-        fixed_stride=None,
-        max_ngram_order=int(meta.get("max_ngram_order", 8)),
-    ).to(dev)
-    mod.routing_module.load_state_dict(payload["routing_module"], strict=True)
-    mod.eval()
+    mod, _ = load_blt_brm_module(
+        ckpt_dir / fname, d_model=d_model, bits=bits, device=dev, carry_mode_override=carry_override,
+    )
     return _BLTComputeHashHook(mod, hash_fn)
 
 

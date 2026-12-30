@@ -55,8 +55,8 @@ from evaluation.qwen4_router_ops import (
     snapshot_engram_projections,
     sparse_gather_qwen4_engram,
 )
+from evaluation.train_hnet_blt import load_blt_brm_module
 from evaluation.train_hnet_engram import OfficialHNetQwenEngram, _StopAfterLayer2
-from memory.official_hnet import RoutingModule
 
 
 def compute_boundary_vs_carried_gate(
@@ -223,7 +223,7 @@ def compute_utf8_byte_enrichment(
     byte_offset: int = 4,
 ) -> dict[str, dict[str, float | int]]:
     """
-    Compute BLT byte-level firing rates and enrichment ratios across UTF-8 lead/continuation and ASCII classes.
+    Compute BLT byte-level firing rates and enrichment across UTF-8 lead/mid/final-continuation and ASCII classes.
     """
     counts: dict[str, list[int]] = {}
     tot_hits, tot_n = 0, 0
@@ -232,26 +232,39 @@ def compute_utf8_byte_enrichment(
             vm = v_arr[row].astype(bool)
             bs = (b_arr[row][vm] - byte_offset).astype(int)
             ms = m_arr[row].astype(bool)[vm]
-            for pos in range(1, bs.size):
-                val, prev = int(bs[pos]), int(bs[pos - 1])
-                if val < 0 or val > 255:
-                    continue
-                fired = int(bool(ms[pos]))
-                tot_hits += fired
-                tot_n += 1
-                if 0x80 <= val <= 0xBF:
-                    cls = "utf8_continuation"
-                elif 0xC0 <= val <= 0xF7:
-                    cls = "utf8_lead"
-                elif val < 128 and not chr(val).isalnum():
-                    cls = "ascii_space_punct"
-                elif val < 128 and (prev >= 128 or prev < 0 or not chr(prev).isalnum()):
-                    cls = "ascii_word_start"
+            expected_cont = 0
+            for pos in range(bs.size):
+                val = int(bs[pos])
+                is_lead = 0xC0 <= val <= 0xF7
+                is_cont = 0x80 <= val <= 0xBF
+                if pos > 0 and 0 <= val <= 255:
+                    prev, fired = int(bs[pos - 1]), int(bool(ms[pos]))
+                    tot_hits += fired
+                    tot_n += 1
+                    if is_cont:
+                        classes = ("utf8_continuation", "utf8_cont_mid" if expected_cont > 1 else "utf8_cont_final")
+                    elif is_lead:
+                        classes = ("utf8_lead",)
+                    elif val < 128 and not chr(val).isalnum():
+                        classes = ("ascii_space_punct",)
+                    elif val < 128 and (prev >= 128 or prev < 0 or not chr(prev).isalnum()):
+                        classes = ("ascii_word_start",)
+                    else:
+                        classes = ("ascii_word_mid",)
+                    for cls in classes:
+                        counts.setdefault(cls, [0, 0])
+                        counts[cls][0] += fired
+                        counts[cls][1] += 1
+                if 0xC0 <= val <= 0xDF:
+                    expected_cont = 1
+                elif 0xE0 <= val <= 0xEF:
+                    expected_cont = 2
+                elif 0xF0 <= val <= 0xF7:
+                    expected_cont = 3
+                elif is_cont:
+                    expected_cont = max(expected_cont - 1, 0)
                 else:
-                    cls = "ascii_word_mid"
-                counts.setdefault(cls, [0, 0])
-                counts[cls][0] += fired
-                counts[cls][1] += 1
+                    expected_cont = 0
 
     base = tot_hits / max(tot_n, 1)
     out: dict[str, dict[str, float | int]] = {"overall": {"hits": tot_hits, "total": tot_n, "rate": base, "enrichment": 1.0}}
@@ -403,8 +416,8 @@ def _route_one_qwen4_batch(
         bmask = bpred.boundary_mask & vm
         embs_chunk = sparse_gather_qwen4_engram(ple.ple_embedding, ids, bmask, vm, module.chunk_layer, ple_dev)
         embs_q = quantize_engram_rows(embs_chunk, module.bits)
-        embs_ema = module.dechunk_layer(embs_q, bmask, bpred.boundary_prob, mask=vm).to(ple_dtype)
-        a_pre = _compute_native_alpha_from_embs(ple, h_in, embs_ema).float().cpu().numpy()
+        embs_carried = module._carry_chunked(embs_q, bpred, vm).to(ple_dtype)
+        a_pre = _compute_native_alpha_from_embs(ple, h_in, embs_carried).float().cpu().numpy()
     return p_b.float().cpu().numpy(), bmask.cpu().numpy(), vm.cpu().numpy(), a_pre, h_mean.float().cpu().numpy()
 
 
@@ -459,15 +472,16 @@ def _load_qwen4_variant_module(ckpt_path: Path | None, ple: torch.nn.Module, ple
     """
     if ckpt_path is None:
         return None
-    router, ple_proj, _ = load_brm_checkpoint(ckpt_path, hidden_size=int(ple.hidden_size), device=ple_dev)
+    router, ple_proj, meta = load_brm_checkpoint(ckpt_path, hidden_size=int(ple.hidden_size), device=ple_dev)
     if ple_proj is not None:
         restore_engram_projections(ple, ple_proj)
     mod = OfficialHNetQwenEngram(
         hidden_size=int(ple.hidden_size),
         hc_count=int(ple.hc_count),
         bits=4,
-        dechunk_pos="pre",
+        dechunk_pos=str(meta.get("dechunk_pos", "pre")),
         ple_embed_dim=int(ple.value_proj.in_features),
+        carry_mode=str(meta.get("carry_mode", "ema")),
     ).to(ple_dev)
     if router is not None:
         mod.routing_module.load_state_dict(router.state_dict())
@@ -525,6 +539,29 @@ def run_qwen4_analysis(args: argparse.Namespace) -> dict:
     return {"model": "qwen4", "model_id": args.model_id, "variants": out_variants}
 
 
+def _summarize_p_hit(p_rows: list[np.ndarray]) -> dict[str, float | int]:
+    """
+    Summarize conditional boundary probability `p_t` on fired (`b_t = 1`, `t > 0`) positions.
+    """
+    vals = np.concatenate(p_rows) if p_rows else np.empty(0, dtype=np.float64)
+    if vals.size == 0:
+        return {
+            "n_hits": 0,
+            "p_hit_mean": float("nan"),
+            "p_hit_q25": float("nan"),
+            "p_hit_median": float("nan"),
+            "p_hit_q75": float("nan"),
+        }
+    q25, q50, q75 = np.percentile(vals, [25.0, 50.0, 75.0])
+    return {
+        "n_hits": int(vals.size),
+        "p_hit_mean": float(np.mean(vals)),
+        "p_hit_q25": float(q25),
+        "p_hit_median": float(q50),
+        "p_hit_q75": float(q75),
+    }
+
+
 def _analyze_blt_checkpoint(
     cpath: Path,
     tok_emb: torch.nn.Module,
@@ -535,24 +572,29 @@ def _analyze_blt_checkpoint(
     dev: torch.device,
 ) -> dict:
     """
-    Evaluate one saved BLT BRM `RoutingModule` across all domains for UTF-8 enrichment and chunk stats.
+    Evaluate one saved BLT BRM checkpoint across all domains for UTF-8 enrichment, chunk stats, and `p_hit`.
     """
-    rm = RoutingModule(d_model=int(tok_emb.embedding_dim)).to(dev)
-    rm.load_state_dict(torch.load(cpath, map_location=dev, weights_only=True)["routing_module"])
-    rm.eval()
+    mod, meta = load_blt_brm_module(cpath, d_model=int(tok_emb.embedding_dim), bits=4, device=dev)
     per_stream = {}
     for sname, stexts in streams.items():
-        b_all, v_all, m_all = [], [], []
+        b_all, v_all, m_all, p_hit_all = [], [], [], []
         with torch.no_grad():
             for start in range(0, len(stexts), batch_size):
                 toks, valid, _ = _encode_byte_batch(tokenizer, stexts[start : start + batch_size], BLT_EVAL_MAX_BYTES, dev)
-                bpred = rm(tok_emb(toks).float(), mask=valid)
+                bpred = mod.route(tok_emb(toks), valid)
                 b_all.append(toks.cpu().numpy())
                 v_all.append(valid.cpu().numpy())
                 m_all.append(bpred.boundary_mask.cpu().numpy())
+                hit_non0 = bpred.boundary_mask & valid
+                hit_non0[:, 0] = False
+                if hit_non0.any():
+                    p_hit_all.append(bpred.boundary_prob[..., -1][hit_non0].float().cpu().numpy())
         per_stream[sname] = {
             "chunk_lengths": compute_chunk_length_stats(m_all, v_all),
             "utf8_enrichment": compute_utf8_byte_enrichment(b_all, m_all, v_all, byte_offset=byte_offset),
+            "boundary_confidence": _summarize_p_hit(p_hit_all),
+            "router_conv_kernel": int(meta.get("router_conv_kernel", 0)),
+            "carry_mode": str(meta.get("carry_mode", "ema")),
         }
     return per_stream
 
@@ -583,8 +625,9 @@ def run_blt_analysis(args: argparse.Namespace) -> dict:
         print(
             f"[hnet-mech-blt] {vname:22s} | EN rate={per_stream['fineweb_en']['chunk_lengths']['realized_rate']:.3f} "
             f"| ZH rate={per_stream['chinese_zh']['chunk_lengths']['realized_rate']:.3f} "
-            f"| ZH lead_enr={zh_u.get('utf8_lead', {}).get('enrichment', float('nan')):.2f} "
-            f"| cont_enr={zh_u.get('utf8_continuation', {}).get('enrichment', float('nan')):.2f}",
+            f"| ZH lead={zh_u.get('utf8_lead', {}).get('rate', float('nan')):.3f} "
+            f"| mid={zh_u.get('utf8_cont_mid', {}).get('rate', float('nan')):.3f} "
+            f"| final={zh_u.get('utf8_cont_final', {}).get('rate', float('nan')):.3f}",
             flush=True,
         )
 

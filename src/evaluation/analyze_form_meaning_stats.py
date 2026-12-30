@@ -106,6 +106,9 @@ def _score_mode_layer(
         "flores_en2zh_h1": fl_mean["raw"]["en2zh_hit1"],
         "flores_zh2en_h1": fl_mean["raw"]["zh2en_hit1"],
         "flores_bidir_h1": 0.5 * (fl_mean["raw"]["en2zh_hit1"] + fl_mean["raw"]["zh2en_hit1"]),
+        "flores_csls_en2zh_h1": fl_mean["csls_raw"]["en2zh_hit1"],
+        "flores_csls_zh2en_h1": fl_mean["csls_raw"]["zh2en_hit1"],
+        "flores_csls_bidir_h1": 0.5 * (fl_mean["csls_raw"]["en2zh_hit1"] + fl_mean["csls_raw"]["zh2en_hit1"]),
         "flores_pair_sil": fl_mean["per_pair_lang_sil"],
     }
     if flores_only:
@@ -177,7 +180,15 @@ def _build_resample_average(raw_by_mode: dict[str, dict[str, dict]], layers: lis
     pooled: dict[str, dict] = {}
     for lay in layers:
         entry: dict = {"multi_draws": True, "draw_names": list(seeds)}
-        for key in ("flores_en2zh_h1", "flores_zh2en_h1", "flores_bidir_h1", "flores_pair_sil"):
+        for key in (
+            "flores_en2zh_h1",
+            "flores_zh2en_h1",
+            "flores_bidir_h1",
+            "flores_csls_en2zh_h1",
+            "flores_csls_zh2en_h1",
+            "flores_csls_bidir_h1",
+            "flores_pair_sil",
+        ):
             if all(key in raw_by_mode[s][lay] for s in seeds):
                 entry[key] = np.mean([raw_by_mode[s][lay][key] for s in seeds], axis=0)
         if all("magpie_pred" in raw_by_mode[s][lay] for s in seeds):
@@ -186,6 +197,40 @@ def _build_resample_average(raw_by_mode: dict[str, dict[str, dict]], layers: lis
             entry["wic_cos_list"] = [raw_by_mode[s][lay]["wic_cos"] for s in seeds]
         pooled[lay] = entry
     return pooled
+
+
+def _run_flores_contrasts(
+    a_raw: dict,
+    b_raw: dict,
+    c_fl: list[str],
+    u_fl: np.ndarray,
+    n_reps: int,
+    seed: int,
+) -> dict:
+    """
+    Compute paired cluster-bootstrap contrasts on FLORES raw and CSLS-10 retrieval Recall@1.
+    """
+    out = {
+        "flores": paired_cluster_test_mean(a_raw["flores_bidir_h1"], b_raw["flores_bidir_h1"], c_fl, n_reps=n_reps, seed=seed + 3),
+        "flores_en2zh": paired_cluster_test_mean(a_raw["flores_en2zh_h1"], b_raw["flores_en2zh_h1"], c_fl, n_reps=n_reps, seed=seed + 4),
+        "flores_zh2en": paired_cluster_test_mean(a_raw["flores_zh2en_h1"], b_raw["flores_zh2en_h1"], c_fl, n_reps=n_reps, seed=seed + 5),
+    }
+    if "flores_csls_bidir_h1" in a_raw and "flores_csls_bidir_h1" in b_raw:
+        out["flores_csls"] = paired_cluster_test_mean(
+            a_raw["flores_csls_bidir_h1"], b_raw["flores_csls_bidir_h1"], c_fl, n_reps=n_reps, seed=seed + 7,
+        )
+        out["flores_csls_en2zh"] = paired_cluster_test_mean(
+            a_raw["flores_csls_en2zh_h1"], b_raw["flores_csls_en2zh_h1"], c_fl, n_reps=n_reps, seed=seed + 8,
+        )
+        out["flores_csls_zh2en"] = paired_cluster_test_mean(
+            a_raw["flores_csls_zh2en_h1"], b_raw["flores_csls_zh2en_h1"], c_fl, n_reps=n_reps, seed=seed + 9,
+        )
+    if u_fl.any():
+        u_clusters = [c_fl[i] for i in np.flatnonzero(u_fl)]
+        out["flores_unseen_url"] = paired_cluster_test_mean(
+            a_raw["flores_bidir_h1"][u_fl], b_raw["flores_bidir_h1"][u_fl], u_clusters, n_reps=n_reps, seed=seed + 6,
+        )
+    return out
 
 
 def _run_contrast_triple(
@@ -234,14 +279,7 @@ def _run_contrast_triple(
         )
     elif "wic_cos" in a_raw and "wic_cos" in b_raw:
         out["wic"] = paired_cluster_test_auroc(a_raw["wic_cos"], b_raw["wic_cos"], y_wc, c_wc, n_reps=n_reps, seed=seed + 2)
-    out["flores"] = paired_cluster_test_mean(a_raw["flores_bidir_h1"], b_raw["flores_bidir_h1"], c_fl, n_reps=n_reps, seed=seed + 3)
-    out["flores_en2zh"] = paired_cluster_test_mean(a_raw["flores_en2zh_h1"], b_raw["flores_en2zh_h1"], c_fl, n_reps=n_reps, seed=seed + 4)
-    out["flores_zh2en"] = paired_cluster_test_mean(a_raw["flores_zh2en_h1"], b_raw["flores_zh2en_h1"], c_fl, n_reps=n_reps, seed=seed + 5)
-    if u_fl.any():
-        out["flores_unseen_url"] = paired_cluster_test_mean(
-            a_raw["flores_bidir_h1"][u_fl], b_raw["flores_bidir_h1"][u_fl], [c_fl[i] for i in np.flatnonzero(u_fl)],
-            n_reps=n_reps, seed=seed + 6,
-        )
+    out.update(_run_flores_contrasts(a_raw, b_raw, c_fl, u_fl, n_reps=n_reps, seed=seed))
     return out
 
 

@@ -54,7 +54,7 @@ from evaluation.engram_adapters import (
     blt_compute_device,
     load_blt_model,
 )
-from evaluation.qwen4_router_ops import quantize_engram_rows
+from evaluation.qwen4_router_ops import expand_chunked_ffill, quantize_engram_rows
 from evaluation.train_hnet_engram import (
     _attach_val_summary,
     _fixed_stride_routing_output,
@@ -100,10 +100,38 @@ BLT_FIVE_TASK_KEYS = (
 BLT_SIX_TASK_KEYS = BLT_FIVE_TASK_KEYS + ("nevir_pairwise",)
 
 
+class CausalByteContextEncoder(nn.Module):
+    """
+    Strictly causal k-byte local context encoder (`depthwise Conv1d + LayerNorm + SiLU bottleneck`)
+    giving BLT Layer-0 `RoutingModule` multi-byte UTF-8 and word context while leaving backbone & LUT frozen.
+    """
+
+    def __init__(self, d_model: int, kernel_size: int = 8, bottleneck_ratio: int = 4) -> None:
+        super().__init__()
+        self.kernel_size = int(kernel_size)
+        hidden = max(64, int(d_model) // max(int(bottleneck_ratio), 1))
+        self.dw_conv = nn.Conv1d(d_model, d_model, kernel_size=self.kernel_size, groups=d_model, bias=True)
+        self.norm = nn.LayerNorm(d_model)
+        self.fc1 = nn.Linear(d_model, hidden)
+        self.fc2 = nn.Linear(hidden, d_model, bias=False)
+        nn.init.zeros_(self.fc2.weight)
+
+    def forward(self, base_emb: torch.Tensor, valid_mask: torch.Tensor) -> torch.Tensor:
+        """
+        Compute causal residual context `x + delta(x_{t-k+1:t})` with zero padding bleed.
+        """
+        vm = valid_mask.unsqueeze(-1).to(dtype=torch.float32)
+        x = base_emb.float() * vm
+        x_pad = F.pad(x.transpose(1, 2), (self.kernel_size - 1, 0))
+        conv_out = self.dw_conv(x_pad).transpose(1, 2)
+        delta = self.fc2(F.silu(self.fc1(self.norm(conv_out))))
+        return x + delta * vm
+
+
 class OfficialHNetBLTEngram(nn.Module):
     """
     Wraps Meta BLT's 6-order byte hash n-gram tables with verbatim `goombalab/hnet`
-    `RoutingModule`, `ChunkLayer`, `DeChunkLayer`, `ste_func`, and optional order pruning.
+    `RoutingModule`, `ChunkLayer`, `DeChunkLayer`, `ste_func`, optional causal byte context, and order pruning.
     """
 
     def __init__(
@@ -113,24 +141,23 @@ class OfficialHNetBLTEngram(nn.Module):
         fixed_stride: int | None = None,
         max_ngram_order: int = 8,
         byte_group_sizes: list[int] | None = None,
+        router_conv_kernel: int = 0,
+        carry_mode: str = "ema",
     ) -> None:
         """
         Instantiate official H-Net dynamic chunking layers for BLT byte embeddings.
-
-        Args:
-            d_model: BLT local encoder embedding dimension (1024 on BLT-1B).
-            bits: Rowwise quantization bitwidth applied to gathered byte hash rows (`4` or `8`).
-            fixed_stride: Optional deterministic stride `N` for the rate-matched control.
-            max_ngram_order: Highest byte n-gram order queried (`6` prunes `n=7,8`; `8` keeps all 6 tables).
-            byte_group_sizes: Optional ordered list of byte n-gram sizes matching `encoder_hash_tok_embedding`.
         """
         super().__init__()
+        assert carry_mode in ("ema", "ste_ffill", "ffill"), f"unsupported carry_mode: {carry_mode}"
         self.d_model = int(d_model)
         self.bits = int(bits)
         self.fixed_stride = fixed_stride
         self.max_ngram_order = int(max_ngram_order)
         self.byte_group_sizes = [int(g) for g in byte_group_sizes] if byte_group_sizes is not None else None
+        self.router_conv_kernel = int(router_conv_kernel)
+        self.carry_mode = str(carry_mode)
 
+        self.router_context = CausalByteContextEncoder(self.d_model, kernel_size=self.router_conv_kernel) if self.router_conv_kernel > 0 else None
         self.routing_module = RoutingModule(d_model=self.d_model)
         self.chunk_layer = ChunkLayer()
         self.dechunk_layer = make_official_dechunk_layer(d_model=self.d_model, dtype=torch.float32)
@@ -138,11 +165,31 @@ class OfficialHNetBLTEngram(nn.Module):
 
     def route(self, base_emb: torch.Tensor, valid_mask: torch.Tensor) -> RoutingModuleOutput:
         """
-        Compute strictly causal byte boundaries (`p_t > 0.5`) from raw byte embeddings.
+        Compute strictly causal byte boundaries (`p_t > 0.5`) from raw or causally contextualized byte embeddings.
         """
         if self.fixed_stride is not None:
             return _fixed_stride_routing_output(valid_mask, self.fixed_stride)
-        return self.routing_module(base_emb.float(), mask=valid_mask)
+        router_in = self.router_context(base_emb, valid_mask) if self.router_context is not None else base_emb.float()
+        return self.routing_module(router_in, mask=valid_mask)
+
+    def _carry_chunk_sum(
+        self,
+        chunk_sum: torch.Tensor,
+        bpred: RoutingModuleOutput,
+        valid_mask: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Reconstruct sequence-length hash vectors via H-Net EMA, exact forward-fill, or straight-through forward-fill.
+        """
+        if self.carry_mode == "ffill":
+            return expand_chunked_ffill(chunk_sum, bpred.boundary_mask)
+        if self.carry_mode == "ste_ffill":
+            z_ffill = expand_chunked_ffill(chunk_sum, bpred.boundary_mask)
+            if not torch.is_grad_enabled():
+                return z_ffill
+            z_ema = self.dechunk_layer(chunk_sum, bpred.boundary_mask, bpred.boundary_prob, mask=valid_mask)
+            return z_ffill + (z_ema - z_ema.detach())
+        return self.dechunk_layer(chunk_sum, bpred.boundary_mask, bpred.boundary_prob, mask=valid_mask)
 
     def combine_hash_tables(
         self,
@@ -154,7 +201,7 @@ class OfficialHNetBLTEngram(nn.Module):
     ) -> tuple[torch.Tensor, RoutingModuleOutput]:
         """
         Query active byte hash tables strictly at active 1D `boundary_mask & valid_mask` bytes
-        via `ChunkLayer`'s `next_mask` (zero padded host gathers) and restore via `DeChunkLayer` + STE.
+        via `ChunkLayer`'s `next_mask` (zero padded host gathers) and restore via selected carry + STE.
         """
         bpred = self.route(base_emb, valid_mask)
         sizes = byte_group_sizes if byte_group_sizes is not None else self.byte_group_sizes
@@ -187,9 +234,42 @@ class OfficialHNetBLTEngram(nn.Module):
 
         assert chunk_sum is not None, f"no active byte hash tables for max_ngram_order={self.max_ngram_order}"
         self.last_physical_rows = n_physical
-        dechunked = self.dechunk_layer(chunk_sum, bpred.boundary_mask, bpred.boundary_prob, mask=valid_mask)
+        dechunked = self._carry_chunk_sum(chunk_sum, bpred, valid_mask)
         ste_out = (dechunked.float() * ste_func(bpred.selected_probs.float())).to(base_emb.dtype)
         return base_emb + ste_out, bpred
+
+
+def load_blt_brm_module(
+    ckpt_path: Path,
+    d_model: int,
+    bits: int,
+    device: torch.device,
+    *,
+    byte_group_sizes: list[int] | None = None,
+    carry_mode_override: str | None = None,
+) -> tuple[OfficialHNetBLTEngram, dict]:
+    """
+    Load a saved BLT BRM checkpoint (supporting both legacy bigram and causal-conv routers) onto `device`.
+    """
+    payload = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    meta = dict(payload.get("metadata", {}))
+    conv_k = int(meta.get("router_conv_kernel", 0))
+    carry = str(carry_mode_override or meta.get("carry_mode", "ema"))
+    mod = OfficialHNetBLTEngram(
+        d_model=d_model,
+        bits=bits,
+        fixed_stride=None,
+        max_ngram_order=int(meta.get("max_ngram_order", 8)),
+        byte_group_sizes=byte_group_sizes,
+        router_conv_kernel=conv_k,
+        carry_mode=carry,
+    ).to(device)
+    mod.routing_module.load_state_dict(payload["routing_module"], strict=True)
+    if mod.router_context is not None:
+        assert "router_context" in payload and payload["router_context"] is not None, f"missing router_context in {ckpt_path}"
+        mod.router_context.load_state_dict(payload["router_context"], strict=True)
+    mod.eval()
+    return mod, meta
 
 
 def _align_valid_mask(valid_mask: torch.Tensor | None, bsz: int, seq_len: int, device: torch.device) -> torch.Tensor:
@@ -286,21 +366,35 @@ class _BLTComputeHashHook:
         return combined
 
 
-def _patch_blt_isolated(patcher, tokens: torch.Tensor, valid: torch.Tensor, dev: torch.device) -> torch.Tensor:
+def _patch_blt_isolated(
+    patcher,
+    tokens: torch.Tensor,
+    valid: torch.Tensor,
+    dev: torch.device,
+    *,
+    texts: list[str] | None = None,
+    row_patch_cache: dict[tuple[str, int], list[int]] | None = None,
+) -> torch.Tensor:
     """
-    Patch each BLT row individually on its unpadded byte prefix so batch padding never alters boundaries.
+    Patch each BLT row individually on its unpadded byte prefix so batch padding never alters boundaries,
+    optionally memoizing deterministic per-row patch lengths across repeated training epochs and val checks.
     """
     bsz, max_len = tokens.shape
     padded_patches: list[list[int]] = []
     for bi in range(bsz):
         row_len = max(int(valid[bi].sum().item()), 1)
-        row_tok = tokens[bi : bi + 1, :row_len].to(dev)
-        with torch.no_grad():
-            pl_row, _ = patcher.patch(row_tok, include_next_token=True)
-        nz = [int(v) for v in pl_row[0].cpu().tolist() if int(v) > 0]
+        ckey = (texts[bi], row_len) if (texts is not None and row_patch_cache is not None) else None
+        if ckey is not None and ckey in row_patch_cache:
+            nz = row_patch_cache[ckey]
+        else:
+            row_tok = tokens[bi : bi + 1, :row_len].to(dev)
+            with torch.no_grad():
+                pl_row, _ = patcher.patch(row_tok, include_next_token=True)
+            nz = [int(v) for v in pl_row[0].cpu().tolist() if int(v) > 0]
+            if ckey is not None:
+                row_patch_cache[ckey] = nz
         pad_n = max_len - row_len
-        row_pl = nz + ([pad_n] if pad_n > 0 else [])
-        padded_patches.append(row_pl)
+        padded_patches.append(nz + ([pad_n] if pad_n > 0 else []))
 
     max_p = max(len(pl) for pl in padded_patches)
     patch_lengths = torch.zeros((bsz, max_p), dtype=torch.long, device=dev)
@@ -327,6 +421,7 @@ def _eval_blt_val_lm(
     batch_size: int,
     max_bytes: int,
     dev: torch.device,
+    row_patch_cache: dict[tuple[str, int], list[int]] | None = None,
 ) -> tuple[float, float, dict[str, float]]:
     """
     Compute mean next-byte CE loss, overall lookup rate, and per-stream rates on held-out validation rows.
@@ -340,7 +435,7 @@ def _eval_blt_val_lm(
         for start in range(0, len(val_items), batch_size):
             texts, tags = _unpack_tagged_items(val_items[start : start + batch_size])
             tokens, valid, _ = _encode_byte_batch(tokenizer, texts, max_bytes, dev)
-            patch_lengths = _patch_blt_isolated(patcher, tokens, valid, dev)
+            patch_lengths = _patch_blt_isolated(patcher, tokens, valid, dev, texts=texts, row_patch_cache=row_patch_cache)
             hook.valid_mask = valid
             logits = model(tokens, patch_lengths=patch_lengths)
             targets = tokens[:, 1:].masked_fill(~valid[:, 1:], -100)
@@ -374,6 +469,7 @@ def _blt_accum_step(
     alpha_or_dual: float | DualRateController | PerStreamDualRateController,
     max_bytes: int,
     dev: torch.device,
+    row_patch_cache: dict[tuple[str, int], list[int]] | None = None,
 ) -> tuple[float, float, float, dict[str, float]]:
     """
     Execute one gradient-accumulated BLT LM + per-stream `load_balancing_loss` backward pass.
@@ -386,7 +482,7 @@ def _blt_accum_step(
         idx = (step * grad_accum + micro) % n_batches
         texts, tags = _unpack_tagged_items(train_items[idx * batch_size : (idx + 1) * batch_size])
         tokens, valid, _ = _encode_byte_batch(tokenizer, texts, max_bytes, dev)
-        patch_lengths = _patch_blt_isolated(patcher, tokens, valid, dev)
+        patch_lengths = _patch_blt_isolated(patcher, tokens, valid, dev, texts=texts, row_patch_cache=row_patch_cache)
         hook.valid_mask = valid
         logits = model(tokens, patch_lengths=patch_lengths)
         targets = tokens[:, 1:].masked_fill(~valid[:, 1:], -100)
@@ -411,6 +507,32 @@ def _blt_accum_step(
     return lm_sum / grad_accum, ratio_sum / grad_accum, rate_sum / grad_accum, mean_s_rates
 
 
+def _snapshot_blt_brm_state(module: OfficialHNetBLTEngram) -> dict[str, dict[str, torch.Tensor] | None]:
+    """
+    Snapshot BLT router and optional causal byte context encoder weights onto CPU for checkpoint selection.
+    """
+    return {
+        "routing_module": {k: v.detach().cpu().clone() for k, v in module.routing_module.state_dict().items()},
+        "router_context": (
+            {k: v.detach().cpu().clone() for k, v in module.router_context.state_dict().items()}
+            if module.router_context is not None
+            else None
+        ),
+    }
+
+
+def _restore_blt_brm_state(module: OfficialHNetBLTEngram, snap: dict, dev: torch.device) -> None:
+    """
+    Restore BLT router (and optional causal byte context encoder) weights from a validation snapshot.
+    """
+    if "routing_module" in snap and isinstance(snap["routing_module"], dict):
+        module.routing_module.load_state_dict({k: v.to(dev) for k, v in snap["routing_module"].items()})
+        if module.router_context is not None and snap.get("router_context") is not None:
+            module.router_context.load_state_dict({k: v.to(dev) for k, v in snap["router_context"].items()})
+    else:
+        module.routing_module.load_state_dict({k: v.to(dev) for k, v in snap.items()})
+
+
 def _run_blt_train_loop(
     model: nn.Module,
     tokenizer,
@@ -432,6 +554,7 @@ def _run_blt_train_loop(
     patience: int,
     dev: torch.device,
     wb: WandbTracker | None = None,
+    row_patch_cache: dict[tuple[str, int], list[int]] | None = None,
 ) -> tuple[list[float], list[float], list[float], list[dict], int]:
     """
     Run convergence-triggered WSD + per-stream deadband primal-dual steps on BLT with a full cosine decay tail.
@@ -446,6 +569,7 @@ def _run_blt_train_loop(
         opt.zero_grad(set_to_none=True)
         lm_v, rat_v, rate, s_rates = _blt_accum_step(
             model, tokenizer, patcher, hook, tr_items, step, batch_size, grad_accum, compression_ratio, dual, max_bytes, dev,
+            row_patch_cache=row_patch_cache,
         )
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
         opt.step()
@@ -464,8 +588,9 @@ def _run_blt_train_loop(
         if _should_eval_step(step, sched, eval_every):
             v_loss, v_rate, stream_val_rates = _eval_blt_val_lm(
                 model, tokenizer, patcher, hook, val_items, eval_batch_size, max_bytes, dev,
+                row_patch_cache=row_patch_cache,
             )
-            snap = {k: v.detach().cpu().clone() for k, v in hook.module.routing_module.state_dict().items()}
+            snap = _snapshot_blt_brm_state(hook.module)
             alpha_snap = dual.alphas() if isinstance(dual, PerStreamDualRateController) else dual.alpha
             best_patience, stagnant = _record_val_check(
                 val_records,
@@ -554,14 +679,21 @@ def _build_blt_dual_controller(
     eff_warmup: int,
 ) -> DualRateController | PerStreamDualRateController:
     """
-    Build per-stream dual rate controller when training items carry domain tags, else scalar controller.
+    Build per-stream dual rate controller with noise-robust deadband and smooth EMA when domain tags exist.
     """
+    kwargs = dict(
+        total_steps=steps,
+        warmup_steps=eff_warmup,
+        decay_frac=0.0,
+        lr_dual=0.05,
+        ema_beta=0.96,
+        deadband=0.010,
+        max_alpha=25.0,
+    )
     if tr_items and isinstance(tr_items[0], tuple):
         stream_names = sorted({str(x[0]) for x in tr_items})
-        return PerStreamDualRateController(
-            stream_names, target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, decay_frac=0.0, deadband=0.003, max_alpha=50.0,
-        )
-    return DualRateController(target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, decay_frac=0.0, deadband=0.003, max_alpha=50.0)
+        return PerStreamDualRateController(stream_names, target_rate, ratio_alpha, **kwargs)
+    return DualRateController(target_rate, ratio_alpha, **kwargs)
 
 
 def train_official_hnet_blt_lm(
@@ -587,14 +719,18 @@ def train_official_hnet_blt_lm(
     val_texts: list | None = None,
     require_feasible: bool | None = None,
     wb: WandbTracker | None = None,
+    row_patch_cache: dict[tuple[str, int], list[int]] | None = None,
 ) -> dict[str, object]:
     """
-    Train verbatim official `RoutingModule` on frozen BLT-1B/7B via next-byte CE + per-stream
-    `load_balancing_loss` with convergence-triggered WSD, `AdamW(beta2=0.95)`, and isolated patching.
+    Train verbatim official `RoutingModule` (plus optional causal byte context encoder) on frozen BLT-1B/7B
+    via next-byte CE + per-stream `load_balancing_loss` with convergence-triggered WSD and isolated patching.
     """
     model.requires_grad_(False)
     module.routing_module.requires_grad_(True)
-    groups, trainable = build_hnet_param_groups(module.routing_module, [], base_lr=lr, router_lr_mult=1.0, weight_decay=0.01)
+    ctx_params = list(module.router_context.named_parameters()) if module.router_context is not None else []
+    if module.router_context is not None:
+        module.router_context.requires_grad_(True)
+    groups, trainable = build_hnet_param_groups(module.routing_module, ctx_params, base_lr=lr, router_lr_mult=1.0, weight_decay=0.01)
     opt = torch.optim.AdamW(groups, betas=(0.9, 0.95), eps=1e-8)
     eff_warmup, eff_decay, eff_eval = (min(warmup_steps, max(1, steps // 10)) if steps >= 10 else 0), min(decay_steps, max(1, steps // 4)), min(eval_every, max(1, steps // 2))
     sched = ConvergenceWSDScheduler(opt, max_steps=steps, warmup_steps=eff_warmup, decay_steps=eff_decay)
@@ -609,7 +745,8 @@ def train_official_hnet_blt_lm(
     try:
         lm_hist, ratio_hist, rate_hist, val_records, stopped_step = _run_blt_train_loop(
             model, tokenizer, patcher, hook, tr_items, va_items, trainable, opt, sched, dual,
-            compression_ratio, steps, batch_size, eval_batch_size, grad_accum, max_bytes, eff_eval, patience, dev, wb=wb,
+            compression_ratio, steps, batch_size, eval_batch_size, grad_accum, max_bytes, eff_eval, patience, dev,
+            wb=wb, row_patch_cache=row_patch_cache,
         )
     finally:
         blt_mod.compute_hash_embeddings = orig_fn
@@ -621,10 +758,16 @@ def train_official_hnet_blt_lm(
         val_records, target_rate=dual.target_rate, tol=0.01, per_stream_tol=per_stream_tol, require_feasible=enforce_feasible,
     )
     assert best.get("state") is not None, "selected validation snapshot state was unexpectedly pruned"
-    module.routing_module.load_state_dict({k: v.to(dev) for k, v in best["state"].items()})
+    _restore_blt_brm_state(module, best["state"], dev)
     module.eval()
     stats = _summarize_train_history("lm", "lm_loss", "router", compression_ratio, trainable, lm_hist, ratio_hist, rate_hist)
-    stats.update({"ratio_alpha": float(ratio_alpha), "max_ngram_order": int(module.max_ngram_order), "grad_checkpoint": bool(grad_checkpoint)})
+    stats.update({
+        "ratio_alpha": float(ratio_alpha),
+        "max_ngram_order": int(module.max_ngram_order),
+        "grad_checkpoint": bool(grad_checkpoint),
+        "router_conv_kernel": int(module.router_conv_kernel),
+        "carry_mode": str(module.carry_mode),
+    })
     final_alpha = dual.alphas() if isinstance(dual, PerStreamDualRateController) else dual.alpha
     return _attach_val_summary(stats, best, val_records, final_alpha, sched.decay_start_step, stopped_step)
 
@@ -979,6 +1122,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-xwinograd", type=int, default=DEFAULT_XWINOGRAD_ROWS)
     parser.add_argument("--lut-device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--grad-checkpoint", choices=("auto", "yes", "no"), default="auto")
+    parser.add_argument("--router-conv-kernel", type=int, default=8)
+    parser.add_argument("--carry-mode", choices=("ste_ffill", "ema"), default="ste_ffill")
+    parser.add_argument("--variants", default="")
     parser.add_argument("--resume", choices=("yes", "no"), default="yes")
     parser.add_argument("--smoke-only", choices=("yes", "no"), default="no")
     parser.add_argument("--train-only", choices=("yes", "no"), default="no")
@@ -1041,7 +1187,7 @@ def _blt_schedule(
 
 def _save_blt_router_ckpt(
     path: Path,
-    routing_module: RoutingModule,
+    module: OfficialHNetBLTEngram,
     name: str,
     corpus: str,
     ratio: float,
@@ -1052,10 +1198,15 @@ def _save_blt_router_ckpt(
     feasibility_tier: str = "",
 ) -> None:
     """
-    Save a BLT BRM `RoutingModule` checkpoint with its training configuration metadata.
+    Save a BLT BRM router (and optional causal byte context encoder) checkpoint with metadata.
     """
     payload = {
-        "routing_module": {k: v.detach().cpu() for k, v in routing_module.state_dict().items()},
+        "routing_module": {k: v.detach().cpu() for k, v in module.routing_module.state_dict().items()},
+        "router_context": (
+            {k: v.detach().cpu() for k, v in module.router_context.state_dict().items()}
+            if module.router_context is not None
+            else None
+        ),
         "metadata": {
             "name": name,
             "corpus": corpus,
@@ -1063,6 +1214,8 @@ def _save_blt_router_ckpt(
             "ratio_alpha": alpha,
             "max_ngram_order": max_order,
             "bits": bits,
+            "router_conv_kernel": int(module.router_conv_kernel),
+            "carry_mode": str(module.carry_mode),
             "rate_feasible": bool(rate_feasible) if rate_feasible is not None else False,
             "feasibility_tier": str(feasibility_tier),
         },
@@ -1099,13 +1252,14 @@ def _fit_or_reload_blt_variant(
     args: argparse.Namespace,
     dev: torch.device,
     training_summary: dict,
+    row_patch_cache: dict[tuple[str, int], list[int]],
 ) -> None:
     """
     Reload a saved BLT router checkpoint under `--resume yes` or train and persist it from scratch.
     """
     if args.resume == "yes" and ckpt_path.is_file() and name in training_summary:
         sd = torch.load(ckpt_path, map_location=dev, weights_only=True)
-        mod.routing_module.load_state_dict(sd["routing_module"])
+        _restore_blt_brm_state(mod, sd, dev)
         mod.eval()
         print(f"[blt-brm] Reloaded saved checkpoint for eval resume: {ckpt_path.name}", flush=True)
         return
@@ -1113,21 +1267,30 @@ def _fit_or_reload_blt_variant(
     tr_items, va_items = corpora[c_key]
     slug = model_slug_from_id(args.model_id)
     wb_cfg = {
-        "variant": name, "corpus": c_key, "compression_ratio": float(ratio), "ratio_alpha": float(alpha),
-        "max_ngram_order": int(max_order), "bits": int(args.bits), "steps": int(args.steps),
-        "patience": int(args.patience), "lr": float(args.lr), "seed": int(args.seed),
+        "variant": name,
+        "corpus": c_key,
+        "compression_ratio": float(ratio),
+        "ratio_alpha": float(alpha),
+        "max_ngram_order": int(max_order),
+        "bits": int(args.bits),
+        "steps": int(args.steps),
+        "patience": int(args.patience),
+        "lr": float(args.lr),
+        "seed": int(args.seed),
+        "router_conv_kernel": int(args.router_conv_kernel),
+        "carry_mode": str(args.carry_mode),
     }
     with WandbTracker(stage="train", model_id=args.model_id, name=f"{slug}/train/{name}", config=wb_cfg, tags=(name,)) as wb:
         summary = train_official_hnet_blt_lm(
             model, tokenizer, patcher, blt_mod, mod, tr_items, ratio,
             args.steps, args.batch_size, args.lr, alpha, args.train_max_bytes, args.grad_accum,
             args.eval_batch_size, args.warmup_steps, args.decay_steps, args.patience, args.eval_every,
-            grad_checkpoint=grad_ckpt, val_texts=va_items, wb=wb,
+            grad_checkpoint=grad_ckpt, val_texts=va_items, wb=wb, row_patch_cache=row_patch_cache,
         )
         wb.log_summary({k: v for k, v in summary.items() if isinstance(v, (int, float, bool, str))})
     training_summary[name] = summary
     _save_blt_router_ckpt(
-        ckpt_path, mod.routing_module, name, c_key, ratio, alpha, max_order, args.bits,
+        ckpt_path, mod, name, c_key, ratio, alpha, max_order, args.bits,
         rate_feasible=summary.get("rate_feasible"), feasibility_tier=str(summary.get("feasibility_tier", "")),
     )
 
@@ -1141,17 +1304,32 @@ def _run_blt_schedule_loop(
     Execute the ordered BLT BRM and fixed-stride schedule with checkpoint-load resume and persistence.
     """
     d_model, sizes = int(model.local_encoder.tok_embeddings.embedding_dim), list(model.encoder_hash_byte_group_size)
+    row_patch_cache: dict[tuple[str, int], list[int]] = {}
+    only_variants = {v.strip() for v in str(getattr(args, "variants", "")).split(",") if v.strip()}
     for name, c_key, ratio, alpha, stride, max_order, ckpt in _blt_schedule(args.schedule, alpha_n2=args.alpha_n2, alpha_n4=args.alpha_n4):
+        if only_variants and name not in only_variants:
+            continue
         ckpt_path = (args.out_dir / ckpt) if ckpt is not None else None
         ckpt_ready = ckpt_path is None or ckpt_path.is_file()
         train_done = ckpt_path is not None and ckpt_ready and name in training_summary and args.resume == "yes"
         if (args.train_only == "yes" and (stride is not None or train_done)) or (name in results and ckpt_ready):
             continue
         seed_everything(args.seed)
-        mod = OfficialHNetBLTEngram(d_model=d_model, bits=args.bits, fixed_stride=stride, max_ngram_order=max_order, byte_group_sizes=sizes).to(dev)
+        mod = OfficialHNetBLTEngram(
+            d_model=d_model,
+            bits=args.bits,
+            fixed_stride=stride,
+            max_ngram_order=max_order,
+            byte_group_sizes=sizes,
+            router_conv_kernel=0 if stride is not None else int(args.router_conv_kernel),
+            carry_mode="ffill" if stride is not None else str(args.carry_mode),
+        ).to(dev)
         if stride is None:
             assert ckpt_path is not None
-            _fit_or_reload_blt_variant(mod, ckpt_path, name, c_key, ratio, alpha, max_order, model, tokenizer, patcher, blt_mod, corpora, args, dev, training_summary)
+            _fit_or_reload_blt_variant(
+                mod, ckpt_path, name, c_key, ratio, alpha, max_order, model, tokenizer, patcher, blt_mod, corpora,
+                args, dev, training_summary, row_patch_cache,
+            )
         if args.train_only == "yes":
             t_s = training_summary.get(name, {})
             print(f"[blt-train] {name:28s} | best_step={t_s.get('best_step')} | val_loss={t_s.get('best_val_loss', 0.0):.4f} | val_rate={t_s.get('best_val_rate', 0.0):.3f}", flush=True)
@@ -1191,6 +1369,8 @@ def _blt_resume_stamp(args: argparse.Namespace, runtime_env: dict) -> dict:
         "train_max_bytes": int(args.train_max_bytes),
         "alpha_n2": float(args.alpha_n2),
         "alpha_n4": float(args.alpha_n4),
+        "router_conv_kernel": int(args.router_conv_kernel),
+        "carry_mode": str(args.carry_mode),
         "per_stream_rate": True,
         "leak_free_mbpp": True,
         "isolated_patching": True,

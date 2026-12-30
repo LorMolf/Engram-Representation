@@ -263,7 +263,6 @@ _QWEN4_SIMPLE_MODES = {
     "fixed_stride_n4_ffill_int4": ModeSpec("fixed_stride_n4_ffill_int4", "fixed_stride", "ffill", 4, 0.0, 0.25, "pre"),
     # Dense GateRQ 2-bit/8-bit mixed-precision baseline (rate=1.0; threshold calibrated on disjoint fw_cal).
     "gaterq_mixed_2_8": ModeSpec("gaterq_mixed_2_8", "gaterq_mixed", "zero", 2, 0.0, 1.0, "pre"),
-    "brm_n4_gaterq": ModeSpec("brm_n4_gaterq", "gaterq_mixed", "zero", 2, 0.0, 1.0, "pre"),
 }
 _QWEN4_CKPT_MODES = {
     "brm_n2_int4": ("brm_n2_int4.pt", "hnet_official", "ema", 4, 0.50, True),
@@ -335,6 +334,8 @@ def _configure_qwen4_mode(
         restore_engram_projections(controller.ple, ple_proj)
     if mode in ("brm_n4_postgate_int4_trained", "brm_n4_postgate_int4"):
         assert meta.get("dechunk_pos") == "post", f"expected dechunk_pos=post in {ckpt_path}, got {meta}"
+    if dechunk == "ema" and meta.get("carry_mode") in ("ste_ffill", "ffill"):
+        dechunk = "ffill"
     if router_kind == "hnet_official":
         assert rm is not None, f"expected router weights inside {ckpt_path}"
         controller.official_router = rm.eval()
@@ -375,7 +376,7 @@ def _ensure_gaterq_calibration_if_needed(
     """
     Calibrate `gaterq_mixed_2_8` threshold on disjoint `fw_cal` so top-25% 2-bit gates receive 8-bit refinement.
     """
-    if not any(m in ("gaterq_mixed_2_8", "brm_n4_gaterq") for m in modes):
+    if "gaterq_mixed_2_8" not in modes:
         return
     cal_prev = state.get("gaterq_calibration")
     if not cal_prev:
@@ -390,7 +391,6 @@ def _ensure_gaterq_calibration_if_needed(
         print(f"[acl-qwen4] Calibrated GateRQ threshold on fw_cal: {json.dumps(cal_prev)}", flush=True)
     tau = float(cal_prev["threshold"])
     _QWEN4_SIMPLE_MODES["gaterq_mixed_2_8"] = ModeSpec("gaterq_mixed_2_8", "gaterq_mixed", "zero", 2, tau, 1.0, "pre")
-    _QWEN4_SIMPLE_MODES["brm_n4_gaterq"] = ModeSpec("brm_n4_gaterq", "gaterq_mixed", "zero", 2, tau, 1.0, "pre")
 
 
 def _build_mode_stamp(
@@ -407,7 +407,7 @@ def _build_mode_stamp(
         stamp["brm_ref_ckpt_sha256"] = _mode_ckpt_sha256("brm_n4_int4", ckpt_dir)
     if mode in LEXICAL_MODE_NAMES and controller.lexical_state is not None:
         stamp["lexical_calibration_sha256"] = str(controller.lexical_state.calibration_sha256)
-    if mode in ("gaterq_mixed_2_8", "brm_n4_gaterq"):
+    if mode == "gaterq_mixed_2_8":
         stamp["gaterq_threshold"] = round(float(_QWEN4_SIMPLE_MODES[mode].threshold), 8)
     return stamp
 

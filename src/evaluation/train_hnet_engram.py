@@ -59,6 +59,7 @@ from evaluation.qwen4_router_ops import (
     Qwen4ExtendedEngramController,
     apply_mask_to_padding_states,
     engram_projection_params,
+    expand_chunked_ffill,
     quantize_engram_rows,
     restore_engram_projections,
     save_brm_checkpoint,
@@ -200,31 +201,45 @@ class OfficialHNetQwenEngram(nn.Module):
         fixed_stride: int | None = None,
         dechunk_pos: str = "pre",
         ple_embed_dim: int | None = None,
+        carry_mode: str = "ema",
     ) -> None:
         """
         Instantiate official H-Net dynamic chunking modules for Layer-2 PLE.
-
-        Args:
-            hidden_size: Per-stream model hidden dimension `D` (2048 on Qwen4).
-            hc_count: Number of Hyper-Connection streams (4 on Qwen4).
-            bits: Rowwise quantization bitwidth applied to gathered boundary embeddings (`4` or `8`).
-            fixed_stride: Optional deterministic stride `N` for the rate-matched non-learned control.
-            dechunk_pos: Placement of `DeChunkLayer` relative to the native gate (`"pre"` or `"post"`).
-            ple_embed_dim: Raw PLE embedding width (defaults to `hidden_size`).
         """
         super().__init__()
         assert dechunk_pos in ("pre", "post"), f"unknown dechunk_pos: {dechunk_pos}"
+        assert carry_mode in ("ema", "ste_ffill", "ffill"), f"unknown carry_mode: {carry_mode}"
         self.hidden_size = int(hidden_size)
         self.hc_count = int(hc_count)
         self.bits = int(bits)
         self.fixed_stride = fixed_stride
         self.dechunk_pos = dechunk_pos
+        self.carry_mode = str(carry_mode)
         self.ple_embed_dim = int(ple_embed_dim if ple_embed_dim is not None else hidden_size)
 
         self.routing_module = RoutingModule(d_model=self.hidden_size)
         self.chunk_layer = ChunkLayer()
         dechunk_dim = self.ple_embed_dim if dechunk_pos == "pre" else (self.hc_count * self.hidden_size)
         self.dechunk_layer = make_official_dechunk_layer(d_model=dechunk_dim, dtype=torch.float32)
+
+    def _carry_chunked(
+        self,
+        chunk_vals: torch.Tensor,
+        bpred: RoutingModuleOutput,
+        valid_mask: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Reconstruct sequence-length vectors via H-Net EMA, exact forward-fill, or straight-through forward-fill.
+        """
+        if self.carry_mode == "ffill":
+            return expand_chunked_ffill(chunk_vals, bpred.boundary_mask)
+        if self.carry_mode == "ste_ffill":
+            z_ffill = expand_chunked_ffill(chunk_vals, bpred.boundary_mask)
+            if not torch.is_grad_enabled():
+                return z_ffill
+            z_ema = self.dechunk_layer(chunk_vals, bpred.boundary_mask, bpred.boundary_prob, mask=valid_mask)
+            return z_ffill + (z_ema - z_ema.detach())
+        return self.dechunk_layer(chunk_vals, bpred.boundary_mask, bpred.boundary_prob, mask=valid_mask)
 
     def route(self, hidden_states: torch.Tensor, valid_mask: torch.Tensor) -> tuple[RoutingModuleOutput, torch.Tensor]:
         """
@@ -247,7 +262,7 @@ class OfficialHNetQwenEngram(nn.Module):
         kwargs: dict | None = None,
     ) -> torch.Tensor:
         """
-        Apply Pre-Gate or Post-Gate `DeChunkLayer` + STE around Qwen4's native signed-sqrt gate and ShortConv.
+        Apply Pre-Gate or Post-Gate dechunking + STE around Qwen4's native signed-sqrt gate and ShortConv.
         """
         h_dtype = hidden_states.dtype
         pe = getattr(ple, "ple_embedding", None)
@@ -258,7 +273,7 @@ class OfficialHNetQwenEngram(nn.Module):
         ste_scale = ste_func(bpred.selected_probs.float())
 
         if self.dechunk_pos == "pre":
-            embs_dechunk = self.dechunk_layer(embs_q.float(), bpred.boundary_mask, bpred.boundary_prob, mask=valid_mask)
+            embs_dechunk = self._carry_chunked(embs_q.float(), bpred, valid_mask)
             embs_ste = (embs_dechunk.float() * ste_scale).to(h_dtype)
 
             q_norm = ple.norm_query(hidden_states).unflatten(-1, (self.hc_count, self.hidden_size)).float()
@@ -274,7 +289,7 @@ class OfficialHNetQwenEngram(nn.Module):
             gate = torch.sigmoid(gate.abs().clamp_min(QWEN4_GATE_EPS).sqrt() * gate.sign())
             gv_chunk = (gate * ple.value_proj(embs_q).float().unsqueeze(-2)).flatten(-2)
 
-            gv_dechunk = self.dechunk_layer(gv_chunk, bpred.boundary_mask, bpred.boundary_prob, mask=valid_mask)
+            gv_dechunk = self._carry_chunked(gv_chunk, bpred, valid_mask)
             gv_ste = (gv_dechunk.float() * ste_scale).to(h_dtype)
 
         gv_norm = ple.norm_conv(gv_ste)
@@ -975,7 +990,7 @@ def _record_val_check(
     *,
     stream_val_rates: dict[str, float] | None = None,
     prev_alpha: float | dict[str, float] | None = None,
-    max_alpha_rel_tol: float = 0.05,
+    max_alpha_rel_tol: float = 0.15,
     tol: float = 0.01,
     per_stream_tol: float | None = 0.015,
 ) -> tuple[float, int]:
@@ -1011,14 +1026,12 @@ def _record_val_check(
     )
 
     if not dual_stationary:
-        # Dual multiplier is still ramping; re-anchor patience so rate tightening cannot trigger early decay.
+        # Dual multiplier is still actively ramping (>15% shift); re-anchor patience cleanly.
         return (v_loss if is_feasible else float("inf")), 0
-    if is_feasible:
-        if v_loss < best_patience_loss - 1e-4:
-            stagnant = 0
-            best_patience_loss = v_loss
-        else:
-            stagnant += 1
+    if is_feasible and v_loss < best_patience_loss - 1e-4:
+        return v_loss, 0
+    if math.isfinite(best_patience_loss):
+        stagnant += 1
     return best_patience_loss, stagnant
 
 
@@ -1181,8 +1194,17 @@ def _build_recon_dual_controller(
     eff_warmup: int,
 ) -> DualRateController | PerStreamDualRateController:
     """
-    Build per-stream dual rate controller when teacher shards carry domain IDs, else scalar controller.
+    Build per-stream dual rate controller with noise-robust deadband and smooth EMA when domain tags exist.
     """
+    kwargs = dict(
+        total_steps=steps,
+        warmup_steps=eff_warmup,
+        decay_frac=0.0,
+        lr_dual=0.05,
+        ema_beta=0.96,
+        deadband=0.010,
+        max_alpha=25.0,
+    )
     first_tags = _decode_batch_domain_tags(_load_recon_batch(train_batches[0]))
     if first_tags:
         seen_streams: set[str] = set()
@@ -1190,10 +1212,8 @@ def _build_recon_dual_controller(
             tags = _decode_batch_domain_tags(_load_recon_batch(raw_b))
             if tags:
                 seen_streams.update(tags)
-        return PerStreamDualRateController(
-            sorted(seen_streams), target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, decay_frac=0.0, deadband=0.003, max_alpha=50.0,
-        )
-    return DualRateController(target_rate, ratio_alpha, total_steps=steps, warmup_steps=eff_warmup, decay_frac=0.0, deadband=0.003, max_alpha=50.0)
+        return PerStreamDualRateController(sorted(seen_streams), target_rate, ratio_alpha, **kwargs)
+    return DualRateController(target_rate, ratio_alpha, **kwargs)
 
 
 def train_official_hnet_layer_recon(
@@ -1267,6 +1287,8 @@ def _engram_resume_stamp(args: argparse.Namespace, runtime_env: dict) -> dict:
         "train_max_tokens": int(args.train_max_tokens),
         "train_batch_size": int(args.train_batch_size),
         "train_only": args.train_only,
+        "expert_quant": str(args.expert_quant),
+        "carry_mode": str(args.carry_mode),
         "per_stream_rate": True,
         "leak_free_mbpp": True,
         "transformers_git_sha": runtime_env["transformers_git_sha"],
@@ -1337,6 +1359,7 @@ class OfficialHNetExperiment:
                 "max_length": int(self.args.train_max_tokens),
                 "hidden_size": int(self.ple.hidden_size),
                 "hc_count": int(self.ple.hc_count),
+                "expert_quant": str(self.args.expert_quant),
                 "leak_free_mbpp": True,
             }
             va_meta = dict(tr_meta, corpus_key=f"{corpus_key}_val", n_docs=len(val_items), corpus_sha256=va_sha)
@@ -1526,13 +1549,23 @@ class OfficialHNetExperiment:
             fixed_stride=fixed_stride,
             dechunk_pos=dechunk_pos,
             ple_embed_dim=self.ple_embed_dim,
+            carry_mode="ffill" if fixed_stride is not None else str(self.args.carry_mode),
         ).to(self.ple_dev)
         slug = model_slug_from_id(self.args.model_id)
         wb_cfg = {
-            "variant": name, "compression_ratio": float(compression_ratio), "fixed_stride": int(fixed_stride or 0),
-            "train_scope": scope, "dechunk_pos": dechunk_pos, "corpus": corpus_key, "bits": int(self.args.bits),
-            "steps": int(self.args.steps), "patience": int(self.args.patience), "lr": float(self.args.lr),
-            "seed": int(self.args.seed), "cuda_device": self.runtime_env.get("cuda_device"),
+            "variant": name,
+            "compression_ratio": float(compression_ratio),
+            "fixed_stride": int(fixed_stride or 0),
+            "train_scope": scope,
+            "dechunk_pos": dechunk_pos,
+            "carry_mode": str(module.carry_mode),
+            "corpus": corpus_key,
+            "bits": int(self.args.bits),
+            "steps": int(self.args.steps),
+            "patience": int(self.args.patience),
+            "lr": float(self.args.lr),
+            "seed": int(self.args.seed),
+            "cuda_device": self.runtime_env.get("cuda_device"),
         }
         with WandbTracker(stage="train", model_id=self.args.model_id, name=f"{slug}/train/{name}", config=wb_cfg, tags=(name,)) as wb:
             train_stats = self._train_variant_module(module, compression_ratio, fixed_stride, scope, dechunk_pos, corpus_key, wb=wb)
@@ -1549,6 +1582,7 @@ class OfficialHNetExperiment:
                     "fixed_stride": int(fixed_stride or 0),
                     "train_scope": scope,
                     "dechunk_pos": dechunk_pos,
+                    "carry_mode": str(module.carry_mode),
                     "corpus": corpus_key,
                     "objective": self.args.objective,
                     "bits": int(self.args.bits),
@@ -1616,8 +1650,11 @@ class OfficialHNetExperiment:
             training_summary = dict(prior.get("training_summary", {}))
             cleanup_cache = self.args.cleanup_recon_cache in ("auto", "yes")
 
+            only_variants = {v.strip() for v in str(getattr(self.args, "variants", "")).split(",") if v.strip()}
             last_corpus: str | None = None
             for name, ratio, stride, ckpt, scope, dechunk_pos, corpus_key in self._variant_plan():
+                if only_variants and name not in only_variants:
+                    continue
                 if cleanup_cache and last_corpus is not None and corpus_key != last_corpus:
                     stale_dir = recon_cache_dir(
                         self.args.out_dir, self.args.model_id, last_corpus,
@@ -1674,6 +1711,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--stream-load", choices=("auto", "yes", "no"), default="auto")
     parser.add_argument("--objective", choices=("lm", "layer_recon"), default="layer_recon")
     parser.add_argument("--schedule", choices=("full", "canonical"), default="full")
+    parser.add_argument("--carry-mode", choices=("ema", "ste_ffill"), default="ema")
+    parser.add_argument("--variants", default="")
     parser.add_argument("--bits", type=int, default=4)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--steps", type=int, default=10000)

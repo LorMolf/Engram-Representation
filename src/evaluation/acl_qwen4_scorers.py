@@ -1333,10 +1333,12 @@ class _AllLayerTap:
     Lightweight forward hooks capturing BOS-excluded mean-pooled hidden states across every Qwen4 layer.
     """
 
-    def __init__(self, model) -> None:
+    def __init__(self, model, bos_token_id: int | None = None) -> None:
         self.lm = model.model.language_model
         self.hc_count = int(model.config.text_config.hc_count)
         self.hidden_size = int(model.config.text_config.hidden_size)
+        self.bos_token_id = bos_token_id
+        self.input_ids: torch.Tensor | None = None
         self.attention_mask: torch.Tensor | None = None
         self.enabled = False
         self.current_batch: list[np.ndarray] = []
@@ -1348,10 +1350,12 @@ class _AllLayerTap:
         if x.shape[-1] == self.hc_count * self.hidden_size:
             x = x.unflatten(-1, (self.hc_count, self.hidden_size)).mean(dim=-2)
         mask = self.attention_mask.to(x.device).float()
-        if mask.shape[1] > 1:
-            no_bos = mask.clone()
-            no_bos[:, 0] = 0.0
-            mask = torch.where(no_bos.sum(dim=1, keepdim=True) > 0, no_bos, mask)
+        if mask.shape[1] > 1 and self.bos_token_id is not None and self.input_ids is not None:
+            is_bos = self.input_ids[:, 0].to(x.device) == int(self.bos_token_id)
+            if is_bos.any():
+                no_bos = mask.clone()
+                no_bos[is_bos, 0] = 0.0
+                mask = torch.where(no_bos.sum(dim=1, keepdim=True) > 0, no_bos, mask)
         denom = mask.sum(dim=1, keepdim=True).clamp_min(1.0)
         return ((x * mask.unsqueeze(-1)).sum(dim=1) / denom).cpu().numpy()
 
@@ -1397,6 +1401,7 @@ def _collect_qwen4_all_layers(
                 add_special_tokens=False,
             )
             ids, attn = enc["input_ids"].to(dev), enc["attention_mask"].to(dev)
+            tap.input_ids = ids
             tap.attention_mask = attn
             tap.current_batch.clear()
             with torch.no_grad():
@@ -1461,7 +1466,7 @@ def eval_qwen4_depth_geometry_and_stability(
     """
     controller.record_gate = False
     controller.reset_stats()
-    tap = _AllLayerTap(model)
+    tap = _AllLayerTap(model, bos_token_id=getattr(tokenizer, "bos_token_id", None))
     tap.attach()
     try:
         clean_layers = _collect_qwen4_all_layers(
@@ -1477,7 +1482,7 @@ def eval_qwen4_depth_geometry_and_stability(
         tap.detach()
 
     geom_rows, stab_rows, drift_vec = _summarize_layer_geometry_and_stability(clean_layers, pert_layers, perts, clean_ref_layers)
-    mid_idx = min(len(clean_layers) // 2, len(clean_layers) - 1)
+    mid_idx = min(len(model.model.language_model.layers) // 2, len(clean_layers) - 1)
     summary = {
         "n_rows": len(noisy_rows),
         "n_layers": len(clean_layers),

@@ -29,6 +29,9 @@ MAX_HELLASWAG=${MAX_HELLASWAG:-300}
 MAX_XWINOGRAD=${MAX_XWINOGRAD:-0}
 LUT_DEVICE=${LUT_DEVICE:-auto}
 GRAD_CHECKPOINT=${GRAD_CHECKPOINT:-auto}
+ROUTER_CONV_KERNEL=${ROUTER_CONV_KERNEL:-8}
+CARRY_MODE=${CARRY_MODE:-ste_ffill}
+VARIANTS=${VARIANTS:-}
 SEED=${SEED:-42}
 TRAIN_ONLY=${TRAIN_ONLY:-yes}
 RESUME=${RESUME:-yes}
@@ -61,6 +64,9 @@ exec "$PYTHON" -m evaluation.train_hnet_blt \
   --max-xwinograd "$MAX_XWINOGRAD" \
   --lut-device "$LUT_DEVICE" \
   --grad-checkpoint "$GRAD_CHECKPOINT" \
+  --router-conv-kernel "$ROUTER_CONV_KERNEL" \
+  --carry-mode "$CARRY_MODE" \
+  --variants "$VARIANTS" \
   --train-only "$TRAIN_ONLY" \
   --resume "$RESUME" \
   --smoke-only "$SMOKE_ONLY"

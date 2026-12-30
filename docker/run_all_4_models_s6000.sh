@@ -28,10 +28,13 @@ QWEN38_PARITY_MEM="${QWEN38_PARITY_MEM:-104g}"
 
 BLT_BS="${BLT_BS:-32}"
 BLT_LONG_BS="${BLT_LONG_BS:-16}"
+BLT_ROUTER_CONV_KERNEL="${BLT_ROUTER_CONV_KERNEL:-8}"
+BLT_CARRY_MODE="${BLT_CARRY_MODE:-ste_ffill}"
 
 QWEN4_BS="${QWEN4_BS:-24}"
 QWEN4_LONG_BS="${QWEN4_LONG_BS:-8}"
 QWEN4_TOK_BUDGET="${QWEN4_TOK_BUDGET:-16384}"
+QWEN_CARRY_MODE="${QWEN_CARRY_MODE:-ema}"
 
 QWEN38_BS="${QWEN38_BS:-12}"
 QWEN38_LONG_BS="${QWEN38_LONG_BS:-4}"
@@ -124,6 +127,7 @@ run_slot1_blt1b_then_qwen4() {
   run_stage blt1b_train env \
     UV_ENV=blt CONTAINER_NAME=engram-blt1b-train RUN_MEM="$BLT1B_MEM" \
     MODEL_ID=facebook/blt-1b STEPS=5000 PATIENCE=8 LUT_DEVICE=cuda GRAD_CHECKPOINT=no RESUME=yes \
+    ROUTER_CONV_KERNEL="$BLT_ROUTER_CONV_KERNEL" CARRY_MODE="$BLT_CARRY_MODE" \
     WANDB_TAGS="$tags1" \
     bash docker/container_run.sh bash scripts/evaluation/train_hnet_blt.sh
 
@@ -154,6 +158,7 @@ run_slot1_blt1b_then_qwen4() {
   run_stage qwen4_train env \
     UV_ENV=qwen4 CONTAINER_NAME=engram-qwen4-train RUN_MEM="$QWEN4_MEM" \
     MODEL_ID=Qwen/Qwen4-35B-A3B-FP8 STEPS=10000 PATIENCE=8 CLEANUP_RECON_CACHE=yes RESUME=yes \
+    CARRY_MODE="$QWEN_CARRY_MODE" \
     WANDB_TAGS="$tags4" \
     bash docker/container_run.sh bash scripts/evaluation/train_hnet_engram.sh
 
@@ -192,6 +197,7 @@ run_slot2_blt7b() {
   run_stage blt7b_train env \
     UV_ENV=blt CONTAINER_NAME=engram-blt7b-train RUN_MEM="$BLT7B_MEM" \
     MODEL_ID=facebook/blt-7b STEPS=5000 PATIENCE=8 LUT_DEVICE=cuda GRAD_CHECKPOINT=no RESUME=yes \
+    ROUTER_CONV_KERNEL="$BLT_ROUTER_CONV_KERNEL" CARRY_MODE="$BLT_CARRY_MODE" \
     WANDB_TAGS="$tags7" \
     bash docker/container_run.sh bash scripts/evaluation/train_hnet_blt.sh
 
@@ -222,11 +228,19 @@ run_slot2_blt7b() {
 run_wave2_qwen38() {
   local tags="prod,blackwell_s6000,wave2,qwen38"
 
-  # --- Model 4 (last, exclusive GPU): Qwen/Qwen3.8-Flash-Next-FP8 ---
+  # --- Model 4 (last, exclusive GPU): Qwen/Qwen3.8-Flash-Next-FP8 (parity gate first) ---
+  run_stage qwen38_parity env \
+    UV_ENV=qwen4 CONTAINER_NAME=engram-qwen38-parity RUN_MEM="$QWEN38_PARITY_MEM" \
+    MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 LUT_CACHE_DIR=none \
+    N_DOCS=128 GPU_LAYERS_FP8=32 CPU_LAYERS_FP8=16 \
+    WANDB_TAGS="$tags" \
+    bash docker/container_run.sh bash scripts/evaluation/qwen38_stream_loader.sh
+
   run_stage qwen38_train env \
     UV_ENV=qwen4 CONTAINER_NAME=engram-qwen38-train RUN_MEM="$QWEN38_MEM" \
     MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 LUT_CACHE_DIR=none \
     STEPS=10000 PATIENCE=8 CLEANUP_RECON_CACHE=yes RESUME=yes \
+    CARRY_MODE="$QWEN_CARRY_MODE" \
     WANDB_TAGS="$tags" \
     bash docker/container_run.sh bash scripts/evaluation/train_hnet_engram.sh
 
@@ -256,13 +270,6 @@ run_wave2_qwen38() {
     MODEL=qwen4 MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 LUT_CACHE_DIR=none \
     WANDB_TAGS="$tags" \
     bash docker/container_run.sh bash scripts/evaluation/analyze_hnet_routing.sh
-
-  run_stage qwen38_parity env \
-    UV_ENV=qwen4 CONTAINER_NAME=engram-qwen38-parity RUN_MEM="$QWEN38_PARITY_MEM" \
-    MODEL_ID=Qwen/Qwen3.8-Flash-Next-FP8 LUT_CACHE_DIR=none \
-    N_DOCS=128 GPU_LAYERS_FP8=32 CPU_LAYERS_FP8=16 \
-    WANDB_TAGS="$tags" \
-    bash docker/container_run.sh bash scripts/evaluation/qwen38_stream_loader.sh
 
   date -Iseconds > "$STATUS_DIR/model_qwen38.done"
   log "[orch] MILESTONE 4/4 COMPLETE: Qwen/Qwen3.8-Flash-Next-FP8"

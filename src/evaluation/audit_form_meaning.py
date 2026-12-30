@@ -223,6 +223,8 @@ def _configure_qwen4_fm_mode(
     rm, ple_proj, meta = load_brm_checkpoint(ckpt_path, d_hid, ple_dev)
     assert ple_proj is not None, f"expected adapted PLE weights in {ckpt_path}"
     restore_engram_projections(controller.ple, ple_proj)
+    if dechunk == "ema" and meta.get("carry_mode") in ("ste_ffill", "ffill"):
+        dechunk = "ffill"
     if router_kind == "hnet_official":
         assert rm is not None, f"expected router weights in {ckpt_path}"
         controller.official_router = rm.eval()
@@ -486,7 +488,7 @@ def _configure_blt_fm_mode(
     """
     Install the BLT hash-embedding hook for one mode, returning `(hook, ckpt_sha256, is_resample, resample_offset)`.
     """
-    from evaluation.train_hnet_blt import OfficialHNetBLTEngram, _BLTComputeHashHook  # noqa: PLC0415
+    from evaluation.train_hnet_blt import _BLTComputeHashHook, load_blt_brm_module  # noqa: PLC0415
 
     if mode == "on":
         blt_mod.compute_hash_embeddings = orig_compute_hash
@@ -514,18 +516,27 @@ def _configure_blt_fm_mode(
         return hook, "", False, 0
 
     ckpt_map = {
-        "brm_n2_multi_int4": ("brm_n2_multi_int4.pt", 4),
-        "brm_n2_multi_int2": ("brm_n2_multi_int4.pt", 2),
-        "brm_n4_multi_int4": ("brm_n4_multi_int4.pt", 4),
-        "brm_n4_multi_int2": ("brm_n4_multi_int4.pt", 2),
-        "brm_n4_en_only_int4": ("brm_n4_en_only_int4.pt", 4),
+        "brm_n2_multi_int4": ("brm_n2_multi_int4.pt", 4, None),
+        "brm_n2_multi_int2": ("brm_n2_multi_int4.pt", 2, None),
+        "brm_n2_multi_ffill_int4": ("brm_n2_multi_int4.pt", 4, "ffill"),
+        "brm_n2_multi_ema_int4": ("brm_n2_multi_int4.pt", 4, "ema"),
+        "brm_n4_multi_int4": ("brm_n4_multi_int4.pt", 4, None),
+        "brm_n4_multi_int2": ("brm_n4_multi_int4.pt", 2, None),
+        "brm_n4_multi_ffill_int4": ("brm_n4_multi_int4.pt", 4, "ffill"),
+        "brm_n4_multi_ema_int4": ("brm_n4_multi_int4.pt", 4, "ema"),
+        "brm_n4_en_only_int4": ("brm_n4_en_only_int4.pt", 4, None),
     }
     assert mode in ckpt_map, f"unknown BLT form-meaning mode: {mode}"
-    fname, bits = ckpt_map[mode]
+    fname, bits, carry_override = ckpt_map[mode]
     ckpt_path = ckpt_dir / fname
-    mod = OfficialHNetBLTEngram(d_model=d_model, bits=bits, byte_group_sizes=byte_group_sizes).to(dev).eval()
-    sd = torch.load(ckpt_path, map_location=dev, weights_only=True)
-    mod.routing_module.load_state_dict(sd["routing_module"])
+    mod, _ = load_blt_brm_module(
+        ckpt_path,
+        d_model=d_model,
+        bits=bits,
+        device=dev,
+        byte_group_sizes=byte_group_sizes,
+        carry_mode_override=carry_override,
+    )
     hook = _BLTComputeHashHook(mod, blt_mod.byte_group_hash_function)
     blt_mod.compute_hash_embeddings = hook
     return hook, _sha256_file(ckpt_path), False, 0
