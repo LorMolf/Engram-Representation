@@ -545,7 +545,7 @@ def test_qwen38_cross_shard_experts_all_bf16_skeleton_prestream_audit_and_cpu_lu
         cap(torch.randn(2, 5, 32, dtype=torch.bfloat16), torch.randint(0, 32, (2, 5)), cache=None)
     assert len(cap.batches) == 1
     saved = torch.load(cap.batches[0], map_location="cpu", weights_only=True)
-    assert saved["embs"].dtype == torch.bfloat16 and saved["teacher"].shape == (2, 5, 32)
+    assert "teacher" not in saved and saved["embs_packed"].dtype == torch.bfloat16 and saved["h_in_packed"].shape == (10, 32)
 
 
 def _dequantized_nf4_fp32_weights(nf4_mod: PackedNF4Experts) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:

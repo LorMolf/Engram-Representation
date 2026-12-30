@@ -19,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
 import gc
 import hashlib
 import json
@@ -415,10 +416,61 @@ class _StopAfterLayer2(Exception):
     """
 
 
+class _PrecomputedEmbStub(nn.Module):
+    """
+    Lightweight stub replacing `ple.ple_embedding` inside a frozen `teacher_ple` clone to inject cached embeddings.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.embs: torch.Tensor | None = None
+
+    def forward(self, input_ids: torch.Tensor, cache=None, **kwargs) -> torch.Tensor:
+        del input_ids, cache, kwargs
+        assert self.embs is not None
+        return self.embs
+
+
+def _build_frozen_teacher_ple(ple: nn.Module) -> nn.Module:
+    """
+    Clone `ple`'s lightweight GPU projections without its CPU LUT so dense teachers recompute bit-identically on GPU.
+    """
+    saved_emb = ple.ple_embedding
+    saved_fwd = ple.__dict__.pop("forward", None)
+    ple.ple_embedding = _PrecomputedEmbStub()
+    try:
+        teacher = copy.deepcopy(ple)
+    finally:
+        ple.ple_embedding = saved_emb
+        if saved_fwd is not None:
+            ple.__dict__["forward"] = saved_fwd
+    teacher.requires_grad_(False).eval()
+    return teacher
+
+
+def _compute_frozen_ple_teacher(
+    teacher_ple: nn.Module,
+    h_in: torch.Tensor,
+    embs: torch.Tensor,
+    vm: torch.Tensor,
+) -> torch.Tensor:
+    """
+    Recompute exact dense PLE teacher outputs on GPU using the frozen base `teacher_ple` clone.
+    """
+    stub = teacher_ple.ple_embedding
+    assert isinstance(stub, _PrecomputedEmbStub)
+    stub.embs = embs
+    try:
+        with torch.no_grad():
+            return teacher_ple(h_in, None, None, conv_mask=vm).float()
+    finally:
+        stub.embs = None
+
+
 class _TeacherCaptureHook:
     """
-    Captures Layer-2 PLE inputs, full embeddings, and dense PLE outputs for `--objective layer_recon`,
-    spilling each batch to SSD when `cache_dir` is given so host RAM stays constant.
+    Captures Layer-2 PLE inputs and full embeddings for `--objective layer_recon`,
+    spilling valid-only packed tensors to SSD (omitting recomputable teachers) when `cache_dir` is given.
     """
 
     def __init__(self, ple: nn.Module, orig_fn, cache_dir: Path | None = None) -> None:
@@ -445,13 +497,20 @@ class _TeacherCaptureHook:
         )
         ple_dev = self.ple.ple_embedding.ngram_embedding.weight.device
         embs = self.ple.ple_embedding(input_ids.to(ple_dev), cache, **kwargs).to(hidden_states.device)
-        out = self.orig_fn(hidden_states, input_ids, cache, conv_mask=conv_mask, **kwargs)
-        payload: dict[str, torch.Tensor] = {
-            "h_in": hidden_states.detach().to(dtype=torch.bfloat16, device="cpu"),
-            "embs": embs.detach().to(dtype=torch.bfloat16, device="cpu"),
-            "teacher": out.detach().to(dtype=torch.bfloat16, device="cpu"),
-            "mask": valid_mask.detach().cpu(),
-        }
+        if self.cache_dir is not None:
+            payload: dict[str, torch.Tensor] = {
+                "h_in_packed": hidden_states.detach()[valid_mask].to(dtype=torch.bfloat16, device="cpu"),
+                "embs_packed": embs.detach()[valid_mask].to(dtype=torch.bfloat16, device="cpu"),
+                "mask": valid_mask.detach().cpu(),
+            }
+        else:
+            out = self.orig_fn(hidden_states, input_ids, cache, conv_mask=conv_mask, **kwargs)
+            payload = {
+                "h_in": hidden_states.detach().to(dtype=torch.bfloat16, device="cpu"),
+                "embs": embs.detach().to(dtype=torch.bfloat16, device="cpu"),
+                "teacher": out.detach().to(dtype=torch.bfloat16, device="cpu"),
+                "mask": valid_mask.detach().cpu(),
+            }
         if self.current_domain_ids is not None:
             payload["domain_ids"] = self.current_domain_ids.detach().cpu()
         if self.cache_dir is not None:
@@ -465,9 +524,21 @@ class _TeacherCaptureHook:
 
 def _load_recon_batch(item: dict[str, torch.Tensor] | Path) -> dict[str, torch.Tensor]:
     """
-    Load one cached Layer-2 batch from SSD path or return an in-memory dict directly.
+    Load one cached Layer-2 batch from SSD path (unpacking valid-only tensors if packed) or return an in-memory dict.
     """
-    return torch.load(item, map_location="cpu", weights_only=True) if isinstance(item, Path) else item
+    raw = torch.load(item, map_location="cpu", weights_only=True) if isinstance(item, Path) else item
+    if "h_in_packed" not in raw:
+        return raw
+    mask = raw["mask"].bool()
+    h_p, e_p = raw["h_in_packed"], raw["embs_packed"]
+    h_in = torch.zeros((*mask.shape, h_p.shape[-1]), dtype=h_p.dtype)
+    embs = torch.zeros((*mask.shape, e_p.shape[-1]), dtype=e_p.dtype)
+    h_in[mask] = h_p
+    embs[mask] = e_p
+    out: dict[str, torch.Tensor] = {"h_in": h_in, "embs": embs, "mask": mask}
+    if "domain_ids" in raw:
+        out["domain_ids"] = raw["domain_ids"]
+    return out
 
 
 def mirror_output_dir(out_dir: Path) -> None:
@@ -700,6 +771,7 @@ def _eval_layer_recon_val(
     val_batches: list[dict[str, torch.Tensor]],
     device: torch.device,
     ple_dtype: torch.dtype,
+    teacher_ple: nn.Module | None = None,
 ) -> tuple[float, float, dict[str, float]]:
     """
     Compute mean Layer-2 reconstruction loss, overall lookup rate, and per-stream validation rates.
@@ -714,8 +786,12 @@ def _eval_layer_recon_val(
             batch = _load_recon_batch(raw_batch)
             h_in = batch["h_in"].to(device=device, dtype=ple_dtype)
             embs = batch["embs"].to(device=device, dtype=ple_dtype)
-            target = batch["teacher"].to(device=device, dtype=torch.float32)
             vm = batch["mask"].to(device=device)
+            if "teacher" in batch:
+                target = batch["teacher"].to(device=device, dtype=torch.float32)
+            else:
+                assert teacher_ple is not None, "teacher_ple required for packed recon caches without stored teacher"
+                target = _compute_frozen_ple_teacher(teacher_ple, h_in, embs, vm)
             pred, bpred = module.forward_from_full_embs(ple, h_in, embs, vm, conv_mask=vm)
             p_val, t_val = pred.float()[vm], target[vm]
             loss = F.mse_loss(p_val, t_val) + 0.25 * (1.0 - F.cosine_similarity(p_val, t_val, dim=-1)).mean()
@@ -873,6 +949,7 @@ def _step_layer_recon(
     ple_dtype: torch.dtype,
     compression_ratio: float,
     dual: DualRateController | PerStreamDualRateController,
+    teacher_ple: nn.Module | None = None,
 ) -> tuple[torch.Tensor, float, float, float, dict[str, float]]:
     """
     Run one Layer-2 reconstruction + per-stream official `load_balancing_loss` forward step.
@@ -880,7 +957,12 @@ def _step_layer_recon(
     batch = _load_recon_batch(raw_batch)
     h_in = batch["h_in"].to(device=device, dtype=ple_dtype)
     embs = batch["embs"].to(device=device, dtype=ple_dtype)
-    target, vm = batch["teacher"].to(device=device, dtype=torch.float32), batch["mask"].to(device=device)
+    vm = batch["mask"].to(device=device)
+    if "teacher" in batch:
+        target = batch["teacher"].to(device=device, dtype=torch.float32)
+    else:
+        assert teacher_ple is not None, "teacher_ple required for packed recon caches without stored teacher"
+        target = _compute_frozen_ple_teacher(teacher_ple, h_in, embs, vm)
     pred, bpred = module.forward_from_full_embs(ple, h_in, embs, vm, conv_mask=vm)
     p_val, t_val = pred.float()[vm], target[vm]
     recon_loss = F.mse_loss(p_val, t_val) + 0.25 * (1.0 - F.cosine_similarity(p_val, t_val, dim=-1)).mean()
@@ -1127,6 +1209,7 @@ def _train_official_hnet_layer_recon_loop(
     eval_every: int,
     patience: int,
     wb: WandbTracker | None = None,
+    teacher_ple: nn.Module | None = None,
 ) -> tuple[list[float], list[float], list[float], list[dict], int]:
     """
     Execute convergence-triggered WSD Layer-2 reconstruction steps with per-stream rate balancing.
@@ -1140,6 +1223,7 @@ def _train_official_hnet_layer_recon_loop(
             dual.freeze()
         loss, r_val, l_val, rate, stream_rates = _step_layer_recon(
             ple, module, train_batches[step % len(train_batches)], device, ple_dtype, compression_ratio, dual,
+            teacher_ple=teacher_ple,
         )
         opt.zero_grad(set_to_none=True)
         loss.backward()
@@ -1159,7 +1243,9 @@ def _train_official_hnet_layer_recon_loop(
             _log_train_step_wb(wb, step, r_val, l_val, rate, float(opt.param_groups[0]["lr"]), dual, stream_rates, phase)
 
         if _should_eval_step(step, sched, eval_every):
-            v_loss, v_rate, stream_val_rates = _eval_layer_recon_val(ple, module, val_batches, device, ple_dtype)
+            v_loss, v_rate, stream_val_rates = _eval_layer_recon_val(
+                ple, module, val_batches, device, ple_dtype, teacher_ple=teacher_ple,
+            )
             snap = _snapshot_module_and_ple(module, ple, train_scope)
             alpha_snap = dual.alphas() if isinstance(dual, PerStreamDualRateController) else dual.alpha
             best_patience_loss, stagnant = _record_val_check(
@@ -1246,11 +1332,12 @@ def train_official_hnet_layer_recon(
     target_rate = 1.0 / float(compression_ratio)
     dual = _build_recon_dual_controller(train_batches, target_rate, ratio_alpha, steps, eff_warmup)
     ple_dtype = next(ple.norm_conv.parameters()).dtype
+    teacher_ple = _build_frozen_teacher_ple(ple) if hasattr(ple, "ple_embedding") else None
 
     module.train()
     recon_hist, ratio_hist, rate_hist, val_records, stopped_step = _train_official_hnet_layer_recon_loop(
         ple, module, train_batches, val_batches, device, ple_dtype, compression_ratio, train_scope,
-        trainable, opt, sched, dual, steps, eff_eval, patience, wb=wb,
+        trainable, opt, sched, dual, steps, eff_eval, patience, wb=wb, teacher_ple=teacher_ple,
     )
 
     per_stream_tol = 0.015 if (module.fixed_stride is None and isinstance(dual, PerStreamDualRateController)) else None
@@ -1360,6 +1447,7 @@ class OfficialHNetExperiment:
                 "hidden_size": int(self.ple.hidden_size),
                 "hc_count": int(self.ple.hc_count),
                 "expert_quant": str(self.args.expert_quant),
+                "packed_no_teacher": True,
                 "leak_free_mbpp": True,
             }
             va_meta = dict(tr_meta, corpus_key=f"{corpus_key}_val", n_docs=len(val_items), corpus_sha256=va_sha)

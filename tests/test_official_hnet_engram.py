@@ -799,3 +799,35 @@ def test_infeasible_streak_and_all_layer_tap_bos_mask() -> None:
     # Row 0 starts with content token 10 -> mean(10, 2, 0) = 4.0; Row 1 starts with BOS 99 -> mean(2, 0) = 1.0.
     assert abs(float(pooled[0, 0]) - 4.0) < 1e-6
     assert abs(float(pooled[1, 0]) - 1.0) < 1e-6
+
+
+def test_packed_recon_cache_and_frozen_teacher_ple_bit_exact(tmp_path: Path) -> None:
+    """
+    Verify valid-only packed recon batches + frozen `teacher_ple` recompute exact base PLE teachers even after training mutates `ple`.
+    """
+    from evaluation.train_hnet_engram import (
+        _build_frozen_teacher_ple,
+        _compute_frozen_ple_teacher,
+        _load_recon_batch,
+    )
+
+    torch.manual_seed(23)
+    ple = _ToyPLE(vocab=32, hidden_size=8, ple_embed_dim=8, hc_count=4)
+    teacher_ple = _build_frozen_teacher_ple(ple)
+    ids = torch.randint(0, 32, (2, 10))
+    h_in = torch.randn(2, 10, 32, dtype=torch.bfloat16)
+    vm = torch.ones((2, 10), dtype=torch.bool)
+    vm[1, 6:] = False
+    with torch.no_grad():
+        embs = ple.ple_embedding(ids).to(torch.bfloat16)
+        ref = ple.to(torch.bfloat16)(h_in, ids, None, conv_mask=vm).float()
+
+    # Mutate live `ple` weights (simulating router+engram updates) and verify teacher stays frozen & bit-identical.
+    teacher_ple = teacher_ple.to(torch.bfloat16)
+    with torch.no_grad():
+        ple.value_proj.weight.add_(5.0)
+    shard = tmp_path / "batch_0000.pt"
+    torch.save({"h_in_packed": h_in[vm], "embs_packed": embs[vm], "mask": vm}, shard)
+    loaded = _load_recon_batch(shard)
+    recomp = _compute_frozen_ple_teacher(teacher_ple, loaded["h_in"], loaded["embs"], loaded["mask"])
+    assert torch.allclose(recomp[vm], ref[vm], atol=1e-6)
