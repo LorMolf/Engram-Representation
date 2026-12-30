@@ -26,7 +26,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from data.eval_splits import FINEWEB_CHAR_CAP, read_jsonl_rows
+from data.eval_splits import FINEWEB_CAL_END, FINEWEB_CAL_START, FINEWEB_CHAR_CAP, read_jsonl_rows
 from data.form_meaning_datasets import (
     load_flores_en_zh_997,
     load_magpie_pilot_exclusion_idioms,
@@ -71,6 +71,7 @@ from evaluation.qwen4_router_ops import (
     build_batch_roll_donors,
     build_calibrated_lexical_state,
     build_uniform_matched_mask,
+    calibrate_qwen4_mean_ple,
     load_brm_checkpoint,
     restore_engram_projections,
     snapshot_engram_projections,
@@ -101,10 +102,13 @@ QWEN4_DEFAULT_MODES = (
     "lexical_no_stopword_int4",
     "lexical_content_stride_n4_int4",
     "static_rarity_n4_int4",
+    "mean_only",
+    "remove_mean",
 )
 BLT_DEFAULT_MODES = (
     "on",
     "off",
+    "mean_only",
     "int4_all",
     "on_resample_1",
     "on_resample_2",
@@ -189,6 +193,12 @@ def _configure_qwen4_fm_mode(
         return "", False, 0
     if mode == "off":
         controller.spec = ModeSpec("off", "off", "zero", 8)
+        return "", False, 0
+    if mode == "mean_only":
+        controller.spec = ModeSpec("mean_only", "mean_only", "zero", 8, 0.0, 0.0, "pre")
+        return "", False, 0
+    if mode == "remove_mean":
+        controller.spec = ModeSpec("remove_mean", "remove_mean", "zero", 8, 0.0, 1.0, "pre")
         return "", False, 0
     if mode == "int4_all":
         controller.spec = ModeSpec("int4_all", "all", "zero", 4)
@@ -410,6 +420,16 @@ def _run_qwen4_mode_loop(
         else:
             lex_cal = dict(controller.lexical_state.calibration)
 
+    if any(m in ("mean_only", "remove_mean") for m in modes) and controller.calibrated_mean_ple is None:
+        fw_all = read_jsonl_rows(args.data_dir / "fineweb_edu_stream.jsonl", FINEWEB_CAL_END)
+        cal_slice = fw_all[FINEWEB_CAL_START:FINEWEB_CAL_END]
+        cal_texts = [r["text"][:FINEWEB_CHAR_CAP] for r in cal_slice[: (16 if args.smoke else min(64, len(cal_slice)))]]
+        restore_engram_projections(controller.ple, ple_snap)
+        collector.enabled = False
+        _, mean_cal = calibrate_qwen4_mean_ple(model, tokenizer, controller, cal_texts, batch_size=min(args.batch_size, 16))
+        manifest["mean_only_calibration"] = mean_cal
+        print(f"[fm-qwen4] Calibrated mean_only on fw_cal: {json.dumps(mean_cal)}", flush=True)
+
     for mode in modes:
         t0 = time.time()
         ckpt_sha, is_res, res_off = _configure_qwen4_fm_mode(mode, controller, ple_snap, args.ckpt_dir, ple_dev)
@@ -417,7 +437,8 @@ def _run_qwen4_mode_loop(
         prev = manifest["modes_meta"].get(mode, {})
         cal_sha = str(controller.lexical_state.calibration_sha256) if (mode in LEXICAL_MODE_NAMES and controller.lexical_state is not None) else ""
         cal_ok = (mode not in LEXICAL_MODE_NAMES) or (prev.get("lexical_calibration_sha256") == cal_sha)
-        if not args.overwrite and npz_path.is_file() and prev.get("ckpt_sha256") == ckpt_sha and cal_ok:
+        mean_ok = (mode not in ("mean_only", "remove_mean")) or (prev.get("mean_only_mu_sha256") == controller.calibrated_mean_sha256)
+        if not args.overwrite and npz_path.is_file() and prev.get("ckpt_sha256") == ckpt_sha and cal_ok and mean_ok:
             print(f"[fm-qwen4] Skipping verified cache: {mode}", flush=True)
             continue
 
@@ -432,6 +453,8 @@ def _run_qwen4_mode_loop(
         if mode in LEXICAL_MODE_NAMES and lex_cal is not None:
             meta["lexical_calibration_sha256"] = cal_sha
             meta["lexical_calibration"] = lex_cal
+        if mode in ("mean_only", "remove_mean"):
+            meta["mean_only_mu_sha256"] = controller.calibrated_mean_sha256
         manifest["modes_meta"][mode] = meta
         _save_manifest(args.cache_dir, manifest)
         print(f"[fm-qwen4] Cached {mode:28s} | en_bpb={meta['en_bpb']} | {meta['elapsed_seconds']:.1f}s", flush=True)
@@ -484,6 +507,8 @@ def _configure_blt_fm_mode(
     byte_group_sizes: list[int],
     ckpt_dir: Path,
     dev: torch.device,
+    *,
+    mean_vec: torch.Tensor | None = None,
 ) -> tuple[object | None, str, bool, int]:
     """
     Install the BLT hash-embedding hook for one mode, returning `(hook, ckpt_sha256, is_resample, resample_offset)`.
@@ -498,6 +523,12 @@ def _configure_blt_fm_mode(
             lambda local_encoder_tokens, local_encoder, *_a, **_kw: local_encoder.tok_embeddings(local_encoder_tokens)
         )
         return None, "", False, 0
+    if mode == "mean_only":
+        from evaluation.eval_acl_blt_suite import _SimpleBLTHashHook  # noqa: PLC0415
+
+        hook = _SimpleBLTHashHook("mean_only", 8, 1, blt_mod.byte_group_hash_function, mean_vec=mean_vec)
+        blt_mod.compute_hash_embeddings = hook
+        return hook, "", False, 0
     if mode == "int4_all":
         hook = BLTResampleOrQuantHashHook(blt_mod.byte_group_hash_function, mode="int4_all", bits=4)
         blt_mod.compute_hash_embeddings = hook
@@ -672,15 +703,29 @@ def run_blt_audit(args: argparse.Namespace, datasets: dict, manifest: dict) -> N
     collector = BLTFormMeaningCollector(model)
     patch_cache: dict = {}
     modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(BLT_DEFAULT_MODES)
+    mean_vec, mean_sha = None, ""
+    if "mean_only" in modes:
+        from evaluation.eval_acl_blt_suite import calibrate_blt_mean_hash  # noqa: PLC0415
+
+        fw_all = read_jsonl_rows(args.data_dir / "fineweb_edu_stream.jsonl", FINEWEB_CAL_END)
+        cal_slice = fw_all[FINEWEB_CAL_START:FINEWEB_CAL_END]
+        cal_texts = [r["text"][:FINEWEB_CHAR_CAP] for r in cal_slice[: (16 if args.smoke else min(64, len(cal_slice)))]]
+        mean_vec, mean_cal = calibrate_blt_mean_hash(
+            model, tokenizer, blt_mod, cal_texts, dev, batch_size=min(args.batch_size, 16), orig_compute_hash=orig_compute_hash,
+        )
+        mean_sha = str(mean_cal["mu_sha256"])
+        manifest["mean_only_calibration"] = mean_cal
+        print(f"[fm-blt] Calibrated mean_only on fw_cal: {json.dumps(mean_cal)}", flush=True)
 
     for mode in modes:
         t0 = time.time()
         hook, ckpt_sha, is_res, res_off = _configure_blt_fm_mode(
-            mode, blt_mod, orig_compute_hash, d_model, byte_group_sizes, args.ckpt_dir, dev,
+            mode, blt_mod, orig_compute_hash, d_model, byte_group_sizes, args.ckpt_dir, dev, mean_vec=mean_vec,
         )
         npz_path = args.cache_dir / f"{mode}.npz"
         prev = manifest["modes_meta"].get(mode, {})
-        if not args.overwrite and npz_path.is_file() and prev.get("ckpt_sha256") == ckpt_sha:
+        mean_ok = (mode != "mean_only") or (prev.get("mean_only_mu_sha256") == mean_sha)
+        if not args.overwrite and npz_path.is_file() and prev.get("ckpt_sha256") == ckpt_sha and mean_ok:
             print(f"[fm-blt] Skipping verified cache: {mode}", flush=True)
             continue
 
@@ -689,6 +734,8 @@ def run_blt_audit(args: argparse.Namespace, datasets: dict, manifest: dict) -> N
         )
         np.savez(npz_path, **arrays)
         meta.update({"ckpt_sha256": ckpt_sha, "elapsed_seconds": time.time() - t0})
+        if mode == "mean_only":
+            meta["mean_only_mu_sha256"] = mean_sha
         manifest["modes_meta"][mode] = meta
         _save_manifest(args.cache_dir, manifest)
         print(f"[fm-blt] Cached {mode:28s} | en_bpb={meta['en_bpb']} | {meta['elapsed_seconds']:.1f}s", flush=True)

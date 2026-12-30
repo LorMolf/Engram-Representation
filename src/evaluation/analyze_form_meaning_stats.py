@@ -310,6 +310,9 @@ def _contrast_pair_rosters(model_kind: str) -> tuple[list[tuple[str, str, str]],
                 ("brm_n4_vs_lexical_no_stopword", "brm_n4_int4", "lexical_no_stopword_int4"),
                 ("brm_n4_vs_lexical_content_stride", "brm_n4_int4", "lexical_content_stride_n4_int4"),
                 ("brm_n4_vs_static_rarity", "brm_n4_int4", "static_rarity_n4_int4"),
+                ("on_vs_mean_only", "on", "mean_only"),
+                ("on_vs_remove_mean", "on", "remove_mean"),
+                ("brm_n4_vs_mean_only", "brm_n4_int4", "mean_only"),
             ],
         )
     return (
@@ -322,9 +325,12 @@ def _contrast_pair_rosters(model_kind: str) -> tuple[list[tuple[str, str, str]],
             ("on_vs_resample_1", "on", "on_resample_1"),
             ("on_vs_resample_2", "on", "on_resample_2"),
             ("on_vs_int4_all", "on", "int4_all"),
+            ("on_vs_mean_only", "on", "mean_only"),
             ("brm_n2_vs_stride_n2", "brm_n2_multi_int4", "fixed_stride_n2_ffill_int4"),
+            ("brm_n2_vs_mean_only", "brm_n2_multi_int4", "mean_only"),
             ("brm_n4_int4_vs_int2", "brm_n4_multi_int4", "brm_n4_multi_int2"),
             ("brm_n4_vs_stride_n2", "brm_n4_multi_int4", "fixed_stride_n2_ffill_int4"),
+            ("brm_n4_vs_mean_only", "brm_n4_multi_int4", "mean_only"),
         ],
     )
 

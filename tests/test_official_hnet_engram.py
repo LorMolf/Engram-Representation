@@ -831,3 +831,63 @@ def test_packed_recon_cache_and_frozen_teacher_ple_bit_exact(tmp_path: Path) -> 
     loaded = _load_recon_batch(shard)
     recomp = _compute_frozen_ple_teacher(teacher_ple, loaded["h_in"], loaded["embs"], loaded["mask"])
     assert torch.allclose(recomp[vm], ref[vm], atol=1e-6)
+
+
+def test_mean_only_remove_mean_and_shared_energy_controls() -> None:
+    """
+    Verify Wang et al. (2026) `mean_only` (zero LUT gathers, exact `mu`), `remove_mean` (`native - mu`),
+    BLT `mean_only` (non-BOS `mu`), and cross-validated Layer-2 Shared Energy `S_i`.
+    """
+    import numpy as np  # noqa: PLC0415
+    from evaluation.analyze_hnet_routing import compute_cross_validated_shared_energy
+    from evaluation.eval_acl_blt_suite import _SimpleBLTHashHook
+    from evaluation.qwen4_router_ops import ModeSpec, Qwen4ExtendedEngramController
+
+    torch.manual_seed(31)
+    top, ple = _make_toy_qwen4_with_spy_ple(vocab=32, hidden_size=16, hc_count=4)
+    ctrl = Qwen4ExtendedEngramController(top)
+    hidden = torch.randn(2, 8, 64)
+    ids = torch.randint(1, 30, (2, 8))
+    vm = torch.ones((2, 8), dtype=torch.bool)
+    vm[1, 5:] = False
+    mu = torch.randn(64)
+    ctrl.calibrated_mean_ple = mu
+
+    # mean_only: zero physical gathers, exact constant mu on valid tokens, zero on padding.
+    ctrl.spec = ModeSpec("mean_only", "mean_only", "zero", 8, 0.0, 0.0, "pre")
+    ctrl.reset_stats()
+    ple.ple_embedding.ngram_embedding.physical_rows = 0
+    with torch.no_grad():
+        y_mean = ctrl.ple(hidden, ids, None, conv_mask=vm)
+    assert ple.ple_embedding.ngram_embedding.physical_rows == 0 and ctrl.lookup_hits == 0
+    assert torch.allclose(y_mean[vm], mu.unsqueeze(0).expand(int(vm.sum()), -1), atol=1e-6)
+    assert torch.allclose(y_mean[~vm], torch.zeros_like(y_mean[~vm]), atol=1e-6)
+
+    # remove_mean: equals native on minus calibrated mu on valid tokens.
+    ctrl.spec = ModeSpec("on", "all", "zero", 8, 0.0, 1.0, "pre")
+    with torch.no_grad():
+        y_on = ctrl.ple(hidden, ids, None, conv_mask=vm)
+    ctrl.spec = ModeSpec("remove_mean", "remove_mean", "zero", 8, 0.0, 1.0, "pre")
+    with torch.no_grad():
+        y_rm = ctrl.ple(hidden, ids, None, conv_mask=vm)
+    assert torch.allclose(y_rm[vm], (y_on - y_mean)[vm], atol=1e-5)
+
+    # BLT mean_only: zero lookups, adds mu strictly to valid non-BOS bytes.
+    blt_mu = torch.randn(16)
+    hook = _SimpleBLTHashHook("mean_only", 8, 1, lambda *_a, **_kw: None, mean_vec=blt_mu)
+    hook.valid_mask = vm
+    emb = nn.Embedding(32, 16)
+    le = SimpleNamespace(tok_embeddings=emb)
+    out_blt = hook(ids, le, [], 1, [3], 32)
+    base_blt = emb(ids)
+    assert hook.hits == 0 and hook.physical_hits == 0
+    assert torch.allclose(out_blt[:, 0], base_blt[:, 0], atol=1e-6)
+    assert torch.allclose(out_blt[0, 1:] - base_blt[0, 1:], blt_mu.unsqueeze(0).expand(7, -1), atol=1e-6)
+    assert torch.allclose(out_blt[1, 5:], base_blt[1, 5:], atol=1e-6)
+
+    # Cross-validated shared energy S_i: stream 0 constant -> ~1.0, stream 1 zero-mean noise -> ~0.0.
+    rng = np.random.default_rng(7)
+    a = np.stack([np.ones((200, 8)) + 0.02 * rng.standard_normal((200, 8)), rng.standard_normal((200, 8))], axis=1)
+    b = np.stack([np.ones((200, 8)) + 0.02 * rng.standard_normal((200, 8)), rng.standard_normal((200, 8))], axis=1)
+    se = compute_cross_validated_shared_energy(a, b)
+    assert se["stream_0"] > 0.99 and se["stream_1"] < 0.05

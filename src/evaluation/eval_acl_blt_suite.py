@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -44,6 +45,7 @@ from data.acl_benchmark_datasets import (
     load_wic_train_val,
     load_xwinograd_zh_audited,
 )
+from data.eval_splits import FINEWEB_CAL_END, FINEWEB_CAL_START, FINEWEB_CHAR_CAP, read_jsonl_rows
 from evaluation.acl_blt_scorers import (
     BLT_REPR_STAGES,
     blt_letter_byte_ids,
@@ -102,6 +104,7 @@ BLT_ACL_MODES = (
     "spacebyte_utf8_ffill_int4",
     "spacebyte_pred_utf8_ffill_int4",
     "entropy_patch_ffill_int4",
+    "mean_only",
     "off",
 )
 BLT_7B_SHARED_MODES = BLT_ACL_MODES
@@ -117,21 +120,25 @@ BLT_AXIS_MODES = (
     "brm_n4_multi_int2",
     "spacebyte_utf8_ffill_int4",
     "fixed_stride_n4_ffill_int4",
+    "mean_only",
     "off",
 )
 BLT_REPR_MODES = BLT_AXIS_MODES
 BLT_SMOKE_MODES = ("on", "int2_all", "fixed_stride_n4_ffill_int4", "brm_n4_multi_int4", "off")
 BLT_CONTRASTS = (
     ("on", "off"),
+    ("on", "mean_only"),
     ("int4_all", "on"),
     ("int2_all", "on"),
     ("order_le6_int4", "int4_all"),
     ("brm_n2_multi_int4", "stride_n2_ffill_int4"),
     ("brm_n2_multi_int4", "fixed_stride_n2_ffill_int4"),
+    ("brm_n2_multi_int4", "mean_only"),
     ("brm_n2_multi_int2", "brm_n2_multi_int4"),
     ("brm_n2_multi_n6_int4", "brm_n2_multi_int4"),
     ("brm_n4_multi_int4", "stride_n4_ffill_int4"),
     ("brm_n4_multi_int4", "fixed_stride_n4_ffill_int4"),
+    ("brm_n4_multi_int4", "mean_only"),
     ("brm_n4_multi_int2", "brm_n4_multi_int4"),
     ("brm_n4_multi_int4", "spacebyte_utf8_ffill_int4"),
     ("brm_n4_multi_int4", "spacebyte_pred_utf8_ffill_int4"),
@@ -195,6 +202,7 @@ class _SimpleBLTHashHook:
         *,
         max_ngram_order: int = 8,
         excluded_ngram_order: int | None = None,
+        mean_vec: torch.Tensor | None = None,
     ) -> None:
         self.router = router
         self.bits = int(bits)
@@ -202,6 +210,7 @@ class _SimpleBLTHashHook:
         self.hash_fn = hash_fn
         self.max_ngram_order = int(max_ngram_order)
         self.excluded_ngram_order = excluded_ngram_order
+        self.mean_vec = mean_vec
         self.valid_mask: torch.Tensor | None = None
         self.patch_lengths: torch.Tensor | None = None
         self.last_boundary_mask: torch.Tensor | None = None
@@ -251,6 +260,14 @@ class _SimpleBLTHashHook:
             self.last_boundary_mask = torch.zeros_like(vm)
             self.total += int(vm.sum().item())
             return base_emb
+        if self.router == "mean_only":
+            assert self.mean_vec is not None, "mean_only BLT hook requires calibrated mean_vec"
+            self.last_boundary_mask = torch.zeros_like(vm)
+            self.total += int(vm.sum().item())
+            vm_nb = vm.clone()
+            vm_nb[:, 0] = False
+            mu = self.mean_vec.to(device=base_emb.device, dtype=base_emb.dtype).view(1, 1, -1)
+            return base_emb + vm_nb.unsqueeze(-1).to(base_emb.dtype) * mu
 
         mask = self._compute_mask(local_encoder_tokens, vm)
         self.last_boundary_mask = mask
@@ -347,7 +364,90 @@ def _blt_item_cache_matches(item_file: Path, expected_stamp: dict) -> bool:
     return saved.get("resume_stamp") == expected_stamp
 
 
-def _build_blt_hook(mode: str, model, ckpt_dir: Path, blt_mod, dev: torch.device):
+def calibrate_blt_mean_hash(
+    model,
+    tokenizer,
+    blt_mod,
+    cal_texts: list[str],
+    dev: torch.device,
+    *,
+    batch_size: int = 16,
+    max_bytes: int = 512,
+    orig_compute_hash=None,
+) -> tuple[torch.Tensor, dict[str, object]]:
+    """
+    Calibrate Wang et al. (2026) constant Layer-0 byte-hash mean vector `mu` on disjoint unlabeled calibration docs.
+    """
+    d_enc = int(model.local_encoder.tok_embeddings.embedding_dim)
+    acc = torch.zeros(d_enc, dtype=torch.float64)
+    n_bytes = 0
+    compute_fn = orig_compute_hash if orig_compute_hash is not None else blt_mod.compute_hash_embeddings
+    for start in range(0, len(cal_texts), batch_size):
+        tokens, valid, _ = _encode_byte_batch(tokenizer, cal_texts[start : start + batch_size], max_bytes, dev)
+        vm_nb = valid.clone()
+        vm_nb[:, 0] = False
+        if not vm_nb.any():
+            continue
+        with torch.no_grad():
+            base_emb = model.local_encoder.tok_embeddings(tokens)
+            full_emb = compute_fn(
+                tokens,
+                model.local_encoder,
+                model.encoder_hash_tok_embedding,
+                model.encoder_hash_byte_group_nb_functions,
+                model.encoder_hash_byte_group_size,
+                model.encoder_hash_byte_group_vocab,
+            )
+            delta = (full_emb.float() - base_emb.float())[vm_nb]
+            acc = acc + delta.to(device="cpu", dtype=torch.float64).sum(dim=0)
+            n_bytes += int(vm_nb.sum().item())
+
+    assert n_bytes > 0, "BLT mean_only calibration saw zero valid non-BOS bytes"
+    mu = (acc / float(n_bytes)).to(torch.float32)
+    mu_sha = hashlib.sha256(mu.numpy().tobytes()).hexdigest()
+    meta: dict[str, object] = {
+        "n_docs": len(cal_texts),
+        "n_bytes": int(n_bytes),
+        "max_bytes": int(max_bytes),
+        "mu_l2_norm": float(mu.norm().item()),
+        "mu_sha256": mu_sha,
+    }
+    return mu, meta
+
+
+def _ensure_blt_mean_only(
+    modes: list[str],
+    args,
+    model,
+    tokenizer,
+    blt_mod,
+    dev: torch.device,
+    state: dict,
+) -> tuple[torch.Tensor | None, str]:
+    """
+    Lazily calibrate BLT `mean_only` vector on 64 disjoint `fw_cal` docs when `"mean_only"` is requested.
+    """
+    if "mean_only" not in modes:
+        return None, ""
+    fw_all = read_jsonl_rows(Path(args.data_dir) / "fineweb_edu_stream.jsonl", FINEWEB_CAL_END)
+    cal_slice = fw_all[FINEWEB_CAL_START:FINEWEB_CAL_END]
+    n_cal = 16 if args.smoke else min(64, len(cal_slice))
+    cal_texts = [r["text"][:FINEWEB_CHAR_CAP] for r in cal_slice[:n_cal]]
+    mu, cal_meta = calibrate_blt_mean_hash(model, tokenizer, blt_mod, cal_texts, dev, batch_size=min(args.batch_size, 16))
+    state["mean_only_calibration"] = cal_meta
+    print(f"[acl-blt] Calibrated mean_only on fw_cal: {json.dumps(cal_meta)}", flush=True)
+    return mu, str(cal_meta["mu_sha256"])
+
+
+def _build_blt_hook(
+    mode: str,
+    model,
+    ckpt_dir: Path,
+    blt_mod,
+    dev: torch.device,
+    *,
+    mean_vec: torch.Tensor | None = None,
+):
     """
     Construct the hash-embedding hook for one frozen ACL BLT mode (returning `None` only for unmodified `on`).
     """
@@ -356,6 +456,8 @@ def _build_blt_hook(mode: str, model, ckpt_dir: Path, blt_mod, dev: torch.device
         return None
     if mode == "off":
         return _SimpleBLTHashHook("off", 8, 1, hash_fn)
+    if mode == "mean_only":
+        return _SimpleBLTHashHook("mean_only", 8, 1, hash_fn, mean_vec=mean_vec)
     if mode == "int4_all":
         return _SimpleBLTHashHook("all", 4, 1, hash_fn)
     if mode == "int2_all":
@@ -968,12 +1070,13 @@ def _eval_blt_one_mode(
     qwen_first_tok_map: dict[str, list[int]] | None = None,
     partial_file: Path | None = None,
     mode_stamp: dict | None = None,
+    mean_vec: torch.Tensor | None = None,
 ) -> tuple[dict, dict]:
     """
     Evaluate one Meta BLT mode across Pass A with per-subtask partial checkpointing (`domains`, `hs`, `arc`, `xw`, `blimp`).
     """
     t0 = time.time()
-    hook = _build_blt_hook(mode, model, Path(args.ckpt_dir), blt_mod, dev)
+    hook = _build_blt_hook(mode, model, Path(args.ckpt_dir), blt_mod, dev, mean_vec=mean_vec)
     summary_part, mode_items = _load_shared_partial(partial_file, mode_stamp, args.resume)
 
     if "domains" not in summary_part:
@@ -1236,18 +1339,21 @@ def _run_blt_shared_pass(args, model, tokenizer, patcher, blt_mod, dev, runtime_
     default_modes = BLT_7B_SHARED_MODES if "7b" in args.model_id.lower() else BLT_ACL_MODES
     modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(BLT_SMOKE_MODES if args.smoke else default_modes)
     perts = ("drop", "antspeak") if args.smoke else NOISY_PERTURBATIONS
+    mean_vec, mean_sha = _ensure_blt_mean_only(modes, args, model, tokenizer, blt_mod, dev, state)
     patch_cache: dict = {}
 
     for mode in modes:
         item_file = per_item_dir / f"{mode}.json"
         partial_file = per_item_dir / f"partial_{mode}.json"
         mode_stamp = {**pass_stamp, "ckpt_sha256": _blt_mode_ckpt_sha256(mode, Path(args.ckpt_dir))}
+        if mode == "mean_only" and mean_sha:
+            mode_stamp["mean_only_mu_sha256"] = mean_sha
         if args.resume and mode in state["modes"] and _blt_item_cache_matches(item_file, mode_stamp):
             continue
         summary, mode_items = _eval_blt_one_mode(
             args, mode, model, tokenizer, patcher, blt_mod, dev, data, perts, patch_cache,
             isolated_patching=isolated, qwen_first_tok_map=qwen_k_map,
-            partial_file=partial_file, mode_stamp=mode_stamp,
+            partial_file=partial_file, mode_stamp=mode_stamp, mean_vec=mean_vec,
         )
         mode_items["resume_stamp"] = mode_stamp
         _save_json_atomic(item_file, mode_items)
@@ -1284,6 +1390,7 @@ def _eval_blt_axis_mode(
     partial_file: Path,
     mode_stamp: dict,
     isolated_patching: bool = True,
+    mean_vec: torch.Tensor | None = None,
 ) -> tuple[dict, dict]:
     """
     Evaluate one BLT mode across PopQA 15-shot, MMLU-Redux 2.0, and RACE-High with per-subtask checkpointing.
@@ -1293,7 +1400,7 @@ def _eval_blt_axis_mode(
     if part.get("resume_stamp") != mode_stamp:
         part = {}
     summary_part, items_part = dict(part.get("summary", {})), dict(part.get("items", {}))
-    hook = _build_blt_hook(mode, model, Path(args.ckpt_dir), blt_mod, dev)
+    hook = _build_blt_hook(mode, model, Path(args.ckpt_dir), blt_mod, dev, mean_vec=mean_vec)
 
     if "popqa" not in summary_part:
         popqa = score_blt_popqa(model, tokenizer, patcher, blt_mod, hook, data["demos"], data["popqa_rows"], batch_size=args.long_batch_size, prompt_patch_cache=patch_cache)
@@ -1340,13 +1447,16 @@ def _run_blt_axis_pass(args, model, tokenizer, patcher, blt_mod, dev, runtime_en
         _save_json_atomic(out_path, state)
 
     modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(BLT_SMOKE_MODES if args.smoke else BLT_AXIS_MODES)
+    mean_vec, mean_sha = _ensure_blt_mean_only(modes, args, model, tokenizer, blt_mod, dev, state)
     patch_cache: dict = {}
     for mode in modes:
         item_file, partial_file = per_item_dir / f"{mode}.json", per_item_dir / f"{mode}.partial.json"
         mode_stamp = {**pass_stamp, "ckpt_sha256": _blt_mode_ckpt_sha256(mode, Path(args.ckpt_dir))}
+        if mode == "mean_only" and mean_sha:
+            mode_stamp["mean_only_mu_sha256"] = mean_sha
         if args.resume and mode in state["modes"] and _blt_item_cache_matches(item_file, mode_stamp):
             continue
-        summary, mode_items = _eval_blt_axis_mode(args, mode, model, tokenizer, patcher, blt_mod, dev, data, patch_cache, partial_file, mode_stamp, isolated_patching=isolated)
+        summary, mode_items = _eval_blt_axis_mode(args, mode, model, tokenizer, patcher, blt_mod, dev, data, patch_cache, partial_file, mode_stamp, isolated_patching=isolated, mean_vec=mean_vec)
         mode_items["resume_stamp"] = mode_stamp
         _save_json_atomic(item_file, mode_items)
         partial_file.unlink(missing_ok=True)
@@ -1476,6 +1586,7 @@ def _run_blt_repr_pass(args, model, tokenizer, patcher, blt_mod, dev, runtime_en
     state = validate_or_init_resume_state(out_path, args.resume, args.model_id, pass_stamp, lambda: {"modes": {}})
     state.update({"manifests": manifests, "runtime_env": runtime_env, "stages": list(BLT_REPR_STAGES), "primary_repr_stage": "global_out"})
     modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(BLT_SMOKE_MODES if args.smoke else BLT_REPR_MODES)
+    mean_vec, mean_sha = _ensure_blt_mean_only(modes, args, model, tokenizer, blt_mod, dev, state)
     patch_cache: dict = {}
     flores_ref_path = per_item_dir / "flores_on_ref.npz"
     ref_flores = _load_flores_ref(flores_ref_path) if args.resume else None
@@ -1483,11 +1594,13 @@ def _run_blt_repr_pass(args, model, tokenizer, patcher, blt_mod, dev, runtime_en
     for mode in modes:
         item_file = per_item_dir / f"{mode}.json"
         mode_stamp = {**pass_stamp, "ckpt_sha256": _blt_mode_ckpt_sha256(mode, Path(args.ckpt_dir))}
+        if mode == "mean_only" and mean_sha:
+            mode_stamp["mean_only_mu_sha256"] = mean_sha
         if args.resume and mode in state["modes"] and _blt_item_cache_matches(item_file, mode_stamp):
             if mode != "on" or ref_flores is not None:
                 continue
         t0 = time.time()
-        hook = _build_blt_hook(mode, model, Path(args.ckpt_dir), blt_mod, dev)
+        hook = _build_blt_hook(mode, model, Path(args.ckpt_dir), blt_mod, dev, mean_vec=mean_vec)
         res, flores_mats = score_blt_repr_suite(
             model, tokenizer, patcher, blt_mod, hook, is_off=(mode == "off"),
             few_nerd_rows=data["fn_rows"], wic_train=data["wic_tr"], wic_val=data["wic_va"], flores_by_lang=data["flores_texts"],

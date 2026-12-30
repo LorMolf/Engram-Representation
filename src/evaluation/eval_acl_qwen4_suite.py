@@ -89,6 +89,7 @@ from evaluation.qwen4_router_ops import (
     Qwen4ExtendedEngramController,
     benchmark_sparse_cpu_lookup,
     build_calibrated_lexical_state,
+    calibrate_qwen4_mean_ple,
     load_brm_checkpoint,
     restore_engram_projections,
     snapshot_engram_projections,
@@ -122,6 +123,7 @@ QWEN4_SHARED_MODES = (
     "stride_n3_ffill_unadapted_int4",
     "stride_n4_ffill_unadapted_int4",
     "stride_n6_ffill_unadapted_int4",
+    "mean_only",
     "off",
 )
 QWEN4_AXIS_MODES = (
@@ -146,6 +148,7 @@ QWEN4_AXIS_MODES = (
     "lexical_content_stride_n4_int4",
     "static_rarity_n4_int4",
     "stride_n4_ffill_unadapted_int4",
+    "mean_only",
     "off",
 )
 QWEN4_REPR_MODES = (
@@ -166,6 +169,7 @@ QWEN4_REPR_MODES = (
     "lexical_no_stopword_int4",
     "lexical_content_stride_n4_int4",
     "static_rarity_n4_int4",
+    "mean_only",
     "off",
 )
 QWEN4_DEPTH_GEOM_MODES = (
@@ -176,6 +180,7 @@ QWEN4_DEPTH_GEOM_MODES = (
     "brm_n4_postgate_int4_trained",
     "brm_n4_hardzero_int4",
     "fixed_stride_n4_engram_int4",
+    "mean_only",
     "off",
 )
 UNSEEN_ISO_STREAMS = ("fw2_tur_Latn", "fw2_arb_Arab", "fw2_hin_Deva", "math_gsm8k")
@@ -210,6 +215,8 @@ PRIMARY_CONTRASTS = (
     ("brm_n4_ffill_int4", "causal_stride_n4_brmple_ffill_int4"),
     ("brm_n4_ffill_int4", "uniform_isocount_oracle_brmple_ffill_int4"),
     ("brm_n4_ffill_int4", "uniform_matched_n4_ffill"),
+    ("brm_n4_int4", "mean_only"),
+    ("on", "mean_only"),
 )
 SECONDARY_LEXICAL_CONTRASTS = (
     ("brm_n4_int4", "lexical_no_stopword_int4"),
@@ -263,6 +270,9 @@ _QWEN4_SIMPLE_MODES = {
     "fixed_stride_n4_ffill_int4": ModeSpec("fixed_stride_n4_ffill_int4", "fixed_stride", "ffill", 4, 0.0, 0.25, "pre"),
     # Dense GateRQ 2-bit/8-bit mixed-precision baseline (rate=1.0; threshold calibrated on disjoint fw_cal).
     "gaterq_mixed_2_8": ModeSpec("gaterq_mixed_2_8", "gaterq_mixed", "zero", 2, 0.0, 1.0, "pre"),
+    # Zero-lookup constant calibration mean control (Wang et al., 2026; calibrated on disjoint fw_cal).
+    "mean_only": ModeSpec("mean_only", "mean_only", "zero", 8, 0.0, 0.0, "pre"),
+    "remove_mean": ModeSpec("remove_mean", "remove_mean", "zero", 8, 0.0, 1.0, "pre"),
 }
 _QWEN4_CKPT_MODES = {
     "brm_n2_int4": ("brm_n2_int4.pt", "hnet_official", "ema", 4, 0.50, True),
@@ -393,6 +403,35 @@ def _ensure_gaterq_calibration_if_needed(
     _QWEN4_SIMPLE_MODES["gaterq_mixed_2_8"] = ModeSpec("gaterq_mixed_2_8", "gaterq_mixed", "zero", 2, tau, 1.0, "pre")
 
 
+def _ensure_mean_only_calibration_if_needed(
+    modes: list[str],
+    args,
+    model,
+    tokenizer,
+    controller: Qwen4ExtendedEngramController,
+    ple_snap: dict[str, torch.Tensor],
+    state: dict,
+) -> None:
+    """
+    Calibrate `mean_only` / `remove_mean` Layer-2 PLE mean vector `mu` on 64 disjoint `fw_cal` docs.
+    """
+    if not any(m in ("mean_only", "remove_mean") for m in modes):
+        return
+    if controller.calibrated_mean_ple is None:
+        fw_all = read_jsonl_rows(Path(args.data_dir) / "fineweb_edu_stream.jsonl", FINEWEB_CAL_END)
+        cal_slice = fw_all[FINEWEB_CAL_START:FINEWEB_CAL_END]
+        n_cal = 16 if args.smoke else min(64, len(cal_slice))
+        cal_texts = [r["text"][:FINEWEB_CHAR_CAP] for r in cal_slice[:n_cal]]
+        restore_engram_projections(controller.ple, ple_snap)
+        _, cal_meta = calibrate_qwen4_mean_ple(
+            model, tokenizer, controller, cal_texts, batch_size=min(args.batch_size, 16), max_length=256,
+        )
+        state["mean_only_calibration"] = cal_meta
+        print(f"[acl-qwen4] Calibrated mean_only on fw_cal: {json.dumps(cal_meta)}", flush=True)
+    elif "mean_only_calibration" not in state:
+        state["mean_only_calibration"] = {"mu_sha256": controller.calibrated_mean_sha256}
+
+
 def _build_mode_stamp(
     pass_stamp: dict,
     mode: str,
@@ -400,7 +439,7 @@ def _build_mode_stamp(
     controller: Qwen4ExtendedEngramController,
 ) -> dict:
     """
-    Build per-mode resume stamp, appending lexical or GateRQ calibration fingerprints where applicable.
+    Build per-mode resume stamp, appending lexical, GateRQ, or mean_only calibration fingerprints where applicable.
     """
     stamp = {**pass_stamp, "ckpt_sha256": _mode_ckpt_sha256(mode, ckpt_dir)}
     if mode.startswith(("uniform_matched_", "uniform_isocount_oracle_")):
@@ -409,6 +448,8 @@ def _build_mode_stamp(
         stamp["lexical_calibration_sha256"] = str(controller.lexical_state.calibration_sha256)
     if mode == "gaterq_mixed_2_8":
         stamp["gaterq_threshold"] = round(float(_QWEN4_SIMPLE_MODES[mode].threshold), 8)
+    if mode in ("mean_only", "remove_mean") and controller.calibrated_mean_sha256:
+        stamp["mean_only_mu_sha256"] = str(controller.calibrated_mean_sha256)
     return stamp
 
 
@@ -878,6 +919,7 @@ def _run_shared_pass(args, model, tokenizer, controller, ple_snap, ple_dev, runt
     modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(SMOKE_MODES if args.smoke else QWEN4_SHARED_MODES)
     _ensure_lexical_state_if_needed(modes, args, tokenizer, controller, state)
     _ensure_gaterq_calibration_if_needed(modes, args, model, tokenizer, controller, ple_snap, state)
+    _ensure_mean_only_calibration_if_needed(modes, args, model, tokenizer, controller, ple_snap, state)
     perts = ("drop", "antspeak") if args.smoke else NOISY_PERTURBATIONS
 
     nll_cache_path = per_item_dir / "on_fw_tok_nlls.npz"
@@ -979,6 +1021,7 @@ def _run_axis_pass(args, model, tokenizer, controller, ple_snap, ple_dev, runtim
     modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else list(SMOKE_MODES if args.smoke else QWEN4_AXIS_MODES)
     _ensure_lexical_state_if_needed(modes, args, tokenizer, controller, state)
     _ensure_gaterq_calibration_if_needed(modes, args, model, tokenizer, controller, ple_snap, state)
+    _ensure_mean_only_calibration_if_needed(modes, args, model, tokenizer, controller, ple_snap, state)
     brm_ref_counts = _load_verified_brm_ref_counts(per_item_dir, pass_stamp, Path(args.ckpt_dir), args.resume)
 
     for mode in modes:
@@ -1215,6 +1258,7 @@ def _run_repr_pass(args, model, tokenizer, controller, ple_snap, ple_dev, runtim
     modes = [m for m in raw_modes if not m.startswith(("uniform_matched_", "uniform_isocount_oracle_"))]
     _ensure_lexical_state_if_needed(modes, args, tokenizer, controller, state)
     _ensure_gaterq_calibration_if_needed(modes, args, model, tokenizer, controller, ple_snap, state)
+    _ensure_mean_only_calibration_if_needed(modes, args, model, tokenizer, controller, ple_snap, state)
 
     collector = Qwen4FormMeaningCollector(model, decoder_layers=repr_layers)
     try:

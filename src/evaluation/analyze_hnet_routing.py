@@ -49,6 +49,7 @@ from evaluation.qwen4_router_ops import (
     QWEN4_GATE_EPS,
     classify_subword_token as _classify_subword,
     compute_hnet_cosine_boundary_score,
+    expand_chunked_ffill,
     load_brm_checkpoint,
     quantize_engram_rows,
     restore_engram_projections,
@@ -274,17 +275,190 @@ def compute_utf8_byte_enrichment(
     return out
 
 
+def _compute_native_gate_4d(ple: torch.nn.Module, hidden_states: torch.Tensor, embs: torch.Tensor) -> torch.Tensor:
+    """
+    Compute Qwen4 Layer-2 signed-sqrt context gate tensor of shape `(B, T, hc, 1)`.
+    """
+    hc, hs = int(ple.hc_count), int(ple.hidden_size)
+    q_norm = ple.norm_query(hidden_states).unflatten(-1, (hc, hs)).float()
+    k_norm = ple.norm_key(ple.key_proj(embs)).unflatten(-1, (hc, hs)).float()
+    gate = (k_norm * q_norm).sum(dim=-1, keepdim=True) / math.sqrt(hs)
+    return torch.sigmoid(gate.abs().clamp_min(QWEN4_GATE_EPS).sqrt() * gate.sign())
+
+
 def _compute_native_alpha_from_embs(ple: torch.nn.Module, hidden_states: torch.Tensor, embs: torch.Tensor) -> torch.Tensor:
     """
     Compute Qwen4 Layer-2 mean context gate `alpha_t` across Hyper-Connection streams for given embeddings.
     """
-    hc = int(ple.hc_count)
-    hs = int(ple.hidden_size)
-    q_norm = ple.norm_query(hidden_states).unflatten(-1, (hc, hs)).float()
-    k_norm = ple.norm_key(ple.key_proj(embs)).unflatten(-1, (hc, hs)).float()
-    gate = (k_norm * q_norm).sum(dim=-1, keepdim=True) / math.sqrt(hs)
-    gate = torch.sigmoid(gate.abs().clamp_min(QWEN4_GATE_EPS).sqrt() * gate.sign())
-    return gate.squeeze(-1).mean(dim=-1)
+    return _compute_native_gate_4d(ple, hidden_states, embs).squeeze(-1).mean(dim=-1)
+
+
+def compute_cross_validated_shared_energy(half_a: np.ndarray, half_b: np.ndarray) -> dict[str, float]:
+    """
+    Compute Wang et al. (2026) Appendix D.3 cross-validated shared energy `S_i` between two disjoint passage halves.
+
+    Accepts either `(N, D)` arrays (reporting `overall`) or `(N, S, D)` arrays (reporting `overall` + `stream_0..`).
+    """
+    a = np.asarray(half_a, dtype=np.float64)
+    b = np.asarray(half_b, dtype=np.float64)
+    if a.size == 0 or b.size == 0:
+        return {"overall": float("nan")}
+    if a.ndim == 2:
+        mu_a, mu_b = a.mean(axis=0, keepdims=True), b.mean(axis=0, keepdims=True)
+        num = float(np.sum((a - mu_b) ** 2) + np.sum((b - mu_a) ** 2))
+        den = float(np.sum(a**2) + np.sum(b**2))
+        return {"overall": float(1.0 - num / max(den, 1e-12))}
+
+    out: dict[str, float] = {}
+    tot_num, tot_den = 0.0, 0.0
+    for si in range(a.shape[1]):
+        sa, sb = a[:, si, :], b[:, si, :]
+        mu_a, mu_b = sa.mean(axis=0, keepdims=True), sb.mean(axis=0, keepdims=True)
+        num = float(np.sum((sa - mu_b) ** 2) + np.sum((sb - mu_a) ** 2))
+        den = float(np.sum(sa**2) + np.sum(sb**2))
+        out[f"stream_{si}"] = float(1.0 - num / max(den, 1e-12))
+        tot_num += num
+        tot_den += den
+    out["overall"] = float(1.0 - tot_num / max(tot_den, 1e-12))
+    return out
+
+
+def _ple_stage_tensors_one_batch(
+    ple: torch.nn.Module,
+    module: OfficialHNetQwenEngram | None,
+    rec: dict[str, torch.Tensor],
+    ple_dev: torch.device,
+    ple_dtype: torch.dtype,
+    dechunk_override: str | None = None,
+) -> dict[str, torch.Tensor]:
+    """
+    Run one cached Layer-2 batch and return valid-masked `(lookup, direct, conv_in, conv_out, final)` tensors.
+    """
+    h_in = rec["h_in"].to(device=ple_dev, dtype=ple_dtype)
+    ids = rec["input_ids"].to(device=ple_dev)
+    vm = rec["valid"].to(device=ple_dev, dtype=torch.bool)
+    lut_dev = ple.ple_embedding.ngram_embedding.weight.device
+
+    if module is None:
+        lookup = ple.ple_embedding(ids.to(lut_dev), None).to(device=ple_dev, dtype=ple_dtype)
+        gate = _compute_native_gate_4d(ple, h_in, lookup)
+        direct = (gate * ple.value_proj(lookup).float().unsqueeze(-2)).flatten(-2).to(ple_dtype)
+    else:
+        bpred, _ = module.route(h_in, vm)
+        bmask = bpred.boundary_mask & vm
+        embs_c = sparse_gather_qwen4_engram(ple.ple_embedding, ids, bmask, vm, module.chunk_layer, ple_dev)
+        embs_q = quantize_engram_rows(embs_c, module.bits)
+        if module.dechunk_pos == "post":
+            lookup = expand_chunked_ffill(embs_q, bmask).to(ple_dtype)
+            h_c, _, _, _ = module.chunk_layer(h_in, bmask, mask=vm)
+            gate_c = _compute_native_gate_4d(ple, h_c, embs_q.to(ple_dtype))
+            gv_c = (gate_c * ple.value_proj(embs_q.to(ple_dtype)).float().unsqueeze(-2)).flatten(-2)
+            direct = module._carry_chunked(gv_c, bpred, vm).to(ple_dtype)
+        else:
+            if dechunk_override == "zero":
+                lookup = (expand_chunked_ffill(embs_q, bmask) * bmask.unsqueeze(-1).to(embs_q.dtype)).to(ple_dtype)
+            elif dechunk_override == "ffill":
+                lookup = expand_chunked_ffill(embs_q, bmask).to(ple_dtype)
+            else:
+                lookup = module._carry_chunked(embs_q, bpred, vm).to(ple_dtype)
+            gate = _compute_native_gate_4d(ple, h_in, lookup)
+            direct = (gate * ple.value_proj(lookup).float().unsqueeze(-2)).flatten(-2).to(ple_dtype)
+            if dechunk_override == "zero":
+                direct = direct * bmask.unsqueeze(-1).to(ple_dtype)
+
+    vm_f = vm.unsqueeze(-1).to(ple_dtype)
+    direct = direct * vm_f
+    conv_in = ple.norm_conv(direct) * vm_f
+    conv_out = ple._short_conv(conv_in, None) * vm_f
+    final = (direct + conv_out) * vm_f
+    return {
+        "lookup": lookup,
+        "direct": direct,
+        "conv_in": conv_in,
+        "conv_out": conv_out,
+        "final": final,
+        "valid": vm,
+    }
+
+
+def _compute_mode_shared_energy(
+    ple: torch.nn.Module,
+    module: OfficialHNetQwenEngram | None,
+    en_batches: list[dict[str, torch.Tensor]],
+    ple_dev: torch.device,
+    ple_dtype: torch.dtype,
+    *,
+    dechunk_override: str | None = None,
+    max_passages: int = 32,
+) -> dict[str, dict[str, float]]:
+    """
+    Compute cross-validated two-half shared energy `S_i` across all 5 Layer-2 PLE stages on `max_passages` docs.
+    """
+    hc, hs = int(ple.hc_count), int(ple.hidden_size)
+    stages = ("lookup", "direct", "conv_in", "conv_out", "final")
+    rows_by_stage: dict[str, list[np.ndarray]] = {s: [] for s in stages}
+    seen = 0
+    with torch.no_grad():
+        for rec in en_batches:
+            if seen >= max_passages:
+                break
+            out = _ple_stage_tensors_one_batch(ple, module, rec, ple_dev, ple_dtype, dechunk_override=dechunk_override)
+            vm_np = out["valid"].cpu().numpy().astype(bool)
+            for r in range(vm_np.shape[0]):
+                if seen >= max_passages:
+                    break
+                r_vm = vm_np[r]
+                if not r_vm.any():
+                    continue
+                for s in stages:
+                    arr = out[s][r].detach().float().cpu().numpy()[r_vm]
+                    rows_by_stage[s].append(arr if s == "lookup" else arr.reshape(-1, hc, hs))
+                seen += 1
+
+    half = seen // 2
+    if half < 1:
+        return {}
+    return {
+        s: compute_cross_validated_shared_energy(
+            np.concatenate(rows_by_stage[s][:half], axis=0),
+            np.concatenate(rows_by_stage[s][half : 2 * half], axis=0),
+        )
+        for s in stages
+    }
+
+
+def _compute_qwen4_shared_energy_suite(
+    ple: torch.nn.Module,
+    ple_snap: dict[str, torch.Tensor],
+    ckpt_dir: Path,
+    en_batches: list[dict[str, torch.Tensor]],
+    ple_dev: torch.device,
+) -> dict[str, dict[str, dict[str, float]]]:
+    """
+    Compute Layer-2 Shared Energy `S_i` across Native, BRM N=4 (EMA/FFill/HardZero/PostGate), and Stride N=4.
+    """
+    ple_dtype = next(ple.norm_conv.parameters()).dtype
+    specs = [
+        ("on", None, None, None),
+        ("brm_n4_int4", "brm_n4_int4.pt", None, None),
+        ("brm_n4_ffill_int4", "brm_n4_int4.pt", None, "ffill"),
+        ("brm_n4_hardzero_int4", "brm_n4_int4.pt", None, "zero"),
+        ("brm_n4_postgate_int4_trained", "brm_n4_postgate_int4.pt", None, None),
+        ("fixed_stride_n4_engram_int4", "fixed_stride_n4_engram_int4.pt", 4, None),
+    ]
+    out: dict[str, dict[str, dict[str, float]]] = {}
+    for name, fname, fixed_stride, override in specs:
+        restore_engram_projections(ple, ple_snap)
+        if fname is None:
+            mod = None
+        else:
+            cpath = ckpt_dir / fname
+            if not cpath.is_file():
+                continue
+            mod = _load_qwen4_variant_module(cpath, ple, ple_dev, fixed_stride=fixed_stride)
+        out[name] = _compute_mode_shared_energy(ple, mod, en_batches, ple_dev, ple_dtype, dechunk_override=override)
+    restore_engram_projections(ple, ple_snap)
+    return out
 
 
 class _Layer2StateCollector:
@@ -466,7 +640,13 @@ def _analyze_qwen4_stream_for_router(
     }
 
 
-def _load_qwen4_variant_module(ckpt_path: Path | None, ple: torch.nn.Module, ple_dev: torch.device) -> OfficialHNetQwenEngram | None:
+def _load_qwen4_variant_module(
+    ckpt_path: Path | None,
+    ple: torch.nn.Module,
+    ple_dev: torch.device,
+    *,
+    fixed_stride: int | None = None,
+) -> OfficialHNetQwenEngram | None:
     """
     Load one saved Qwen4 BRM checkpoint (router + adapted PLE) or return `None` for zero-shot H-Net.
     """
@@ -479,9 +659,10 @@ def _load_qwen4_variant_module(ckpt_path: Path | None, ple: torch.nn.Module, ple
         hidden_size=int(ple.hidden_size),
         hc_count=int(ple.hc_count),
         bits=4,
+        fixed_stride=fixed_stride,
         dechunk_pos=str(meta.get("dechunk_pos", "pre")),
         ple_embed_dim=int(ple.value_proj.in_features),
-        carry_mode=str(meta.get("carry_mode", "ema")),
+        carry_mode="ffill" if fixed_stride is not None else str(meta.get("carry_mode", "ema")),
     ).to(ple_dev)
     if router is not None:
         mod.routing_module.load_state_dict(router.state_dict())
@@ -532,11 +713,21 @@ def run_qwen4_analysis(args: argparse.Namespace) -> dict:
             flush=True,
         )
 
+    shared_energy = _compute_qwen4_shared_energy_suite(ple, ple_snap, args.ckpt_dir, cached["fineweb_en"], ple_dev)
+    if "on" in shared_energy:
+        se_on = shared_energy["on"]
+        print(
+            f"[hnet-mech] shared_energy(on) | lookup={se_on['lookup']['overall']:.3f} "
+            f"| direct={se_on['direct']['overall']:.3f} | conv_out={se_on['conv_out']['overall']:.3f} "
+            f"| final={se_on['final']['overall']:.3f}",
+            flush=True,
+        )
+
     del model
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
-    return {"model": "qwen4", "model_id": args.model_id, "variants": out_variants}
+    return {"model": "qwen4", "model_id": args.model_id, "variants": out_variants, "shared_energy": shared_energy}
 
 
 def _summarize_p_hit(p_rows: list[np.ndarray]) -> dict[str, float | int]:

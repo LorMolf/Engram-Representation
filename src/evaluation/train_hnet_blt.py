@@ -1123,7 +1123,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lut-device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--grad-checkpoint", choices=("auto", "yes", "no"), default="auto")
     parser.add_argument("--router-conv-kernel", type=int, default=8)
-    parser.add_argument("--carry-mode", choices=("ste_ffill", "ema"), default="ste_ffill")
+    parser.add_argument("--carry-mode", choices=("ema", "ste_ffill"), default="ema")
     parser.add_argument("--variants", default="")
     parser.add_argument("--resume", choices=("yes", "no"), default="yes")
     parser.add_argument("--smoke-only", choices=("yes", "no"), default="no")

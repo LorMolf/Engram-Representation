@@ -861,6 +861,8 @@ class Qwen4ExtendedEngramController:
         self.lookup_total = 0
         self.forced_lookup_mask: torch.Tensor | None = None
         self.lexical_state: LexicalHeuristicState | None = None
+        self.calibrated_mean_ple: torch.Tensor | None = None
+        self.calibrated_mean_sha256: str = ""
         self.resample_donors: list[int] | None = None
         self.last_lookup_mask: torch.Tensor | None = None
         self.last_effective_alpha: torch.Tensor | None = None
@@ -1013,9 +1015,9 @@ class Qwen4ExtendedEngramController:
         bsz, seq_len = valid_mask.shape
         dev = valid_mask.device
 
-        if spec.router == "all":
+        if spec.router in ("all", "remove_mean"):
             return valid_mask, valid_mask.float()
-        if spec.router == "off":
+        if spec.router in ("off", "mean_only"):
             return torch.zeros_like(valid_mask), torch.zeros_like(valid_mask, dtype=torch.float32)
         if spec.router in LEXICAL_ROUTER_KINDS:
             assert input_ids is not None and self.lexical_state is not None, "lexical_state and input_ids required"
@@ -1377,7 +1379,7 @@ class Qwen4ExtendedEngramController:
         if spec.router in LEXICAL_ROUTER_KINDS:
             assert input_ids is not None
             return self._step_lexical_router_kv(input_ids, valid_step, sess)
-        if spec.router in ("all", "gaterq_mixed"):
+        if spec.router in ("all", "gaterq_mixed", "remove_mean"):
             sess.routing_state.last_hidden_state.copy_(h0_mean_step.float())
             sess.routing_state.has_seen_tokens.fill_(True)
             ones = valid_step.float()
@@ -1413,7 +1415,7 @@ class Qwen4ExtendedEngramController:
         h_dtype = q_norm.dtype
         ple_dim = int(ple.value_proj.in_features)
 
-        if spec.router == "all" or spec.router == "gaterq_mixed" or spec.dechunk == "zero":
+        if spec.router in ("all", "gaterq_mixed", "remove_mean") or spec.dechunk == "zero":
             embs_full = q_norm.new_zeros((bsz, 1, ple_dim))
             if b_mask.any():
                 embs_full[b_mask, 0] = embs_sel
@@ -1424,7 +1426,7 @@ class Qwen4ExtendedEngramController:
                 embs_full = torch.where(hi, embs_full, embs_2b)
             alpha_q = self._signed_gate(embs_full, q_norm)
             gv = (alpha_q * ple.value_proj(embs_full).float().unsqueeze(-2)).to(h_dtype)
-            if spec.dechunk == "zero" and spec.router not in ("all", "gaterq_mixed"):
+            if spec.dechunk == "zero" and spec.router not in ("all", "gaterq_mixed", "remove_mean"):
                 m4 = b_mask[:, None, None, None]
                 return gv * m4.to(gv.dtype), (alpha_q * m4.to(alpha_q.dtype)).squeeze(-1)
             return gv, alpha_q.squeeze(-1)
@@ -1458,6 +1460,14 @@ class Qwen4ExtendedEngramController:
             ).to(h_dtype)
         return gv_out.unflatten(-1, (ple.hc_count, ple.hidden_size)), sess.ffill_alpha_last.unsqueeze(1)
 
+    def _mean_only_output(self, hidden_states: torch.Tensor, valid_mask: torch.Tensor) -> torch.Tensor:
+        """
+        Broadcast calibrated Layer-2 PLE mean vector `mu` across valid tokens (zero on padding).
+        """
+        assert self.calibrated_mean_ple is not None, "calibrated_mean_ple must be set before mean_only/remove_mean"
+        mu = self.calibrated_mean_ple.to(device=hidden_states.device, dtype=hidden_states.dtype).view(1, 1, -1)
+        return mu.expand_as(hidden_states) * valid_mask.unsqueeze(-1).to(hidden_states.dtype)
+
     def _run_kv_decode_step(
         self,
         hidden_states: torch.Tensor,
@@ -1474,8 +1484,12 @@ class Qwen4ExtendedEngramController:
         assert sess is not None
         valid_step = valid_mask[:, 0] & sess.active_step_mask.to(valid_mask.device)
 
-        if spec.router == "off":
-            out = torch.zeros_like(hidden_states)
+        if spec.router in ("off", "mean_only"):
+            out = (
+                torch.zeros_like(hidden_states)
+                if spec.router == "off"
+                else self._mean_only_output(hidden_states, valid_step.unsqueeze(1))
+            )
             zero_a = torch.zeros((*input_ids.shape, ple.hc_count), device=hidden_states.device, dtype=torch.float32)
             sess.per_item_decode_steps += valid_step.long()
             sess.decode_total += int(valid_step.sum().item())
@@ -1505,6 +1519,8 @@ class Qwen4ExtendedEngramController:
         q_norm = ple.norm_query(hidden_states).unflatten(-1, (ple.hc_count, ple.hidden_size))
         gv, eff_alpha = self._reconstruct_kv_step(embs_sel, q_norm, b_mask, b_prob, sess)
         output = self._finish_ple(gv, cache, conv_mask, kwargs)
+        if spec.router == "remove_mean":
+            output = output - self._mean_only_output(hidden_states, valid_step.unsqueeze(1))
 
         sess.per_item_decode_hits += b_mask.long()
         sess.per_item_decode_steps += valid_step.long()
@@ -1586,10 +1602,18 @@ class Qwen4ExtendedEngramController:
         alpha = self._signed_gate(embs, q_norm)
         alpha_mean = alpha.squeeze(-1).mean(dim=-1)
 
-        if self.spec.router == "off":
+        if self.spec.router in ("off", "mean_only"):
             lookup_mask = torch.zeros_like(valid_mask)
             eff_alpha = torch.zeros((*input_ids.shape, ple.hc_count), device=hidden_states.device, dtype=torch.float32)
-            output = torch.zeros_like(hidden_states)
+            output = (
+                torch.zeros_like(hidden_states)
+                if self.spec.router == "off"
+                else self._mean_only_output(hidden_states, valid_mask)
+            )
+        elif self.spec.router == "remove_mean":
+            lookup_mask = valid_mask
+            gv, eff_alpha = self._compute_gated_value_dense(embs, q_norm, alpha, lookup_mask, p_zero, valid_mask)
+            output = self._finish_ple(gv, cache, conv_mask, kwargs) - self._mean_only_output(hidden_states, valid_mask)
         elif self.spec.router == "gaterq_mixed":
             lookup_mask = valid_mask
             gv, eff_alpha = self._compute_gated_value_dense(embs, q_norm, alpha, lookup_mask, p_zero, valid_mask)
@@ -1623,8 +1647,12 @@ class Qwen4ExtendedEngramController:
 
         if self._kv_session is not None and self._kv_session.prefill_done and input_ids.shape[1] == 1:
             return self._run_kv_decode_step(hidden_states, input_ids, cache, conv_mask, valid_mask, kwargs)
-        if self.spec.router == "off" and not self.record_gate:
-            out = torch.zeros_like(hidden_states)
+        if self.spec.router in ("off", "mean_only") and not self.record_gate:
+            out = (
+                torch.zeros_like(hidden_states)
+                if self.spec.router == "off"
+                else self._mean_only_output(hidden_states, valid_mask)
+            )
             zero_a = torch.zeros((*input_ids.shape, ple.hc_count), device=hidden_states.device, dtype=torch.float32)
             if self._kv_session is not None and not self._kv_session.prefill_done:
                 self._kv_session.prefill_total += int(valid_mask.sum().item())
@@ -1651,6 +1679,88 @@ class Qwen4ExtendedEngramController:
         if can_sparse:
             return self._run_sparse_forward(hidden_states, input_ids, cache, conv_mask, valid_mask, h0_mean, p_zero, bpred_official, kwargs)
         return self._run_dense_forward(hidden_states, input_ids, cache, conv_mask, valid_mask, h0_mean, p_zero, bpred_official, kwargs)
+
+
+class _StopAfterMeanCalibration(Exception):
+    """
+    Internal control-flow signal halting forward immediately after Layer-2 PLE during `mean_only` calibration.
+    """
+
+
+class _MeanCalCollector:
+    """
+    Accumulates valid-token Layer-2 PLE outputs in float64 and early-exits before Layer 2 MLP/later layers.
+    """
+
+    def __init__(self, controller: Qwen4ExtendedEngramController, dim: int) -> None:
+        self.controller = controller
+        self.acc = torch.zeros(dim, dtype=torch.float64)
+        self.n_tokens = 0
+
+    def __call__(self, hidden_states: torch.Tensor, input_ids: torch.Tensor, cache, conv_mask=None, **kwargs):
+        vm = conv_mask.bool() if conv_mask is not None else torch.ones(input_ids.shape, device=hidden_states.device, dtype=torch.bool)
+        out = self.controller._orig_forward(hidden_states, input_ids, cache, conv_mask=conv_mask, **kwargs)
+        self.acc = self.acc + out.detach().float()[vm].to(device="cpu", dtype=torch.float64).sum(dim=0)
+        self.n_tokens += int(vm.sum().item())
+        raise _StopAfterMeanCalibration()
+
+
+def calibrate_qwen4_mean_ple(
+    model,
+    tokenizer,
+    controller: Qwen4ExtendedEngramController,
+    cal_texts: list[str],
+    *,
+    batch_size: int = 16,
+    max_length: int = 256,
+) -> tuple[torch.Tensor, dict[str, object]]:
+    """
+    Calibrate Wang et al. (2026) constant Layer-2 PLE mean vector `mu` on disjoint unlabeled calibration docs.
+    """
+    from evaluation.engram_adapters import input_device  # noqa: PLC0415
+
+    ple = controller.ple
+    dim = int(ple.hc_count * ple.hidden_size)
+    col = _MeanCalCollector(controller, dim)
+    in_dev = input_device(model)
+
+    ple.forward = col
+    try:
+        for start in range(0, len(cal_texts), batch_size):
+            enc = tokenizer(
+                cal_texts[start : start + batch_size],
+                return_tensors="pt",
+                padding=True,
+                truncation=True,
+                max_length=max_length,
+            )
+            with torch.no_grad():
+                try:
+                    model.model.language_model(
+                        input_ids=enc["input_ids"].to(in_dev),
+                        attention_mask=enc["attention_mask"].to(in_dev),
+                        use_cache=False,
+                    )
+                except _StopAfterMeanCalibration:
+                    pass
+    finally:
+        ple.forward = controller._wrapped_forward
+
+    assert col.n_tokens > 0, "mean_only calibration saw zero valid tokens"
+    mu = (col.acc / float(col.n_tokens)).to(torch.float32)
+    mu_sha = hashlib.sha256(mu.numpy().tobytes()).hexdigest()
+    per_stream = mu.view(int(ple.hc_count), int(ple.hidden_size)).norm(dim=-1).tolist()
+    controller.calibrated_mean_ple = mu
+    controller.calibrated_mean_sha256 = mu_sha
+    meta: dict[str, object] = {
+        "n_docs": len(cal_texts),
+        "n_tokens": int(col.n_tokens),
+        "max_length": int(max_length),
+        "mu_l2_norm": float(mu.norm().item()),
+        "per_stream_l2_norm": [float(v) for v in per_stream],
+        "mu_sha256": mu_sha,
+    }
+    return mu, meta
 
 
 def benchmark_sparse_cpu_lookup(
