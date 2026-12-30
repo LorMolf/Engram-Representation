@@ -259,7 +259,7 @@ def _load_default_multilingual_streams(data_dir: Path, max_per_stream: int) -> d
     """
     from data.acl_benchmark_datasets import load_seven_stream_bpb_eval  # noqa: PLC0415
 
-    streams = load_seven_stream_bpb_eval(data_dir, max_docs=max_per_stream)
+    streams, _ = load_seven_stream_bpb_eval(data_dir, docs_per_stream=max_per_stream)
     mapping = {
         "en": "fineweb_en",
         "zh": "fw2_cmn_Hani",
