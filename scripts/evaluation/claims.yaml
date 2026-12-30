@@ -1,0 +1,62 @@
+# Pre-registered ACL 2027 manuscript claims and Fig. 3a fallback specification.
+# Verified automatically against `results/paper_sync_manifest.json` via `src/evaluation/check_paper_claims.py`.
+
+fallbacks:
+  - group: fig3a_repetition
+    primary_display: contextual_repetition_drop_lollipop
+    fallback_display: two_model_token_class_enrichment
+
+claims:
+  - id: qwen4_repetition_drop
+    contrast_id: qwen4.repetition_drop_fineweb_en
+    expected_sign: positive
+    ci_excludes_zero: true
+    fallback_group: fig3a_repetition
+
+  - id: qwen38_repetition_drop
+    contrast_id: qwen38.repetition_drop_fineweb_en
+    expected_sign: positive
+    ci_excludes_zero: true
+    fallback_group: fig3a_repetition
+
+  - id: blt1b_mean_only_collapse_flores_csls
+    contrast_id: blt_1b.fm.on_vs_mean_only.flores_csls
+    expected_sign: positive
+    ci_excludes_zero: true
+    min_abs_delta: 0.50
+
+  - id: blt1b_n2_ffill_beats_stride_flores_csls
+    contrast_id: blt_1b.fm.brm_n2_ffill_vs_stride_n2.flores_csls
+    expected_sign: positive
+    ci_excludes_zero: true
+    min_abs_delta: 0.15
+
+  - id: blt7b_n2_ffill_beats_stride_flores_csls
+    contrast_id: blt_7b.fm.brm_n2_ffill_vs_stride_n2.flores_csls
+    expected_sign: positive
+    ci_excludes_zero: true
+
+  - id: blt7b_mean_only_collapse_flores_csls
+    contrast_id: blt_7b.fm.on_vs_mean_only.flores_csls
+    expected_sign: positive
+    ci_excludes_zero: true
+
+  - id: qwen4_brm_n4_beats_stride_n4_en_bpb
+    contrast_id: qwen4.shared.brm_n4_vs_stride_n4.en_bpb
+    expected_sign: negative
+    ci_excludes_zero: true
+
+  - id: qwen38_brm_n4_beats_stride_n4_en_bpb
+    contrast_id: qwen38.shared.brm_n4_vs_stride_n4.en_bpb
+    expected_sign: negative
+    ci_excludes_zero: true
+
+  - id: qwen4_brm_n4_beats_hardzero_en_bpb
+    contrast_id: qwen4.shared.brm_n4_vs_hardzero_n4.en_bpb
+    expected_sign: negative
+    ci_excludes_zero: true
+
+  - id: qwen38_brm_n4_beats_hardzero_en_bpb
+    contrast_id: qwen38.shared.brm_n4_vs_hardzero_n4.en_bpb
+    expected_sign: negative
+    ci_excludes_zero: true

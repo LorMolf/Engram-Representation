@@ -20,6 +20,7 @@ import re
 import sys
 
 from evaluation.acl_bootstrap_stats import save_json_atomic
+from evaluation.paper_manifest_builder import build_paper_sync_manifest, format_paper_sync_report
 
 
 REQUIRED_RESULT_FILES: tuple[str, ...] = (
@@ -50,6 +51,7 @@ QWEN38_RESULT_FILES: tuple[str, ...] = (
 FORBIDDEN_TEX_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("todocell", re.compile(r"\\todocell\b")),
     ("MOCK-TODO", re.compile(r"MOCK-TODO")),
+    ("FIXTURE-DO-NOT-SHIP", re.compile(r"FIXTURE-DO-NOT-SHIP")),
     ("TODO", re.compile(r"\bTODO\b")),
     ("NaN", re.compile(r"\bNaN\b")),
     ("Holm", re.compile(r"\bHolm(?:--|-|\s)?(?:Bonferroni)?\b", re.IGNORECASE)),
@@ -436,15 +438,17 @@ def _split_main_table_by_model(tex_path: Path) -> dict[str, dict[str, list[str]]
     """
     text = _strip_tex_comments(tex_path.read_text(encoding="utf-8"))
     cur_model = ""
-    by_model: dict[str, dict[str, list[str]]] = {"blt_1b": {}, "blt_7b": {}, "qwen4": {}}
+    by_model: dict[str, dict[str, list[str]]] = {"blt_1b": {}, "blt_7b": {}, "qwen4": {}, "qwen38": {}}
     for raw_line in text.splitlines():
         line = raw_line.strip()
-        if "Meta BLT-1B" in line:
+        if "Meta BLT-1B" in line or "BLT-1B" in line and r"\multicolumn" in line:
             cur_model = "blt_1b"
-        elif "Meta BLT-7B" in line:
+        elif "Meta BLT-7B" in line or "BLT-7B" in line and r"\multicolumn" in line:
             cur_model = "blt_7b"
         elif "Qwen4-35B-A3B" in line:
             cur_model = "qwen4"
+        elif "Qwen3.8" in line:
+            cur_model = "qwen38"
         elif cur_model and "&" in line and r"\\" in line and not line.startswith(r"\multicolumn"):
             cells = [_clean_tex_cell(c) for c in line.split(r"\\", 1)[0].split("&")]
             if cells and cells[0]:
@@ -508,21 +512,53 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Extract and strictly audit ACL 2027 manuscript metrics against results/*.json.")
     parser.add_argument("--results-dir", type=Path, default=Path("results"))
     parser.add_argument("--paper-dir", type=Path, default=Path("paper"))
+    parser.add_argument("--archived-bigram-dir", type=Path, default=None)
     parser.add_argument("--export-summary", type=Path, default=None)
+    parser.add_argument("--export-manifest", type=Path, default=None)
+    parser.add_argument("--export-report", type=Path, default=None)
     parser.add_argument("--include-qwen38", action="store_true")
     parser.add_argument("--verify-strict", action="store_true")
     return parser.parse_args()
 
 
+def _load_optional_bigram_archive(archive_dir: Path | None) -> dict[str, dict]:
+    """
+    Load archived `k=0` bigram BLT training JSONs when provided for Table A1 config-diff reporting.
+    """
+    if archive_dir is None or not archive_dir.is_dir():
+        return {}
+    out: dict[str, dict] = {}
+    for slug in ("blt_1b", "blt_7b"):
+        cand = archive_dir / f"{slug}_official_hnet_training.json"
+        if cand.is_file():
+            out[cand.name] = json.loads(cand.read_text(encoding="utf-8"))
+    return out
+
+
 def main() -> None:
     """
-    Run manuscript artifact extraction and optional strict pre-submission verification.
+    Run manuscript artifact extraction, optional manifest/report export, and strict pre-submission verification.
     """
     args = parse_args()
-    summary, errors = run_strict_audit(args.results_dir, args.paper_dir, include_qwen38=args.include_qwen38)
+    req = REQUIRED_RESULT_FILES + (QWEN38_RESULT_FILES if args.include_qwen38 else ())
+    loaded, errors = audit_results_json_tree(args.results_dir, required_files=req)
+    errors.extend(audit_paper_tex_hygiene(args.paper_dir))
+    summary = extract_paper_metrics(loaded)
+    errors.extend(verify_hume_trace_in_figures(args.paper_dir, list(summary["hume_trace"])))
+    errors.extend(verify_main_cross_model_table(args.paper_dir, dict(summary["shared"])))
+
     if args.export_summary is not None:
         save_json_atomic(args.export_summary, summary)
         print(f"[sync-paper] Exported metric summary to {args.export_summary}", flush=True)
+    if args.export_manifest is not None or args.export_report is not None:
+        manifest = build_paper_sync_manifest(loaded, archived_bigram=_load_optional_bigram_archive(args.archived_bigram_dir))
+        if args.export_manifest is not None:
+            save_json_atomic(args.export_manifest, manifest)
+            print(f"[sync-paper] Exported manifest to {args.export_manifest}", flush=True)
+        if args.export_report is not None:
+            args.export_report.parent.mkdir(parents=True, exist_ok=True)
+            args.export_report.write_text(format_paper_sync_report(manifest), encoding="utf-8")
+            print(f"[sync-paper] Exported report to {args.export_report}", flush=True)
 
     if errors:
         print(f"[sync-paper] Found {len(errors)} audit discrepancy(ies):", flush=True)
